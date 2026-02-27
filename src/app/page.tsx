@@ -1,0 +1,146 @@
+"use client";
+
+import { useState } from "react";
+import { useRouter } from "next/navigation";
+
+export default function Home() {
+  const router = useRouter();
+  const [name, setName] = useState("");
+  const [joinGameId, setJoinGameId] = useState("");
+  const [joinInvite, setJoinInvite] = useState("");
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [tab, setTab] = useState<"create" | "join">("create");
+
+  async function handleCreate() {
+    if (!name.trim()) return setError("Enter your name");
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/lobby/create", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: name.trim() }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      // Save session to localStorage
+      localStorage.setItem("playerToken", data.playerToken);
+      localStorage.setItem("gameId", data.gameId);
+      localStorage.setItem("playerId", data.playerId);
+      localStorage.setItem("inviteToken", data.inviteToken);
+      router.push("/game");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleJoin() {
+    if (!name.trim()) return setError("Enter your name");
+    if (!joinGameId.trim() || !joinInvite.trim()) return setError("Enter game ID and invite token");
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/lobby/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          gameId: joinGameId.trim(),
+          inviteToken: joinInvite.trim(),
+          displayName: name.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      localStorage.setItem("playerToken", data.playerToken);
+      localStorage.setItem("gameId", data.gameId);
+      localStorage.setItem("playerId", data.playerId);
+      router.push("/game");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="flex min-h-screen items-center justify-center p-4">
+      <div className="w-full max-w-md space-y-6">
+        <div className="text-center">
+          <h1 className="text-4xl font-bold tracking-tight text-amber-400">2050</h1>
+          <p className="mt-1 text-sm text-zinc-500">Supremacy Online</p>
+        </div>
+
+        {/* Tabs */}
+        <div className="flex border-b border-zinc-800">
+          <button
+            onClick={() => setTab("create")}
+            className={`flex-1 py-2 text-sm font-medium border-b-2 transition-colors ${
+              tab === "create"
+                ? "border-amber-400 text-amber-400"
+                : "border-transparent text-zinc-500 hover:text-zinc-300"
+            }`}
+          >
+            Create Game
+          </button>
+          <button
+            onClick={() => setTab("join")}
+            className={`flex-1 py-2 text-sm font-medium border-b-2 transition-colors ${
+              tab === "join"
+                ? "border-amber-400 text-amber-400"
+                : "border-transparent text-zinc-500 hover:text-zinc-300"
+            }`}
+          >
+            Join Game
+          </button>
+        </div>
+
+        {/* Name */}
+        <div>
+          <label className="block text-xs text-zinc-400 mb-1">Your Name</label>
+          <input
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            placeholder="Enter display name"
+            className="w-full rounded bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+          />
+        </div>
+
+        {tab === "join" && (
+          <div className="space-y-3">
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Game ID</label>
+              <input
+                value={joinGameId}
+                onChange={(e) => setJoinGameId(e.target.value)}
+                placeholder="Paste game ID"
+                className="w-full rounded bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs text-zinc-400 mb-1">Invite Token</label>
+              <input
+                value={joinInvite}
+                onChange={(e) => setJoinInvite(e.target.value)}
+                placeholder="Paste invite token"
+                className="w-full rounded bg-zinc-900 border border-zinc-700 px-3 py-2 text-sm text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+              />
+            </div>
+          </div>
+        )}
+
+        {error && <p className="text-red-400 text-sm">{error}</p>}
+
+        <button
+          onClick={tab === "create" ? handleCreate : handleJoin}
+          disabled={loading}
+          className="w-full rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold py-2.5 text-sm transition-colors disabled:opacity-50"
+        >
+          {loading ? "..." : tab === "create" ? "Create Game" : "Join Game"}
+        </button>
+      </div>
+    </div>
+  );
+}
