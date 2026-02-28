@@ -126,6 +126,9 @@ export default function GamePage() {
   const [game, setGame] = useState<GameView | null>(null);
   const [error, setError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const [moveArmies, setMoveArmies] = useState(1);
+  const [moveNavies, setMoveNavies] = useState(0);
 
   const token = typeof window !== "undefined" ? sessionStorage.getItem("playerToken") : null;
 
@@ -204,32 +207,25 @@ export default function GamePage() {
     }
   }
 
-  if (!game) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <p className="text-zinc-500">Loading game...</p>
-      </div>
-    );
-  }
-
-  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
-  const [moveArmies, setMoveArmies] = useState(1);
-  const [moveNavies, setMoveNavies] = useState(0);
-
-  const me = game.players[game.yourPlayerId];
-  const isHost = Object.keys(game.players)[0] === game.yourPlayerId;
-  // For sequential phases (trade/build/combat/redeploy), use phaseOrder; for salaries, any player can act
-  const isSequentialPhase = game.phase === "trade" || game.phase === "build" || game.phase === "combat" || game.phase === "redeploy";
-  const activePlayerId = isSequentialPhase
-    ? game.phaseOrder[game.phaseActiveIndex]
-    : game.turnOrder[game.activePlayerIndex];
-  const isMyTurn = isSequentialPhase
-    ? game.phaseOrder[game.phaseActiveIndex] === game.yourPlayerId
-    : true; // salaries + deployment are simultaneous
-  const iHaveActedThisPhase = game.phaseActed?.includes(game.yourPlayerId);
-  const myPendingDecisions = game.pendingDecisions.filter(
-    (d) => !d.resolved && d.controllerPlayerId === game.yourPlayerId
-  );
+  const me = game?.players[game.yourPlayerId] ?? null;
+  const isHost = game ? Object.keys(game.players)[0] === game.yourPlayerId : false;
+  const isSequentialPhase = game?.phase === "trade" || game?.phase === "build" || game?.phase === "combat" || game?.phase === "redeploy";
+  const activePlayerId = game
+    ? isSequentialPhase
+      ? game.phaseOrder[game.phaseActiveIndex]
+      : game.turnOrder[game.activePlayerIndex]
+    : null;
+  const isMyTurn = game
+    ? isSequentialPhase
+      ? game.phaseOrder[game.phaseActiveIndex] === game.yourPlayerId
+      : true
+    : false;
+  const iHaveActedThisPhase = game?.phaseActed?.includes(game.yourPlayerId) ?? false;
+  const myPendingDecisions = game
+    ? game.pendingDecisions.filter(
+        (d) => !d.resolved && d.controllerPlayerId === game.yourPlayerId
+      )
+    : [];
 
   const myHomeRegions = useMemo(() => {
     if (!me) return [];
@@ -339,6 +335,14 @@ export default function GamePage() {
       }
     }
   }, [game, me, selectedRegion, validTargets, isMyTurn, moveArmies, moveNavies, doAction]);
+
+  if (!game || !me) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <p className="text-zinc-500">Loading game...</p>
+      </div>
+    );
+  }
 
   // ── LOBBY VIEW ──
   if (game.phase === "lobby") {
@@ -567,7 +571,7 @@ export default function GamePage() {
                 <span className="text-amber-400 font-semibold">It&apos;s your turn!</span>
               ) : (
                 <span className="text-zinc-500">
-                  Waiting for {game.players[activePlayerId]?.displayName}...
+                  Waiting for {activePlayerId ? game.players[activePlayerId]?.displayName : "other players"}...
                 </span>
               )}
             </div>

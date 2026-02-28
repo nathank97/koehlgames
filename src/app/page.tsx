@@ -24,11 +24,11 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      // Save session to localStorage
-      localStorage.setItem("playerToken", data.playerToken);
-      localStorage.setItem("gameId", data.gameId);
-      localStorage.setItem("playerId", data.playerId);
-      localStorage.setItem("inviteToken", data.inviteToken);
+      // Save session to sessionStorage
+      sessionStorage.setItem("playerToken", data.playerToken);
+      sessionStorage.setItem("gameId", data.gameId);
+      sessionStorage.setItem("playerId", data.playerId);
+      sessionStorage.setItem("inviteToken", data.inviteToken);
       router.push("/game");
     } catch (e) {
       setError((e as Error).message);
@@ -54,9 +54,9 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      localStorage.setItem("playerToken", data.playerToken);
-      localStorage.setItem("gameId", data.gameId);
-      localStorage.setItem("playerId", data.playerId);
+      sessionStorage.setItem("playerToken", data.playerToken);
+      sessionStorage.setItem("gameId", data.gameId);
+      sessionStorage.setItem("playerId", data.playerId);
       router.push("/game");
     } catch (e) {
       setError((e as Error).message);
