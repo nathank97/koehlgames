@@ -1,5 +1,5 @@
-import type { GameState, PlayerState, StorageTracks, FinancialTracks } from "./types";
-import { MAX_PLAYERS } from "./constants";
+import type { GameState, PlayerState, StorageTracks, FinancialTracks, CommodityMarket } from "./types";
+import { MAX_PLAYERS, COMMODITY_START_PRICE } from "./constants";
 import { ALL_CARDS } from "./data";
 
 function emptyStorage(): StorageTracks {
@@ -35,6 +35,14 @@ export function createGameState(
 ): GameState {
   const seed = Math.floor(Math.random() * 2 ** 31);
 
+  const market: CommodityMarket = {
+    prices: {
+      mineral: COMMODITY_START_PRICE,
+      oil: COMMODITY_START_PRICE,
+      grain: COMMODITY_START_PRICE,
+    },
+  };
+
   return {
     gameId,
     turn: 0,
@@ -51,6 +59,11 @@ export function createGameState(
     createdAt: Date.now(),
     variant,
     maxPlayers,
+    market,
+    phaseActed: [],
+    phaseOrder: [],
+    phaseActiveIndex: 0,
+    tradesThisPhase: {},
   };
 }
 

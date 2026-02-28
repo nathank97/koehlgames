@@ -38,5 +38,9 @@ export function sanitizeState(state: GameState, forPlayerId: string): SanitizedG
     events: state.events.map((e) => ({ ...e })),
     variant: state.variant,
     maxPlayers: state.maxPlayers,
+    market: { prices: { ...state.market.prices } },
+    phaseActed: [...state.phaseActed],
+    phaseOrder: [...state.phaseOrder],
+    phaseActiveIndex: state.phaseActiveIndex,
   };
 }

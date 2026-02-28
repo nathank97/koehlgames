@@ -2,8 +2,34 @@ import { describe, it, expect } from "vitest";
 import { validateAction } from "../validate";
 import { applyAction } from "../apply";
 import { createGameState, addPlayerToGame } from "../factory";
-import type { GameState, ResearchFlipAction, SeizeDecisionAction, StartGameAction } from "../types";
-import { RESEARCH_COST_PER_FLIP, STARTING_CASH } from "../constants";
+import type {
+  GameState,
+  GameAction,
+  ResearchFlipAction,
+  SeizeDecisionAction,
+  StartGameAction,
+  PaySalariesAction,
+  MarketTradeAction,
+  AdvancePhaseAction,
+  BuildUnitsAction,
+  TakeLoanAction,
+  RepayLoanAction,
+} from "../types";
+import {
+  RESEARCH_COST_PER_FLIP,
+  STARTING_CASH,
+  SALARIES,
+  INTEREST_TABLE,
+  BOND_LOAN_UNIT,
+  BUILD_COSTS,
+  STORAGE_MAX,
+  COMMODITY_START_PRICE,
+  COMMODITY_PRICE_STEP,
+  COMMODITY_PRICE_MAX,
+  COMMODITY_PRICE_MIN,
+  MAX_TRADES_PER_PHASE,
+  FINANCIAL_MAX,
+} from "../constants";
 
 /** Helper: create a started game with 2 players */
 function makeStartedGame(seed = 42): GameState {
@@ -383,5 +409,681 @@ describe("sanitizeState", () => {
     const sanitized = sanitizeState(state, "p1");
     expect(sanitized.deckRemaining).toBe(state.deck.drawPile.length);
     expect((sanitized as unknown as Record<string, unknown>).deck).toBeUndefined();
+  });
+
+  it("includes market and phase tracking fields", async () => {
+    const { sanitizeState } = await import("../sanitize");
+    const state = makeStartedGame();
+
+    const sanitized = sanitizeState(state, "p1");
+    expect(sanitized.market).toBeDefined();
+    expect(sanitized.market.prices.mineral).toBe(COMMODITY_START_PRICE);
+    expect(sanitized.phaseActed).toBeDefined();
+    expect(sanitized.phaseOrder).toBeDefined();
+    expect(sanitized.phaseActiveIndex).toBeDefined();
+  });
+});
+
+// ─── Helper: make a game in salaries phase ───────────────
+function makeSalariesGame(seed = 42): GameState {
+  let state = createGameState("test-game", "standard", 8);
+  state.rngSeed = seed;
+  state = addPlayerToGame(state, "p1", "Alice");
+  state = addPlayerToGame(state, "p2", "Bob");
+  state.players["p1"].superpower = "usa";
+  state.players["p2"].superpower = "russia";
+
+  const startAction: StartGameAction = { type: "START_GAME", playerId: "p1" };
+  const result = applyAction(state, startAction);
+  // Should already be in salaries phase
+  return result.newState;
+}
+
+/** Helper: advance game to trade phase by having all players pay salaries */
+function advanceToTrade(state: GameState): GameState {
+  let s = state;
+  // Both players pay salaries
+  for (const pid of Object.keys(s.players)) {
+    if (s.players[pid].alive && !s.phaseActed.includes(pid)) {
+      const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+      const result = applyAction(s, action);
+      s = result.newState;
+    }
+  }
+  return s;
+}
+
+/** Helper: advance to build phase */
+function advanceToBuild(state: GameState): GameState {
+  let s = advanceToTrade(state);
+  // All players advance through trade
+  while (s.phase === "trade") {
+    const pid = s.phaseOrder[s.phaseActiveIndex];
+    const action: AdvancePhaseAction = { type: "ADVANCE_PHASE", playerId: pid };
+    const result = applyAction(s, action);
+    s = result.newState;
+  }
+  return s;
+}
+
+// ─── PAY_SALARIES ────────────────────────────────────────
+describe("PAY_SALARIES", () => {
+  it("calculates correct salary costs and records production", () => {
+    const state = makeSalariesGame();
+    expect(state.phase).toBe("salaries");
+
+    const pid = "p1";
+    const player = state.players[pid];
+    const numCompanies = player.companies.length;
+    const expectedSalary = numCompanies * SALARIES.perCompany + player.armies * SALARIES.perArmy + player.navies * SALARIES.perNavy;
+
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(STARTING_CASH - expectedSalary);
+    expect(result.events.some((e) => e.type === "SALARIES_PAID")).toBe(true);
+  });
+
+  it("allows closing companies to skip their salary", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    const companyToClose = state.players[pid].companies[0];
+    const companiesAfterClose = state.players[pid].companies.length - 1;
+
+    const action: PaySalariesAction = {
+      type: "PAY_SALARIES",
+      playerId: pid,
+      closeCompanies: [companyToClose],
+    };
+
+    const result = applyAction(state, action);
+    // Company should be moved to closedCompanies
+    expect(result.newState.players[pid].companies).not.toContain(companyToClose);
+    expect(result.newState.players[pid].closedCompanies).toContain(companyToClose);
+    // Salary cost should be lower
+    const expectedSalary = companiesAfterClose * SALARIES.perCompany + state.players[pid].armies * SALARIES.perArmy;
+    expect(result.newState.players[pid].cash).toBe(STARTING_CASH - expectedSalary);
+  });
+
+  it("allows disbanding units", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    const armiesBefore = state.players[pid].armies;
+
+    const action: PaySalariesAction = {
+      type: "PAY_SALARIES",
+      playerId: pid,
+      disbandArmies: 3,
+    };
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].armies).toBe(armiesBefore - 3);
+  });
+
+  it("applies loan interest", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    state.players[pid].finance.loans = 3;
+    const loanInterest = INTEREST_TABLE[2]; // index 2 for 3 loan units
+
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const result = applyAction(state, action);
+
+    const baseSalary = state.players[pid].companies.length * SALARIES.perCompany + state.players[pid].armies * SALARIES.perArmy;
+    expect(result.newState.players[pid].cash).toBe(STARTING_CASH - baseSalary - loanInterest);
+  });
+
+  it("applies bond interest income", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    state.players[pid].finance.bonds = 2;
+    const bondInterest = INTEREST_TABLE[1]; // index 1 for 2 bond units
+
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const result = applyAction(state, action);
+
+    const baseSalary = state.players[pid].companies.length * SALARIES.perCompany + state.players[pid].armies * SALARIES.perArmy;
+    expect(result.newState.players[pid].cash).toBe(STARTING_CASH - baseSalary + bondInterest);
+  });
+
+  it("causes bankruptcy when player cannot pay loan interest", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    state.players[pid].cash = 100; // Very low cash
+    state.players[pid].finance.loans = 5; // High loans, interest = $400B
+
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const result = applyAction(state, action);
+
+    expect(result.newState.players[pid].alive).toBe(false);
+    expect(result.events.some((e) => e.type === "BANKRUPTCY")).toBe(true);
+  });
+
+  it("rejects in wrong phase", () => {
+    const state = makeSalariesGame();
+    state.phase = "build";
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: "p1" };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("WRONG_PHASE");
+  });
+
+  it("rejects double action", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const result = applyAction(state, action);
+
+    // Try to pay again
+    const vr = validateAction(result.newState, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("ALREADY_ACTED");
+  });
+
+  it("auto-advances to trade when all players have acted", () => {
+    const state = makeSalariesGame();
+    let s = state;
+
+    // Both players pay salaries
+    for (const pid of Object.keys(s.players)) {
+      const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+      const result = applyAction(s, action);
+      s = result.newState;
+    }
+
+    // Should have advanced through combat/redeploy (skipped) to trade
+    expect(s.phase).toBe("trade");
+  });
+
+  it("caps production at storage max 12", () => {
+    const state = makeSalariesGame();
+    const pid = "p1";
+    // Set storage near max
+    state.players[pid].storage.mineral = 11;
+    state.players[pid].storage.oil = 11;
+    state.players[pid].storage.grain = 11;
+
+    const action: PaySalariesAction = { type: "PAY_SALARIES", playerId: pid };
+    const result = applyAction(state, action);
+
+    expect(result.newState.players[pid].storage.mineral).toBeLessThanOrEqual(STORAGE_MAX);
+    expect(result.newState.players[pid].storage.oil).toBeLessThanOrEqual(STORAGE_MAX);
+    expect(result.newState.players[pid].storage.grain).toBeLessThanOrEqual(STORAGE_MAX);
+  });
+});
+
+// ─── MARKET_TRADE ────────────────────────────────────────
+describe("MARKET_TRADE", () => {
+  it("buy raises price and deducts cash", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    const cashBefore = state.players[pid].cash;
+    const priceBefore = state.market.prices.mineral;
+
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "mineral",
+      direction: "buy",
+      quantity: 1,
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(cashBefore - priceBefore);
+    expect(result.newState.players[pid].storage.mineral).toBe(state.players[pid].storage.mineral + 1);
+    expect(result.newState.market.prices.mineral).toBe(priceBefore + COMMODITY_PRICE_STEP);
+  });
+
+  it("sell lowers price and adds cash", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    // Give player some resources to sell
+    state.players[pid].storage.oil = 5;
+    const cashBefore = state.players[pid].cash;
+    const priceBefore = state.market.prices.oil;
+
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "oil",
+      direction: "sell",
+      quantity: 2,
+    };
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(cashBefore + priceBefore * 2);
+    expect(result.newState.players[pid].storage.oil).toBe(3);
+    expect(result.newState.market.prices.oil).toBe(priceBefore - 2 * COMMODITY_PRICE_STEP);
+  });
+
+  it("clamps price at min/max", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+
+    // Set price near max
+    state.market.prices.grain = 900;
+    state.players[pid].cash = 50000;
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "grain",
+      direction: "buy",
+      quantity: 3,
+    };
+
+    const result = applyAction(state, action);
+    expect(result.newState.market.prices.grain).toBeLessThanOrEqual(COMMODITY_PRICE_MAX);
+
+    // Set price near min and sell
+    let state2 = advanceToTrade(makeSalariesGame());
+    const pid2 = state2.phaseOrder[state2.phaseActiveIndex];
+    state2.market.prices.mineral = 200;
+    state2.players[pid2].storage.mineral = 10;
+    const action2: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid2,
+      resource: "mineral",
+      direction: "sell",
+      quantity: 3,
+    };
+    const result2 = applyAction(state2, action2);
+    expect(result2.newState.market.prices.mineral).toBeGreaterThanOrEqual(COMMODITY_PRICE_MIN);
+  });
+
+  it("enforces max 3 trades per phase", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].cash = 50000;
+
+    // Do 3 trades
+    for (let i = 0; i < MAX_TRADES_PER_PHASE; i++) {
+      const action: MarketTradeAction = {
+        type: "MARKET_TRADE",
+        playerId: pid,
+        resource: "mineral",
+        direction: "buy",
+        quantity: 1,
+      };
+      const result = applyAction(state, action);
+      state = result.newState;
+    }
+
+    // 4th trade should fail
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "oil",
+      direction: "buy",
+      quantity: 1,
+    };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("MAX_TRADES");
+  });
+
+  it("prevents buy+sell of same resource in one phase", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].cash = 50000;
+
+    // Buy mineral
+    const buyAction: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "mineral",
+      direction: "buy",
+      quantity: 1,
+    };
+    const result = applyAction(state, buyAction);
+    state = result.newState;
+
+    // Try to sell mineral
+    const sellAction: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "mineral",
+      direction: "sell",
+      quantity: 1,
+    };
+    const vr = validateAction(state, sellAction);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("CONFLICTING_TRADE");
+  });
+
+  it("rejects insufficient cash", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].cash = 100;
+
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "mineral",
+      direction: "buy",
+      quantity: 1,
+    };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INSUFFICIENT_CASH");
+  });
+
+  it("rejects insufficient stock for selling", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].storage.oil = 0;
+
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: pid,
+      resource: "oil",
+      direction: "sell",
+      quantity: 1,
+    };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INSUFFICIENT_STOCK");
+  });
+
+  it("rejects wrong phase", () => {
+    const state = makeSalariesGame();
+    const action: MarketTradeAction = {
+      type: "MARKET_TRADE",
+      playerId: "p1",
+      resource: "mineral",
+      direction: "buy",
+      quantity: 1,
+    };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("WRONG_PHASE");
+  });
+});
+
+// ─── BUILD_UNITS ─────────────────────────────────────────
+describe("BUILD_UNITS", () => {
+  it("builds conventional units (armies + navies = 3)", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    // Give resources
+    state.players[pid].storage.mineral = 5;
+    state.players[pid].storage.oil = 5;
+    state.players[pid].storage.grain = 5;
+    const cashBefore = state.players[pid].cash;
+    const armiesBefore = state.players[pid].armies;
+    const naviesBefore = state.players[pid].navies;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "conventional", armies: 2, navies: 1 }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(cashBefore - BUILD_COSTS.conventional.cash);
+    expect(result.newState.players[pid].armies).toBe(armiesBefore + 2);
+    expect(result.newState.players[pid].navies).toBe(naviesBefore + 1);
+    expect(result.newState.players[pid].storage.mineral).toBe(4);
+    expect(result.newState.players[pid].storage.oil).toBe(4);
+    expect(result.newState.players[pid].storage.grain).toBe(4);
+  });
+
+  it("builds ICBM with tech", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].hasIcbmTech = true;
+    state.players[pid].storage.mineral = 5;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "icbm" }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].storage.icbm).toBe(state.players[pid].storage.icbm + 1);
+  });
+
+  it("builds ABM with tech", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].hasAbmTech = true;
+    state.players[pid].storage.mineral = 5;
+    state.players[pid].cash = 50000;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "abm" }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].storage.abm).toBe(state.players[pid].storage.abm + 1);
+  });
+
+  it("rejects ICBM without tech", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].hasIcbmTech = false;
+    state.players[pid].storage.mineral = 5;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "icbm" }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("MISSING_TECH");
+  });
+
+  it("rejects insufficient cash", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].cash = 100;
+    state.players[pid].storage.mineral = 5;
+    state.players[pid].storage.oil = 5;
+    state.players[pid].storage.grain = 5;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "conventional", armies: 3, navies: 0 }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INSUFFICIENT_CASH");
+  });
+
+  it("rejects insufficient resources", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].cash = 50000;
+    state.players[pid].storage.mineral = 0; // no mineral
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "conventional", armies: 3, navies: 0 }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INSUFFICIENT_RESOURCES");
+  });
+
+  it("rejects conventional build when armies + navies != 3", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].storage.mineral = 5;
+    state.players[pid].storage.oil = 5;
+    state.players[pid].storage.grain = 5;
+
+    const action: BuildUnitsAction = {
+      type: "BUILD_UNITS",
+      playerId: pid,
+      builds: [{ type: "conventional", armies: 1, navies: 1 }],
+    };
+
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INVALID_BUILD");
+  });
+});
+
+// ─── TAKE_LOAN / REPAY_LOAN ─────────────────────────────
+describe("TAKE_LOAN / REPAY_LOAN", () => {
+  it("loan increases cash and tracks", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    const cashBefore = state.players[pid].cash;
+
+    const action: TakeLoanAction = { type: "TAKE_LOAN", playerId: pid, units: 2 };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(cashBefore + 2 * BOND_LOAN_UNIT);
+    expect(result.newState.players[pid].finance.loans).toBe(2);
+  });
+
+  it("repay decreases both", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].finance.loans = 3;
+    state.players[pid].cash = 10000;
+    const cashBefore = state.players[pid].cash;
+
+    const action: RepayLoanAction = { type: "REPAY_LOAN", playerId: pid, units: 2 };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(true);
+
+    const result = applyAction(state, action);
+    expect(result.newState.players[pid].cash).toBe(cashBefore - 2 * BOND_LOAN_UNIT);
+    expect(result.newState.players[pid].finance.loans).toBe(1);
+  });
+
+  it("rejects loan beyond max 12", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].finance.loans = 10;
+
+    const action: TakeLoanAction = { type: "TAKE_LOAN", playerId: pid, units: 3 };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("LOAN_LIMIT");
+  });
+
+  it("rejects repay beyond current loans", () => {
+    let state = advanceToBuild(makeSalariesGame());
+    const pid = state.phaseOrder[state.phaseActiveIndex];
+    state.players[pid].finance.loans = 1;
+    state.players[pid].cash = 50000;
+
+    const action: RepayLoanAction = { type: "REPAY_LOAN", playerId: pid, units: 3 };
+    const vr = validateAction(state, action);
+    expect(vr.ok).toBe(false);
+    if (!vr.ok) expect(vr.error.code).toBe("INSUFFICIENT_LOANS");
+  });
+});
+
+// ─── ADVANCE_PHASE + Turn Cycle ─────────────────────────
+describe("ADVANCE_PHASE + Turn Cycle", () => {
+  it("advances phaseActiveIndex to next player", () => {
+    let state = advanceToTrade(makeSalariesGame());
+    const firstPid = state.phaseOrder[state.phaseActiveIndex];
+
+    const action: AdvancePhaseAction = { type: "ADVANCE_PHASE", playerId: firstPid };
+    const result = applyAction(state, action);
+
+    // Should advance to next player (if still in trade)
+    if (result.newState.phase === "trade") {
+      expect(result.newState.phaseActiveIndex).toBe(state.phaseActiveIndex + 1);
+    }
+  });
+
+  it("advances phase when all players done", () => {
+    let state = advanceToTrade(makeSalariesGame());
+
+    // Both players advance through trade
+    while (state.phase === "trade") {
+      const pid = state.phaseOrder[state.phaseActiveIndex];
+      const action: AdvancePhaseAction = { type: "ADVANCE_PHASE", playerId: pid };
+      const result = applyAction(state, action);
+      state = result.newState;
+    }
+
+    // Should skip combat+redeploy and land on build
+    expect(state.phase).toBe("build");
+  });
+
+  it("skips combat and redeploy stubs", () => {
+    let state = advanceToTrade(makeSalariesGame());
+
+    // Advance all players through trade
+    while (state.phase === "trade") {
+      const pid = state.phaseOrder[state.phaseActiveIndex];
+      const result = applyAction(state, { type: "ADVANCE_PHASE", playerId: pid });
+      state = result.newState;
+    }
+
+    // Should have PHASE_SKIPPED events for combat and redeploy
+    const skippedEvents = state.events.filter((e) => e.type === "PHASE_SKIPPED");
+    expect(skippedEvents.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("full turn cycle: salaries -> trade -> build -> turn 2", () => {
+    let state = makeSalariesGame();
+    expect(state.turn).toBe(1);
+    expect(state.phase).toBe("salaries");
+
+    // Salaries
+    state = advanceToTrade(state);
+    expect(state.phase).toBe("trade");
+
+    // Trade -> Build
+    state = advanceToBuild(makeSalariesGame());
+    expect(state.phase).toBe("build");
+
+    // Build -> Advance all players
+    while (state.phase === "build") {
+      const pid = state.phaseOrder[state.phaseActiveIndex];
+      const result = applyAction(state, { type: "ADVANCE_PHASE", playerId: pid });
+      state = result.newState;
+    }
+
+    // Should now be turn 2, salaries
+    expect(state.turn).toBe(2);
+    expect(state.phase).toBe("salaries");
+  });
+
+  it("re-randomizes phase order each phase", () => {
+    let state = makeSalariesGame();
+    const salariesOrder = [...state.phaseOrder];
+
+    // Advance to trade
+    state = advanceToTrade(state);
+    const tradeOrder = [...state.phaseOrder];
+
+    // Orders may or may not be the same (small player count) but the mechanism works
+    // We just verify the order is set and has correct length
+    expect(tradeOrder).toHaveLength(2);
+    expect(tradeOrder).toContain("p1");
+    expect(tradeOrder).toContain("p2");
   });
 });

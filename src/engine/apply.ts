@@ -8,14 +8,27 @@ import type {
   SeizeDecision,
   Phase,
   SuperpowerId,
+  ResourceType,
+  BuildOrder,
+  TradeRecord,
+  CommodityMarket,
 } from "./types";
-import { SUPERPOWER_IDS } from "./types";
+import { SUPERPOWER_IDS, PHASE_ORDER } from "./types";
 import {
   RESEARCH_COST_PER_FLIP,
   STARTING_CASH,
   STARTING_ARMIES_NAVIES,
   STARTING_COMPANIES_STANDARD,
   STARTING_COMPANIES_FAST,
+  SALARIES,
+  INTEREST_TABLE,
+  BOND_LOAN_UNIT,
+  BUILD_COSTS,
+  STORAGE_MAX,
+  COMMODITY_PRICE_STEP,
+  COMMODITY_PRICE_MIN,
+  COMMODITY_PRICE_MAX,
+  COMMODITY_START_PRICE,
 } from "./constants";
 import { deterministicShuffle } from "./prng";
 
@@ -276,6 +289,19 @@ function applyStartGame(state: GameState, playerId: string): ApplyResult {
   s.turn = 1;
   s.phase = "salaries";
 
+  // Initialize market
+  s.market = {
+    prices: {
+      mineral: COMMODITY_START_PRICE,
+      oil: COMMODITY_START_PRICE,
+      grain: COMMODITY_START_PRICE,
+    },
+  };
+  s.phaseActed = [];
+  s.phaseOrder = [...s.turnOrder];
+  s.phaseActiveIndex = 0;
+  s.tradesThisPhase = {};
+
   // Fast game: everyone gets ICBM tech
   if (s.variant === "fast") {
     for (const pid of playerIds) {
@@ -292,6 +318,379 @@ function applyStartGame(state: GameState, playerId: string): ApplyResult {
   return { newState: s, events };
 }
 
+// ─── PAY_SALARIES ─────────────────────────────────────────
+function applyPaySalaries(
+  state: GameState,
+  playerId: string,
+  closeCompanies?: string[],
+  disbandArmies?: number,
+  disbandNavies?: number
+): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  // Close companies first (move from open to closed)
+  if (closeCompanies && closeCompanies.length > 0) {
+    for (const cid of closeCompanies) {
+      const idx = player.companies.indexOf(cid);
+      if (idx >= 0) {
+        player.companies.splice(idx, 1);
+        player.closedCompanies.push(cid);
+      }
+    }
+    events.push(
+      makeEvent(s, "COMPANY_CLOSED", `${player.displayName} closed ${closeCompanies.length} companies`, playerId)
+    );
+  }
+
+  // Disband units
+  const armiesDisbanded = disbandArmies || 0;
+  const naviesDisbanded = disbandNavies || 0;
+  player.armies -= armiesDisbanded;
+  player.navies -= naviesDisbanded;
+  if (armiesDisbanded > 0 || naviesDisbanded > 0) {
+    events.push(
+      makeEvent(s, "UNITS_DISBANDED", `${player.displayName} disbanded ${armiesDisbanded} armies, ${naviesDisbanded} navies`, playerId)
+    );
+  }
+
+  // Calculate salary costs
+  const companySalary = player.companies.length * SALARIES.perCompany;
+  const armySalary = player.armies * SALARIES.perArmy;
+  const navySalary = player.navies * SALARIES.perNavy;
+
+  // Loan interest (pay based on current loan position)
+  const loanInterest = player.finance.loans > 0 ? INTEREST_TABLE[player.finance.loans - 1] : 0;
+
+  // Bond interest (receive based on current bond position)
+  const bondInterest = player.finance.bonds > 0 ? INTEREST_TABLE[player.finance.bonds - 1] : 0;
+
+  const totalCost = companySalary + armySalary + navySalary + loanInterest;
+  const netCost = totalCost - bondInterest;
+
+  // Check if player can pay loan interest — if not, bankruptcy
+  if (player.cash + bondInterest < loanInterest) {
+    // Bankruptcy! Player cannot pay loan interest
+    player.alive = false;
+    player.cash = 0;
+    events.push(
+      makeEvent(
+        s,
+        "BANKRUPTCY",
+        `${player.displayName} went BANKRUPT! Cannot pay loan interest of $${loanInterest}B`,
+        playerId,
+        { loanInterest, cash: state.players[playerId].cash }
+      )
+    );
+  } else {
+    // Apply salary costs
+    player.cash = player.cash - totalCost + bondInterest;
+
+    events.push(
+      makeEvent(
+        s,
+        "SALARIES_PAID",
+        `${player.displayName} paid salaries: $${totalCost}B costs, $${bondInterest}B bond income = net $${netCost}B`,
+        playerId,
+        { companySalary, armySalary, navySalary, loanInterest, bondInterest, netCost }
+      )
+    );
+
+    // Record production for each open company (cap at STORAGE_MAX = 12)
+    let produced = false;
+    for (const cid of player.companies) {
+      const card = s.cards[cid];
+      if (card && card.type === "company") {
+        const company = card as CompanyCard;
+        for (const [res, qty] of Object.entries(company.production)) {
+          const resource = res as ResourceType;
+          const amount = qty as number;
+          const before = player.storage[resource];
+          player.storage[resource] = Math.min(player.storage[resource] + amount, STORAGE_MAX);
+          if (player.storage[resource] > before) produced = true;
+        }
+      }
+    }
+
+    if (produced) {
+      events.push(
+        makeEvent(s, "PRODUCTION", `${player.displayName}'s companies produced resources`, playerId, {
+          mineral: player.storage.mineral,
+          oil: player.storage.oil,
+          grain: player.storage.grain,
+        })
+      );
+    }
+  }
+
+  // Mark as acted
+  s.phaseActed.push(playerId);
+
+  // Auto-advance when all alive players have acted
+  const alivePlayers = Object.values(s.players).filter((p) => p.alive);
+  const allActed = alivePlayers.every((p) => s.phaseActed.includes(p.playerId));
+
+  if (allActed) {
+    const advanceResult = advanceToNextPhase(s);
+    events.push(...advanceResult.events);
+    Object.assign(s, advanceResult.newState);
+    // We need to copy events from s since advanceToNextPhase may have added some
+  }
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── MARKET_TRADE ─────────────────────────────────────────
+function applyMarketTrade(
+  state: GameState,
+  playerId: string,
+  resource: ResourceType,
+  direction: "buy" | "sell",
+  quantity: number
+): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  const pricePerUnit = s.market.prices[resource];
+
+  if (direction === "buy") {
+    const totalCost = pricePerUnit * quantity;
+    player.cash -= totalCost;
+    player.storage[resource] += quantity;
+    // Price goes up when buying
+    s.market.prices[resource] = Math.min(
+      s.market.prices[resource] + quantity * COMMODITY_PRICE_STEP,
+      COMMODITY_PRICE_MAX
+    );
+    events.push(
+      makeEvent(
+        s,
+        "MARKET_BUY",
+        `${player.displayName} bought ${quantity} ${resource} at $${pricePerUnit}B each ($${totalCost}B total)`,
+        playerId,
+        { resource, quantity, pricePerUnit, totalCost }
+      )
+    );
+  } else {
+    const totalRevenue = pricePerUnit * quantity;
+    player.cash += totalRevenue;
+    player.storage[resource] -= quantity;
+    // Price goes down when selling
+    s.market.prices[resource] = Math.max(
+      s.market.prices[resource] - quantity * COMMODITY_PRICE_STEP,
+      COMMODITY_PRICE_MIN
+    );
+    events.push(
+      makeEvent(
+        s,
+        "MARKET_SELL",
+        `${player.displayName} sold ${quantity} ${resource} at $${pricePerUnit}B each ($${totalRevenue}B total)`,
+        playerId,
+        { resource, quantity, pricePerUnit, totalRevenue }
+      )
+    );
+  }
+
+  // Record trade
+  const trade: TradeRecord = { resource, direction, quantity, pricePerUnit };
+  if (!s.tradesThisPhase[playerId]) s.tradesThisPhase[playerId] = [];
+  s.tradesThisPhase[playerId].push(trade);
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── ADVANCE_PHASE ────────────────────────────────────────
+function applyAdvancePhase(state: GameState, playerId: string): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  s.phaseActed.push(playerId);
+
+  events.push(
+    makeEvent(s, "PLAYER_DONE", `${player.displayName} finished ${s.phase}`, playerId)
+  );
+
+  // Advance to next player in phase order (skip dead players)
+  let nextIdx = s.phaseActiveIndex + 1;
+  while (nextIdx < s.phaseOrder.length) {
+    const nextPid = s.phaseOrder[nextIdx];
+    if (s.players[nextPid]?.alive) break;
+    nextIdx++;
+  }
+
+  if (nextIdx >= s.phaseOrder.length) {
+    // All players done — advance to next phase
+    const advanceResult = advanceToNextPhase(s);
+    events.push(...advanceResult.events);
+    Object.assign(s, advanceResult.newState);
+  } else {
+    s.phaseActiveIndex = nextIdx;
+  }
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── BUILD_UNITS ──────────────────────────────────────────
+function applyBuildUnits(
+  state: GameState,
+  playerId: string,
+  builds: BuildOrder[]
+): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  for (const build of builds) {
+    const cost = BUILD_COSTS[build.type];
+
+    // Deduct cash
+    player.cash -= cost.cash;
+
+    // Deduct resources
+    for (const [res, qty] of Object.entries(cost.resources)) {
+      player.storage[res as ResourceType] -= qty;
+    }
+
+    if (build.type === "conventional") {
+      const armies = build.armies || 0;
+      const navies = build.navies || 0;
+      player.armies += armies;
+      player.navies += navies;
+      events.push(
+        makeEvent(
+          s,
+          "BUILD_CONVENTIONAL",
+          `${player.displayName} built ${armies} armies and ${navies} navies`,
+          playerId,
+          { armies, navies, cost: cost.cash }
+        )
+      );
+    } else if (build.type === "icbm") {
+      player.storage.icbm += 1;
+      events.push(
+        makeEvent(s, "BUILD_ICBM", `${player.displayName} built 1 ICBM`, playerId, { cost: cost.cash })
+      );
+    } else if (build.type === "abm") {
+      player.storage.abm += 1;
+      events.push(
+        makeEvent(s, "BUILD_ABM", `${player.displayName} built 1 ABM`, playerId, { cost: cost.cash })
+      );
+    }
+  }
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── TAKE_LOAN ────────────────────────────────────────────
+function applyTakeLoan(state: GameState, playerId: string, units: number): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  player.finance.loans += units;
+  player.cash += units * BOND_LOAN_UNIT;
+
+  events.push(
+    makeEvent(
+      s,
+      "LOAN_TAKEN",
+      `${player.displayName} took ${units} loan units ($${units * BOND_LOAN_UNIT}B)`,
+      playerId,
+      { units, cashReceived: units * BOND_LOAN_UNIT, totalLoans: player.finance.loans }
+    )
+  );
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── REPAY_LOAN ───────────────────────────────────────────
+function applyRepayLoan(state: GameState, playerId: string, units: number): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  const cost = units * BOND_LOAN_UNIT;
+  player.finance.loans -= units;
+  player.cash -= cost;
+
+  events.push(
+    makeEvent(
+      s,
+      "LOAN_REPAID",
+      `${player.displayName} repaid ${units} loan units ($${cost}B)`,
+      playerId,
+      { units, cashPaid: cost, totalLoans: player.finance.loans }
+    )
+  );
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── Phase advancement helper ─────────────────────────────
+function advanceToNextPhase(state: GameState): ApplyResult {
+  const s = state; // already cloned by caller
+  const events: GameEvent[] = [];
+
+  const currentPhaseIdx = PHASE_ORDER.indexOf(s.phase as Phase);
+  let nextPhaseIdx = currentPhaseIdx + 1;
+
+  // If we've gone past build, increment turn and go back to salaries
+  if (nextPhaseIdx >= PHASE_ORDER.length) {
+    s.turn += 1;
+    nextPhaseIdx = 0;
+    events.push(
+      makeEvent(s, "NEW_TURN", `Turn ${s.turn} begins!`)
+    );
+  }
+
+  const nextPhase = PHASE_ORDER[nextPhaseIdx];
+
+  // Skip combat and redeploy (stubs)
+  if (nextPhase === "combat" || nextPhase === "redeploy") {
+    s.phase = nextPhase;
+    events.push(
+      makeEvent(s, "PHASE_SKIPPED", `${nextPhase.toUpperCase()} phase skipped (not yet implemented)`)
+    );
+    // Recurse to skip to the next phase
+    const recurseResult = advanceToNextPhase(s);
+    events.push(...recurseResult.events);
+    return { newState: s, events };
+  }
+
+  // Set up new phase
+  s.phase = nextPhase;
+  s.phaseActed = [];
+  s.tradesThisPhase = {};
+
+  // Randomize phase order
+  const alivePlayers = Object.keys(s.players).filter((pid) => s.players[pid].alive);
+  const shuffled = deterministicShuffle(alivePlayers, s.rngSeed, s.rngCounter);
+  s.rngCounter = shuffled.counter;
+  s.phaseOrder = shuffled.result;
+  s.phaseActiveIndex = 0;
+
+  events.push(
+    makeEvent(s, "PHASE_STARTED", `${nextPhase.toUpperCase()} phase started`)
+  );
+
+  return { newState: s, events };
+}
+
 export function applyAction(state: GameState, action: GameAction): ApplyResult {
   switch (action.type) {
     case "RESEARCH_FLIP":
@@ -300,6 +699,18 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       return applySeizeDecision(state, action.playerId, action.decisionId, action.seize);
     case "START_GAME":
       return applyStartGame(state, action.playerId);
+    case "PAY_SALARIES":
+      return applyPaySalaries(state, action.playerId, action.closeCompanies, action.disbandArmies, action.disbandNavies);
+    case "MARKET_TRADE":
+      return applyMarketTrade(state, action.playerId, action.resource, action.direction, action.quantity);
+    case "ADVANCE_PHASE":
+      return applyAdvancePhase(state, action.playerId);
+    case "BUILD_UNITS":
+      return applyBuildUnits(state, action.playerId, action.builds);
+    case "TAKE_LOAN":
+      return applyTakeLoan(state, action.playerId, action.units);
+    case "REPAY_LOAN":
+      return applyRepayLoan(state, action.playerId, action.units);
     default:
       throw new Error(`Unknown action type: ${(action as GameAction).type}`);
   }

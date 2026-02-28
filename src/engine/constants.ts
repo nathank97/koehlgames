@@ -61,3 +61,7 @@ export const NET_WORTH_VALUES = {
 
 // Bond/loan unit = $1000 BL
 export const BOND_LOAN_UNIT = 1000;
+
+// Trade
+export const MAX_TRADES_PER_PHASE = 3;
+export const COMMODITY_PRICE_STEP = 100;

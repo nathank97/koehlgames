@@ -1,0 +1,895 @@
+{
+  "regions": [
+    {
+      "id": "alaska",
+      "displayName": "Alaska",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["pacific_northwest", "western_canada", "bering_sea", "north_pacific", "arctic_ocean"],
+      "cities": ["Anchorage"],
+      "cardTerritory": "Alaska"
+    },
+    {
+      "id": "pacific_northwest",
+      "displayName": "Pacific Northwest",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["alaska", "california", "rocky_mountains", "great_plains", "western_canada", "north_pacific"],
+      "cities": ["Seattle"]
+    },
+    {
+      "id": "california",
+      "displayName": "California",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["pacific_northwest", "rocky_mountains", "texas", "mexico", "north_pacific"],
+      "cities": ["Los Angeles", "San Francisco"],
+      "cardTerritory": "California"
+    },
+    {
+      "id": "rocky_mountains",
+      "displayName": "Rocky Mountains",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["pacific_northwest", "california", "great_plains", "texas"],
+      "cities": ["Denver"],
+      "cardTerritory": "Rocky Mtns"
+    },
+    {
+      "id": "great_plains",
+      "displayName": "Great Plains",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["pacific_northwest", "rocky_mountains", "midwest", "texas", "western_canada"]
+    },
+    {
+      "id": "midwest",
+      "displayName": "Midwest",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["great_plains", "east_coast", "florida", "texas", "ontario"],
+      "cities": ["Chicago"],
+      "cardTerritory": "Midwest"
+    },
+    {
+      "id": "east_coast",
+      "displayName": "East Coast",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["midwest", "florida", "ontario", "quebec", "north_atlantic", "gulf_of_mexico"],
+      "cities": ["New York", "Washington"],
+      "cardTerritory": "East Coast"
+    },
+    {
+      "id": "florida",
+      "displayName": "Florida",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["east_coast", "midwest", "texas", "gulf_of_mexico", "caribbean_sea"],
+      "cities": ["Miami"],
+      "cardTerritory": "Florida"
+    },
+    {
+      "id": "texas",
+      "displayName": "Texas",
+      "type": "land",
+      "superpower": "usa",
+      "adjacency": ["california", "rocky_mountains", "great_plains", "midwest", "florida", "mexico", "gulf_of_mexico"],
+      "cities": ["Houston", "Dallas"],
+      "cardTerritory": "Texas"
+    },
+
+    {
+      "id": "moscow",
+      "displayName": "Moscow",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["st_petersburg", "urals", "caucasus", "ukraine"],
+      "cities": ["Moscow"]
+    },
+    {
+      "id": "st_petersburg",
+      "displayName": "St. Petersburg",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["moscow", "urals", "finland", "baltic_states", "baltic_sea", "arctic_ocean"],
+      "cities": ["St. Petersburg"]
+    },
+    {
+      "id": "urals",
+      "displayName": "Urals",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["moscow", "st_petersburg", "siberia", "caucasus", "central_asia"],
+      "cardTerritory": "Urals"
+    },
+    {
+      "id": "siberia",
+      "displayName": "Siberia",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["urals", "kamchatka", "central_asia", "mongolia", "n_manchuria", "arctic_ocean"],
+      "cardTerritory": "Siberia"
+    },
+    {
+      "id": "caucasus",
+      "displayName": "Caucasus",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["moscow", "urals", "turkey", "iran", "ukraine", "black_sea"],
+      "cardTerritory": "Caucasus"
+    },
+    {
+      "id": "kamchatka",
+      "displayName": "Kamchatka",
+      "type": "land",
+      "superpower": "russia",
+      "adjacency": ["siberia", "bering_sea", "sea_of_japan", "north_pacific", "arctic_ocean"]
+    },
+
+    {
+      "id": "beijing",
+      "displayName": "Beijing",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["n_manchuria", "s_manchuria", "tsingtao", "xian", "shanghai", "mongolia"],
+      "cities": ["Beijing"],
+      "cardTerritory": "Beijing"
+    },
+    {
+      "id": "s_manchuria",
+      "displayName": "S Manchuria",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["n_manchuria", "beijing", "tsingtao", "korea", "sea_of_japan"],
+      "cardTerritory": "S Manchuria"
+    },
+    {
+      "id": "n_manchuria",
+      "displayName": "N Manchuria",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["s_manchuria", "beijing", "mongolia", "siberia"],
+      "cardTerritory": "N Manchuria"
+    },
+    {
+      "id": "tsingtao",
+      "displayName": "Tsingtao",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["beijing", "s_manchuria", "shanghai", "east_china_sea"],
+      "cities": ["Qingdao"],
+      "cardTerritory": "Tsingtao"
+    },
+    {
+      "id": "shanghai",
+      "displayName": "Shanghai",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["beijing", "tsingtao", "xian", "chungking", "nanning", "canton", "east_china_sea"],
+      "cities": ["Shanghai"],
+      "cardTerritory": "Shanghai"
+    },
+    {
+      "id": "xian",
+      "displayName": "Xian",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["beijing", "shanghai", "chungking", "mongolia"],
+      "cities": ["Xi'an"],
+      "cardTerritory": "Xian"
+    },
+    {
+      "id": "chungking",
+      "displayName": "Chungking",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["xian", "shanghai", "nanning", "canton", "myanmar"],
+      "cities": ["Chongqing"],
+      "cardTerritory": "Chungking"
+    },
+    {
+      "id": "nanning",
+      "displayName": "Nanning",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["chungking", "shanghai", "canton", "vietnam", "myanmar"],
+      "cities": ["Nanning"],
+      "cardTerritory": "Nanning"
+    },
+    {
+      "id": "canton",
+      "displayName": "Canton",
+      "type": "land",
+      "superpower": "china",
+      "adjacency": ["shanghai", "chungking", "nanning", "hainan", "south_china_sea"],
+      "cities": ["Guangzhou"],
+      "cardTerritory": "Canton"
+    },
+
+    {
+      "id": "japan",
+      "displayName": "Japan",
+      "type": "land",
+      "superpower": "japan",
+      "adjacency": ["east_china_sea", "sea_of_japan", "north_pacific"],
+      "cities": ["Tokyo", "Osaka"]
+    },
+
+    {
+      "id": "ontario",
+      "displayName": "Ontario",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["quebec", "midwest", "east_coast", "western_canada"],
+      "cities": ["Toronto"],
+      "cardTerritory": "Ontario"
+    },
+    {
+      "id": "quebec",
+      "displayName": "Quebec",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["ontario", "east_coast", "north_atlantic"],
+      "cities": ["Montreal"],
+      "cardTerritory": "Quebec"
+    },
+    {
+      "id": "western_canada",
+      "displayName": "Western Canada",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["ontario", "alaska", "pacific_northwest", "great_plains", "arctic_ocean"],
+      "cities": ["Vancouver"]
+    },
+    {
+      "id": "new_delhi",
+      "displayName": "New Delhi",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["calcutta", "bangalore", "pakistan", "afghanistan"],
+      "cities": ["New Delhi"],
+      "cardTerritory": "New Delhi"
+    },
+    {
+      "id": "calcutta",
+      "displayName": "Calcutta",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["new_delhi", "bangalore", "myanmar", "bay_of_bengal"],
+      "cities": ["Kolkata"],
+      "cardTerritory": "Calcutta"
+    },
+    {
+      "id": "bangalore",
+      "displayName": "Bangalore",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["new_delhi", "calcutta", "bay_of_bengal", "arabian_sea", "indian_ocean"],
+      "cities": ["Bangalore"],
+      "cardTerritory": "Bangalore"
+    },
+    {
+      "id": "malaysia",
+      "displayName": "Malaysia",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["thailand", "south_china_sea", "bay_of_bengal", "java_sea", "sumatra"],
+      "cities": ["Kuala Lumpur"],
+      "cardTerritory": "Malaysia"
+    },
+    {
+      "id": "canberra",
+      "displayName": "Canberra",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["perth", "coral_sea", "south_pacific", "indian_ocean"],
+      "cities": ["Canberra", "Sydney"],
+      "cardTerritory": "Canberra"
+    },
+    {
+      "id": "perth",
+      "displayName": "Perth",
+      "type": "land",
+      "superpower": "commonwealth",
+      "adjacency": ["canberra", "indian_ocean", "south_pacific"],
+      "cities": ["Perth"],
+      "cardTerritory": "Perth"
+    },
+
+    {
+      "id": "france",
+      "displayName": "France",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["spain", "italy", "germany", "benelux", "britain", "north_atlantic", "mediterranean"],
+      "cities": ["Paris"],
+      "cardTerritory": "France"
+    },
+    {
+      "id": "spain",
+      "displayName": "Spain",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["france", "morocco", "north_atlantic", "mediterranean"],
+      "cities": ["Madrid"],
+      "cardTerritory": "Spain"
+    },
+    {
+      "id": "italy",
+      "displayName": "Italy",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["france", "germany", "austro_hungary", "balkans", "mediterranean"],
+      "cities": ["Rome"],
+      "cardTerritory": "Italy"
+    },
+    {
+      "id": "germany",
+      "displayName": "Germany",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["france", "benelux", "italy", "austro_hungary", "poland", "baltic_sea", "north_sea"],
+      "cities": ["Berlin"]
+    },
+    {
+      "id": "benelux",
+      "displayName": "Benelux",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["france", "germany", "britain", "north_sea"],
+      "cities": ["Brussels", "Amsterdam"]
+    },
+    {
+      "id": "britain",
+      "displayName": "Britain",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["france", "benelux", "north_atlantic", "north_sea", "norwegian_sea"],
+      "cities": ["London"]
+    },
+    {
+      "id": "austro_hungary",
+      "displayName": "Austro-Hungary",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["germany", "italy", "balkans", "poland", "ukraine", "romania"],
+      "cities": ["Vienna", "Budapest"],
+      "cardTerritory": "Austro-Hungary"
+    },
+    {
+      "id": "sweden",
+      "displayName": "Sweden",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["norway", "finland", "baltic_sea", "north_sea"],
+      "cities": ["Stockholm"],
+      "cardTerritory": "Sweden"
+    },
+    {
+      "id": "finland",
+      "displayName": "Finland",
+      "type": "land",
+      "superpower": "eu",
+      "adjacency": ["sweden", "norway", "st_petersburg", "baltic_sea", "arctic_ocean"],
+      "cities": ["Helsinki"],
+      "cardTerritory": "Finland"
+    },
+
+    {
+      "id": "brazil",
+      "displayName": "Brazil",
+      "type": "land",
+      "superpower": "brazil",
+      "adjacency": ["venezuela", "colombia", "peru", "argentina", "south_atlantic"],
+      "cities": ["Sao Paulo", "Rio de Janeiro"],
+      "cardTerritory": "Brazil"
+    },
+
+    {
+      "id": "argentina",
+      "displayName": "Argentina",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["brazil", "chile", "peru", "south_atlantic"],
+      "cities": ["Buenos Aires"],
+      "cardTerritory": "Argentina"
+    },
+    {
+      "id": "chile",
+      "displayName": "Chile",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["argentina", "peru", "south_pacific", "south_atlantic"],
+      "cities": ["Santiago"],
+      "cardTerritory": "Chile"
+    },
+    {
+      "id": "peru",
+      "displayName": "Peru",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["chile", "brazil", "colombia", "argentina", "south_pacific"],
+      "cities": ["Lima"],
+      "cardTerritory": "Peru"
+    },
+    {
+      "id": "venezuela",
+      "displayName": "Venezuela",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["brazil", "colombia", "caribbean_sea"],
+      "cities": ["Caracas"],
+      "cardTerritory": "Venezuela"
+    },
+    {
+      "id": "colombia",
+      "displayName": "Colombia",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["venezuela", "brazil", "peru", "central_america", "caribbean_sea", "south_pacific"],
+      "cities": ["Bogota"]
+    },
+    {
+      "id": "mexico",
+      "displayName": "Mexico",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["texas", "california", "central_america", "gulf_of_mexico", "north_pacific"],
+      "cities": ["Mexico City"],
+      "cardTerritory": "Mexico"
+    },
+    {
+      "id": "central_america",
+      "displayName": "Central America",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["mexico", "colombia", "caribbean_sea", "south_pacific"],
+      "cardTerritory": "Central America"
+    },
+    {
+      "id": "cuba",
+      "displayName": "Cuba",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["caribbean_sea", "gulf_of_mexico"],
+      "cities": ["Havana"],
+      "cardTerritory": "Cuba"
+    },
+
+    {
+      "id": "norway",
+      "displayName": "Norway",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["sweden", "finland", "north_sea", "norwegian_sea", "arctic_ocean"],
+      "cities": ["Oslo"],
+      "cardTerritory": "Norway"
+    },
+    {
+      "id": "poland",
+      "displayName": "Poland",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["germany", "austro_hungary", "ukraine", "baltic_states", "baltic_sea"],
+      "cities": ["Warsaw"],
+      "cardTerritory": "Poland"
+    },
+    {
+      "id": "baltic_states",
+      "displayName": "Baltic States",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["poland", "st_petersburg", "baltic_sea"],
+      "cardTerritory": "Baltic States"
+    },
+    {
+      "id": "ukraine",
+      "displayName": "Ukraine",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["poland", "austro_hungary", "romania", "moscow", "caucasus", "black_sea"],
+      "cities": ["Kyiv"],
+      "cardTerritory": "Ukraine"
+    },
+    {
+      "id": "romania",
+      "displayName": "Romania",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["austro_hungary", "ukraine", "balkans", "black_sea"],
+      "cities": ["Bucharest"],
+      "cardTerritory": "Romania"
+    },
+    {
+      "id": "balkans",
+      "displayName": "Balkans",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["italy", "austro_hungary", "romania", "greece", "turkey", "mediterranean", "black_sea"],
+      "cities": ["Belgrade"],
+      "cardTerritory": "Balkans"
+    },
+    {
+      "id": "greece",
+      "displayName": "Greece",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["balkans", "turkey", "mediterranean"],
+      "cities": ["Athens"]
+    },
+    {
+      "id": "turkey",
+      "displayName": "Turkey",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["balkans", "greece", "caucasus", "iran", "iraq", "mediterranean", "black_sea"],
+      "cities": ["Istanbul"],
+      "cardTerritory": "Turkey"
+    },
+
+    {
+      "id": "iran",
+      "displayName": "Iran",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["iraq", "turkey", "caucasus", "pakistan", "afghanistan", "central_asia", "persian_gulf", "arabian_sea"],
+      "cities": ["Tehran"],
+      "cardTerritory": "Iran"
+    },
+    {
+      "id": "iraq",
+      "displayName": "Iraq",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["iran", "turkey", "saudi_arabia", "persian_gulf"],
+      "cities": ["Baghdad"],
+      "cardTerritory": "Iraq"
+    },
+    {
+      "id": "saudi_arabia",
+      "displayName": "Saudi Arabia",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["iraq", "egypt", "sudan", "persian_gulf", "red_sea"],
+      "cities": ["Riyadh"],
+      "cardTerritory": "Saudi Arabia"
+    },
+
+    {
+      "id": "morocco",
+      "displayName": "Morocco",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["spain", "west_africa", "libya", "mediterranean", "north_atlantic"],
+      "cities": ["Casablanca"],
+      "cardTerritory": "Morocco"
+    },
+    {
+      "id": "libya",
+      "displayName": "Libya",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["morocco", "egypt", "central_africa", "sudan", "west_africa", "mediterranean"]
+    },
+    {
+      "id": "egypt",
+      "displayName": "Egypt",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["libya", "sudan", "saudi_arabia", "mediterranean", "red_sea"],
+      "cities": ["Cairo"]
+    },
+    {
+      "id": "sudan",
+      "displayName": "Sudan",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["egypt", "libya", "central_africa", "congo", "east_africa", "saudi_arabia", "red_sea"],
+      "cities": ["Khartoum"],
+      "cardTerritory": "Sudan"
+    },
+    {
+      "id": "west_africa",
+      "displayName": "West Africa",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["morocco", "libya", "central_africa", "congo", "south_atlantic"],
+      "cities": ["Lagos"],
+      "cardTerritory": "West Africa"
+    },
+    {
+      "id": "central_africa",
+      "displayName": "Central Africa",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["west_africa", "libya", "sudan", "congo", "east_africa"],
+      "cardTerritory": "Central Africa"
+    },
+    {
+      "id": "congo",
+      "displayName": "Congo",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["west_africa", "central_africa", "east_africa", "south_africa", "sudan"],
+      "cardTerritory": "Congo"
+    },
+    {
+      "id": "east_africa",
+      "displayName": "East Africa",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["sudan", "central_africa", "congo", "south_africa", "indian_ocean", "mozambique_channel", "arabian_sea", "red_sea"],
+      "cities": ["Nairobi"],
+      "cardTerritory": "East Africa"
+    },
+    {
+      "id": "south_africa",
+      "displayName": "South Africa",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["congo", "east_africa", "south_atlantic", "indian_ocean", "mozambique_channel"],
+      "cities": ["Cape Town"],
+      "cardTerritory": "South Africa"
+    },
+
+    {
+      "id": "pakistan",
+      "displayName": "Pakistan",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["new_delhi", "iran", "afghanistan", "arabian_sea"],
+      "cities": ["Islamabad"]
+    },
+    {
+      "id": "afghanistan",
+      "displayName": "Afghanistan",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["pakistan", "iran", "central_asia", "new_delhi"]
+    },
+    {
+      "id": "central_asia",
+      "displayName": "Central Asia",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["urals", "siberia", "iran", "afghanistan", "mongolia"]
+    },
+    {
+      "id": "mongolia",
+      "displayName": "Mongolia",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["siberia", "central_asia", "n_manchuria", "beijing", "xian"]
+    },
+
+    {
+      "id": "korea",
+      "displayName": "Korea",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["s_manchuria", "east_china_sea", "sea_of_japan"],
+      "cities": ["Seoul"],
+      "cardTerritory": "Korea"
+    },
+    {
+      "id": "taiwan",
+      "displayName": "Taiwan",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["east_china_sea", "south_china_sea"],
+      "cities": ["Taipei"],
+      "cardTerritory": "Taiwan"
+    },
+    {
+      "id": "hainan",
+      "displayName": "Hainan",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["canton", "south_china_sea"],
+      "cardTerritory": "Hainan"
+    },
+    {
+      "id": "vietnam",
+      "displayName": "Vietnam",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["nanning", "thailand", "myanmar", "south_china_sea"],
+      "cities": ["Hanoi"],
+      "cardTerritory": "Vietnam"
+    },
+    {
+      "id": "thailand",
+      "displayName": "Thailand",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["vietnam", "myanmar", "malaysia", "bay_of_bengal"],
+      "cities": ["Bangkok"],
+      "cardTerritory": "Thailand"
+    },
+    {
+      "id": "myanmar",
+      "displayName": "Myanmar",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["chungking", "nanning", "vietnam", "thailand", "calcutta", "bay_of_bengal"],
+      "cardTerritory": "Myanmar"
+    },
+    {
+      "id": "philippines",
+      "displayName": "Philippines",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["south_china_sea", "java_sea"],
+      "cities": ["Manila"],
+      "cardTerritory": "Philippines"
+    },
+    {
+      "id": "borneo",
+      "displayName": "Borneo",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["south_china_sea", "java_sea"],
+      "cardTerritory": "Borneo"
+    },
+    {
+      "id": "sumatra",
+      "displayName": "Sumatra",
+      "type": "land",
+      "superpower": "neutral",
+      "adjacency": ["malaysia", "java_sea", "indian_ocean"],
+      "cardTerritory": "Sumatra"
+    },
+
+    {
+      "id": "north_atlantic",
+      "displayName": "North Atlantic",
+      "type": "sea",
+      "adjacency": ["east_coast", "quebec", "britain", "france", "spain", "morocco", "south_atlantic", "iceland_sea", "caribbean_sea", "norwegian_sea"]
+    },
+    {
+      "id": "south_atlantic",
+      "displayName": "South Atlantic",
+      "type": "sea",
+      "adjacency": ["brazil", "argentina", "chile", "west_africa", "south_africa", "north_atlantic", "caribbean_sea"]
+    },
+    {
+      "id": "north_pacific",
+      "displayName": "North Pacific",
+      "type": "sea",
+      "adjacency": ["alaska", "pacific_northwest", "california", "mexico", "japan", "kamchatka", "bering_sea", "south_pacific"]
+    },
+    {
+      "id": "south_pacific",
+      "displayName": "South Pacific",
+      "type": "sea",
+      "adjacency": ["canberra", "perth", "chile", "peru", "colombia", "central_america", "north_pacific", "coral_sea", "south_china_sea"]
+    },
+    {
+      "id": "caribbean_sea",
+      "displayName": "Caribbean Sea",
+      "type": "sea",
+      "adjacency": ["florida", "cuba", "central_america", "venezuela", "colombia", "gulf_of_mexico", "north_atlantic", "south_atlantic"]
+    },
+    {
+      "id": "gulf_of_mexico",
+      "displayName": "Gulf of Mexico",
+      "type": "sea",
+      "adjacency": ["texas", "florida", "mexico", "cuba", "east_coast", "caribbean_sea"]
+    },
+    {
+      "id": "mediterranean",
+      "displayName": "Mediterranean",
+      "type": "sea",
+      "adjacency": ["france", "spain", "italy", "greece", "turkey", "balkans", "morocco", "libya", "egypt"]
+    },
+    {
+      "id": "arctic_ocean",
+      "displayName": "Arctic Ocean",
+      "type": "sea",
+      "adjacency": ["alaska", "kamchatka", "western_canada", "norway", "finland", "st_petersburg", "siberia", "iceland_sea", "bering_sea", "norwegian_sea"]
+    },
+    {
+      "id": "indian_ocean",
+      "displayName": "Indian Ocean",
+      "type": "sea",
+      "adjacency": ["perth", "canberra", "east_africa", "south_africa", "bangalore", "sumatra", "mozambique_channel", "arabian_sea", "bay_of_bengal", "java_sea"]
+    },
+    {
+      "id": "south_china_sea",
+      "displayName": "South China Sea",
+      "type": "sea",
+      "adjacency": ["canton", "hainan", "vietnam", "philippines", "borneo", "malaysia", "taiwan", "java_sea", "east_china_sea", "south_pacific"]
+    },
+    {
+      "id": "east_china_sea",
+      "displayName": "East China Sea",
+      "type": "sea",
+      "adjacency": ["shanghai", "tsingtao", "taiwan", "japan", "korea", "south_china_sea", "sea_of_japan"]
+    },
+    {
+      "id": "sea_of_japan",
+      "displayName": "Sea of Japan",
+      "type": "sea",
+      "adjacency": ["japan", "korea", "s_manchuria", "kamchatka", "east_china_sea"]
+    },
+    {
+      "id": "persian_gulf",
+      "displayName": "Persian Gulf",
+      "type": "sea",
+      "adjacency": ["iraq", "iran", "saudi_arabia", "arabian_sea"]
+    },
+    {
+      "id": "red_sea",
+      "displayName": "Red Sea",
+      "type": "sea",
+      "adjacency": ["egypt", "sudan", "saudi_arabia", "east_africa", "arabian_sea"]
+    },
+    {
+      "id": "black_sea",
+      "displayName": "Black Sea",
+      "type": "sea",
+      "adjacency": ["turkey", "romania", "ukraine", "caucasus", "balkans"]
+    },
+    {
+      "id": "baltic_sea",
+      "displayName": "Baltic Sea",
+      "type": "sea",
+      "adjacency": ["sweden", "finland", "baltic_states", "poland", "germany", "st_petersburg"]
+    },
+    {
+      "id": "north_sea",
+      "displayName": "North Sea",
+      "type": "sea",
+      "adjacency": ["britain", "norway", "germany", "benelux", "sweden", "norwegian_sea"]
+    },
+    {
+      "id": "bay_of_bengal",
+      "displayName": "Bay of Bengal",
+      "type": "sea",
+      "adjacency": ["calcutta", "myanmar", "thailand", "malaysia", "bangalore", "indian_ocean"]
+    },
+    {
+      "id": "arabian_sea",
+      "displayName": "Arabian Sea",
+      "type": "sea",
+      "adjacency": ["bangalore", "pakistan", "iran", "east_africa", "persian_gulf", "red_sea", "indian_ocean"]
+    },
+    {
+      "id": "norwegian_sea",
+      "displayName": "Norwegian Sea",
+      "type": "sea",
+      "adjacency": ["norway", "britain", "arctic_ocean", "iceland_sea", "north_atlantic", "north_sea"]
+    },
+    {
+      "id": "iceland_sea",
+      "displayName": "Iceland Sea",
+      "type": "sea",
+      "adjacency": ["norwegian_sea", "north_atlantic", "arctic_ocean"]
+    },
+    {
+      "id": "java_sea",
+      "displayName": "Java Sea",
+      "type": "sea",
+      "adjacency": ["sumatra", "borneo", "philippines", "malaysia", "south_china_sea", "indian_ocean"]
+    },
+    {
+      "id": "coral_sea",
+      "displayName": "Coral Sea",
+      "type": "sea",
+      "adjacency": ["canberra", "south_pacific"]
+    },
+    {
+      "id": "bering_sea",
+      "displayName": "Bering Sea",
+      "type": "sea",
+      "adjacency": ["alaska", "kamchatka", "north_pacific", "arctic_ocean"]
+    },
+    {
+      "id": "mozambique_channel",
+      "displayName": "Mozambique Channel",
+      "type": "sea",
+      "adjacency": ["east_africa", "south_africa", "indian_ocean"]
+    }
+  ]
+}

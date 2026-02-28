@@ -23,6 +23,31 @@ export type SuperpowerOrNeutral = SuperpowerId | "neutral";
 // ── Resources ───────────────────────────────────────────────
 export type ResourceType = "mineral" | "oil" | "grain";
 
+// ── Map ─────────────────────────────────────────────────────
+export interface MapRegion {
+  id: string;
+  displayName: string;
+  type: "land" | "sea";
+  superpower?: SuperpowerOrNeutral;
+  adjacency: string[];
+  cities?: string[];
+  cardTerritory?: string;
+}
+
+// ── Market ──────────────────────────────────────────────────
+export interface CommodityMarket {
+  prices: Record<ResourceType, number>;
+}
+
+export type TradeDirection = "buy" | "sell";
+
+export interface TradeRecord {
+  resource: ResourceType;
+  direction: TradeDirection;
+  quantity: number;
+  pricePerUnit: number;
+}
+
 // ── Cards ───────────────────────────────────────────────────
 export type TechType = "ABM" | "ICBM";
 
@@ -138,6 +163,11 @@ export interface GameState {
   createdAt: number;
   variant: "standard" | "fast";
   maxPlayers: number;
+  market: CommodityMarket;
+  phaseActed: string[];
+  phaseOrder: string[];
+  phaseActiveIndex: number;
+  tradesThisPhase: Record<string, TradeRecord[]>;
 }
 
 // ── Actions ─────────────────────────────────────────────────
@@ -158,10 +188,61 @@ export interface StartGameAction {
   playerId: string; // host
 }
 
+export interface PaySalariesAction {
+  type: "PAY_SALARIES";
+  playerId: string;
+  closeCompanies?: string[]; // company IDs to close this turn
+  disbandArmies?: number;
+  disbandNavies?: number;
+}
+
+export interface MarketTradeAction {
+  type: "MARKET_TRADE";
+  playerId: string;
+  resource: ResourceType;
+  direction: TradeDirection;
+  quantity: number;
+}
+
+export interface AdvancePhaseAction {
+  type: "ADVANCE_PHASE";
+  playerId: string;
+}
+
+export interface BuildOrder {
+  type: "conventional" | "icbm" | "abm";
+  armies?: number;
+  navies?: number;
+}
+
+export interface BuildUnitsAction {
+  type: "BUILD_UNITS";
+  playerId: string;
+  builds: BuildOrder[];
+}
+
+export interface TakeLoanAction {
+  type: "TAKE_LOAN";
+  playerId: string;
+  units: number;
+}
+
+export interface RepayLoanAction {
+  type: "REPAY_LOAN";
+  playerId: string;
+  units: number;
+}
+
 export type GameAction =
   | ResearchFlipAction
   | SeizeDecisionAction
-  | StartGameAction;
+  | StartGameAction
+  | PaySalariesAction
+  | MarketTradeAction
+  | AdvancePhaseAction
+  | BuildUnitsAction
+  | TakeLoanAction
+  | RepayLoanAction;
 
 // ── Validation Result ───────────────────────────────────────
 export interface ValidationError {
@@ -210,6 +291,10 @@ export interface SanitizedGameState {
   events: GameEvent[];
   variant: "standard" | "fast";
   maxPlayers: number;
+  market: CommodityMarket;
+  phaseActed: string[];
+  phaseOrder: string[];
+  phaseActiveIndex: number;
 }
 
 // ── Lobby ───────────────────────────────────────────────────

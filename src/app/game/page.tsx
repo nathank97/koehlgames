@@ -45,6 +45,12 @@ interface PendingDecision {
   seized?: boolean;
 }
 
+interface MarketPrices {
+  mineral: number;
+  oil: number;
+  grain: number;
+}
+
 interface GameView {
   gameId: string;
   turn: number;
@@ -59,7 +65,21 @@ interface GameView {
   maxPlayers: number;
   cardDefs: Record<string, CardDef>;
   yourPlayerId: string;
+  market: { prices: MarketPrices };
+  phaseActed: string[];
+  phaseOrder: string[];
+  phaseActiveIndex: number;
 }
+
+const PHASE_LABELS: Record<string, string> = {
+  salaries: "SALARIES",
+  trade: "TRADE",
+  combat: "COMBAT",
+  redeploy: "REDEPLOY",
+  build: "BUILD",
+};
+
+const ALL_PHASES = ["salaries", "trade", "combat", "redeploy", "build"];
 
 const SUPERPOWER_COLORS: Record<string, string> = {
   usa: "text-green-400",
@@ -164,7 +184,15 @@ export default function GamePage() {
 
   const me = game.players[game.yourPlayerId];
   const isHost = Object.keys(game.players)[0] === game.yourPlayerId;
-  const isMyTurn = game.turnOrder[game.activePlayerIndex] === game.yourPlayerId;
+  // For sequential phases (trade/build), use phaseOrder; for salaries, any player can act
+  const isSequentialPhase = game.phase === "trade" || game.phase === "build";
+  const activePlayerId = isSequentialPhase
+    ? game.phaseOrder[game.phaseActiveIndex]
+    : game.turnOrder[game.activePlayerIndex];
+  const isMyTurn = isSequentialPhase
+    ? game.phaseOrder[game.phaseActiveIndex] === game.yourPlayerId
+    : true; // salaries is simultaneous
+  const iHaveActedThisPhase = game.phaseActed?.includes(game.yourPlayerId);
   const myPendingDecisions = game.pendingDecisions.filter(
     (d) => !d.resolved && d.controllerPlayerId === game.yourPlayerId
   );
@@ -239,19 +267,36 @@ export default function GamePage() {
   return (
     <div className="min-h-screen flex flex-col">
       {/* Top bar */}
-      <header className="border-b border-zinc-800 px-4 py-2 flex items-center justify-between bg-zinc-900/50">
-        <div className="flex items-center gap-4">
-          <span className="text-amber-400 font-bold">2050</span>
-          <span className="text-xs text-zinc-500">
-            Turn {game.turn} &middot; {game.phase.toUpperCase()}
-          </span>
-          <span className="text-xs text-zinc-500">Deck: {game.deckRemaining} cards</span>
+      <header className="border-b border-zinc-800 px-4 py-2 bg-zinc-900/50 space-y-1">
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-4">
+            <span className="text-amber-400 font-bold">2050</span>
+            <span className="text-xs text-zinc-500">Turn {game.turn}</span>
+            <span className="text-xs text-zinc-500">Deck: {game.deckRemaining}</span>
+          </div>
+          <div className="text-right text-xs">
+            <span className={SUPERPOWER_COLORS[me?.superpower] || ""}>{me?.displayName}</span>
+            {me?.cash !== undefined && (
+              <span className="ml-3 text-emerald-400 font-bold">${me.cash}B</span>
+            )}
+          </div>
         </div>
-        <div className="text-right text-xs">
-          <span className={SUPERPOWER_COLORS[me?.superpower] || ""}>{me?.displayName}</span>
-          {me?.cash !== undefined && (
-            <span className="ml-3 text-emerald-400 font-bold">${me.cash}B</span>
-          )}
+        {/* Phase indicator breadcrumb */}
+        <div className="flex items-center gap-1 text-xs">
+          {ALL_PHASES.map((p, i) => (
+            <span key={p} className="flex items-center gap-1">
+              {i > 0 && <span className="text-zinc-700">&gt;</span>}
+              <span
+                className={
+                  p === game.phase
+                    ? "text-amber-400 font-bold bg-amber-400/10 px-1.5 py-0.5 rounded"
+                    : "text-zinc-600"
+                }
+              >
+                {PHASE_LABELS[p]}
+              </span>
+            </span>
+          ))}
         </div>
       </header>
 
@@ -304,9 +349,12 @@ export default function GamePage() {
           {/* Other players */}
           <div className="space-y-1">
             <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Players</h3>
-            {game.turnOrder.map((pid, i) => {
+            {(isSequentialPhase ? game.phaseOrder : game.turnOrder).map((pid, i) => {
               const p = game.players[pid];
-              const isActive = i === game.activePlayerIndex;
+              const isActive = isSequentialPhase
+                ? i === game.phaseActiveIndex
+                : i === game.activePlayerIndex;
+              const hasActed = game.phaseActed?.includes(pid);
               return (
                 <div
                   key={pid}
@@ -319,6 +367,7 @@ export default function GamePage() {
                     {pid === game.yourPlayerId && " (you)"}
                   </span>
                   <span className="text-zinc-500">
+                    {hasActed && <span className="text-emerald-500 mr-1">&#10003;</span>}
                     {p.armies}A/{p.navies}N &middot; {p.companies.length}C
                   </span>
                 </div>
@@ -340,11 +389,17 @@ export default function GamePage() {
 
           {/* Turn indicator */}
           <div className="text-sm">
-            {isMyTurn ? (
+            {game.phase === "salaries" ? (
+              iHaveActedThisPhase ? (
+                <span className="text-zinc-500">Waiting for other players to pay salaries...</span>
+              ) : (
+                <span className="text-amber-400 font-semibold">Pay your salaries!</span>
+              )
+            ) : isMyTurn ? (
               <span className="text-amber-400 font-semibold">It&apos;s your turn!</span>
             ) : (
               <span className="text-zinc-500">
-                Waiting for {game.players[game.turnOrder[game.activePlayerIndex]]?.displayName}...
+                Waiting for {game.players[activePlayerId]?.displayName}...
               </span>
             )}
           </div>
@@ -383,28 +438,14 @@ export default function GamePage() {
             </div>
           )}
 
-          {/* Research panel */}
-          {game.phase === "build" && isMyTurn && (
-            <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
-              <h3 className="text-sm font-semibold text-zinc-200">Research</h3>
-              <p className="text-xs text-zinc-400">
-                Flip the next card from the global deck for $200B. If it&apos;s a tech card, you unlock
-                that technology. If it&apos;s a company, you acquire it (subject to seizure).
-              </p>
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={() => doAction({ type: "RESEARCH_FLIP" })}
-                  disabled={actionLoading || (me?.cash ?? 0) < 200 || game.deckRemaining === 0}
-                  className="rounded bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {actionLoading ? "..." : `Research ($200B)`}
-                </button>
-                {(me?.cash ?? 0) < 200 && (
-                  <span className="text-xs text-red-400">Not enough cash</span>
-                )}
-              </div>
-            </div>
-          )}
+          {/* SALARIES PANEL */}
+          <SalariesPanel game={game} me={me} iHaveActed={iHaveActedThisPhase} actionLoading={actionLoading} doAction={doAction} />
+
+          {/* TRADE PANEL */}
+          <TradePanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+
+          {/* BUILD PANEL */}
+          <BuildPanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
         </main>
 
         {/* Right panel: event log */}
@@ -441,6 +482,439 @@ function Stat({ label, value, max, color }: { label: string; value: number; max?
   );
 }
 
+// ─── Salaries Panel ─────────────────────────────────────
+function SalariesPanel({
+  game,
+  me,
+  iHaveActed,
+  actionLoading,
+  doAction,
+}: {
+  game: GameView;
+  me: PlayerView;
+  iHaveActed: boolean;
+  actionLoading: boolean;
+  doAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [closeCompanies, setCloseCompanies] = useState<string[]>([]);
+  const [disbandArmies, setDisbandArmies] = useState(0);
+  const [disbandNavies, setDisbandNavies] = useState(0);
+
+  if (game.phase !== "salaries" || !me || iHaveActed) return null;
+
+  const openCompanies = me.companies.filter((c) => !closeCompanies.includes(c));
+  const companySalary = openCompanies.length * 50;
+  const armySalary = (me.armies - disbandArmies) * 10;
+  const navySalary = (me.navies - disbandNavies) * 10;
+  const loanInterest = me.finance.loans > 0 ? [100, 100, 200, 300, 400, 700, 800, 1200, 1400, 1800, 2400, 3200][me.finance.loans - 1] : 0;
+  const bondInterest = me.finance.bonds > 0 ? [100, 100, 200, 300, 400, 700, 800, 1200, 1400, 1800, 2400, 3200][me.finance.bonds - 1] : 0;
+  const totalCost = companySalary + armySalary + navySalary + loanInterest;
+  const netCost = totalCost - bondInterest;
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
+      <h3 className="text-sm font-semibold text-zinc-200">Pay Salaries</h3>
+
+      {/* Cost breakdown */}
+      <div className="text-xs space-y-1 text-zinc-400">
+        <div className="flex justify-between">
+          <span>{openCompanies.length} companies x $50B</span>
+          <span className="text-zinc-300">${companySalary}B</span>
+        </div>
+        <div className="flex justify-between">
+          <span>{me.armies - disbandArmies} armies x $10B</span>
+          <span className="text-zinc-300">${armySalary}B</span>
+        </div>
+        <div className="flex justify-between">
+          <span>{me.navies - disbandNavies} navies x $10B</span>
+          <span className="text-zinc-300">${navySalary}B</span>
+        </div>
+        {loanInterest > 0 && (
+          <div className="flex justify-between text-red-400">
+            <span>Loan interest ({me.finance.loans} units)</span>
+            <span>${loanInterest}B</span>
+          </div>
+        )}
+        {bondInterest > 0 && (
+          <div className="flex justify-between text-emerald-400">
+            <span>Bond income ({me.finance.bonds} units)</span>
+            <span>+${bondInterest}B</span>
+          </div>
+        )}
+        <div className="flex justify-between border-t border-zinc-700 pt-1 font-semibold text-zinc-200">
+          <span>Net cost</span>
+          <span className={netCost > 0 ? "text-red-400" : "text-emerald-400"}>${netCost}B</span>
+        </div>
+      </div>
+
+      {/* Close companies */}
+      {me.companies.length > 0 && (
+        <div className="space-y-1">
+          <p className="text-xs text-zinc-500">Close companies (skip salary, no production):</p>
+          {me.companies.map((cid) => {
+            const cd = game.cardDefs[cid];
+            const isClosing = closeCompanies.includes(cid);
+            return (
+              <label key={cid} className="flex items-center gap-2 text-xs cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={isClosing}
+                  onChange={() =>
+                    setCloseCompanies((prev) =>
+                      isClosing ? prev.filter((c) => c !== cid) : [...prev, cid]
+                    )
+                  }
+                  className="rounded"
+                />
+                <span className={isClosing ? "text-zinc-600 line-through" : "text-zinc-300"}>
+                  {cd?.name || cid}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Disband units */}
+      {(me.armies > 0 || me.navies > 0) && (
+        <div className="flex gap-4 text-xs">
+          {me.armies > 0 && (
+            <label className="flex items-center gap-1">
+              <span className="text-zinc-500">Disband armies:</span>
+              <input
+                type="number"
+                min={0}
+                max={me.armies}
+                value={disbandArmies}
+                onChange={(e) => setDisbandArmies(Math.max(0, Math.min(me.armies, parseInt(e.target.value) || 0)))}
+                className="w-14 bg-zinc-800 border border-zinc-700 rounded px-1.5 py-0.5 text-center text-zinc-200"
+              />
+            </label>
+          )}
+          {me.navies > 0 && (
+            <label className="flex items-center gap-1">
+              <span className="text-zinc-500">Disband navies:</span>
+              <input
+                type="number"
+                min={0}
+                max={me.navies}
+                value={disbandNavies}
+                onChange={(e) => setDisbandNavies(Math.max(0, Math.min(me.navies, parseInt(e.target.value) || 0)))}
+                className="w-14 bg-zinc-800 border border-zinc-700 rounded px-1.5 py-0.5 text-center text-zinc-200"
+              />
+            </label>
+          )}
+        </div>
+      )}
+
+      <button
+        onClick={() =>
+          doAction({
+            type: "PAY_SALARIES",
+            closeCompanies: closeCompanies.length > 0 ? closeCompanies : undefined,
+            disbandArmies: disbandArmies > 0 ? disbandArmies : undefined,
+            disbandNavies: disbandNavies > 0 ? disbandNavies : undefined,
+          })
+        }
+        disabled={actionLoading}
+        className="rounded bg-amber-600 hover:bg-amber-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+      >
+        {actionLoading ? "..." : `Pay Salaries ($${netCost}B)`}
+      </button>
+    </div>
+  );
+}
+
+// ─── Trade Panel ────────────────────────────────────────
+function TradePanel({
+  game,
+  me,
+  isMyTurn,
+  actionLoading,
+  doAction,
+}: {
+  game: GameView;
+  me: PlayerView;
+  isMyTurn: boolean;
+  actionLoading: boolean;
+  doAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [resource, setResource] = useState<string>("mineral");
+  const [direction, setDirection] = useState<string>("buy");
+  const [quantity, setQuantity] = useState(1);
+
+  if (game.phase !== "trade" || !me) return null;
+
+  const prices = game.market?.prices || { mineral: 500, oil: 500, grain: 500 };
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
+      <h3 className="text-sm font-semibold text-zinc-200">Commodity Market</h3>
+
+      {/* Market prices */}
+      <div className="grid grid-cols-3 gap-2 text-center text-xs">
+        {(["mineral", "oil", "grain"] as const).map((r) => (
+          <div key={r} className="bg-zinc-800 rounded p-2">
+            <div className="text-zinc-500 uppercase text-[10px]">{r}</div>
+            <div className="text-lg font-bold text-zinc-200">${prices[r]}B</div>
+          </div>
+        ))}
+      </div>
+
+      {isMyTurn && (
+        <>
+          {/* Trade controls */}
+          <div className="flex flex-wrap gap-2 items-center text-xs">
+            <select
+              value={direction}
+              onChange={(e) => setDirection(e.target.value)}
+              className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-zinc-200"
+            >
+              <option value="buy">Buy</option>
+              <option value="sell">Sell</option>
+            </select>
+
+            <input
+              type="number"
+              min={1}
+              max={12}
+              value={quantity}
+              onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+              className="w-14 bg-zinc-800 border border-zinc-700 rounded px-1.5 py-1 text-center text-zinc-200"
+            />
+
+            <select
+              value={resource}
+              onChange={(e) => setResource(e.target.value)}
+              className="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 text-zinc-200"
+            >
+              <option value="mineral">Mineral</option>
+              <option value="oil">Oil</option>
+              <option value="grain">Grain</option>
+            </select>
+
+            <span className="text-zinc-500">
+              = ${prices[resource as keyof typeof prices] * quantity}B
+            </span>
+          </div>
+
+          <div className="flex gap-2">
+            <button
+              onClick={() =>
+                doAction({ type: "MARKET_TRADE", resource, direction, quantity })
+              }
+              disabled={actionLoading}
+              className="rounded bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {actionLoading ? "..." : "Execute Trade"}
+            </button>
+            <button
+              onClick={() => doAction({ type: "ADVANCE_PHASE" })}
+              disabled={actionLoading}
+              className="rounded bg-zinc-700 hover:bg-zinc-600 px-4 py-2 text-sm font-semibold text-zinc-300 disabled:opacity-50"
+            >
+              Done Trading
+            </button>
+          </div>
+        </>
+      )}
+
+      {!isMyTurn && (
+        <p className="text-xs text-zinc-500">Waiting for the active player to trade...</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Build Panel ────────────────────────────────────────
+function BuildPanel({
+  game,
+  me,
+  isMyTurn,
+  actionLoading,
+  doAction,
+}: {
+  game: GameView;
+  me: PlayerView;
+  isMyTurn: boolean;
+  actionLoading: boolean;
+  doAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  const [convArmies, setConvArmies] = useState(3);
+  const [loanUnits, setLoanUnits] = useState(1);
+  const [repayUnits, setRepayUnits] = useState(1);
+
+  if (game.phase !== "build" || !me) return null;
+
+  const convNavies = 3 - convArmies;
+
+  return (
+    <div className="space-y-3">
+      {isMyTurn && (
+        <>
+          {/* Build options */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-zinc-200">Build Units</h3>
+
+            {/* Conventional */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-300">Conventional ($300B, 1 each mineral/oil/grain)</span>
+                <span className="text-zinc-500">Produces 3 units</span>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <label className="flex items-center gap-1">
+                  <span className="text-zinc-500">Armies:</span>
+                  <input
+                    type="number"
+                    min={0}
+                    max={3}
+                    value={convArmies}
+                    onChange={(e) => setConvArmies(Math.max(0, Math.min(3, parseInt(e.target.value) || 0)))}
+                    className="w-12 bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-center text-zinc-200"
+                  />
+                </label>
+                <span className="text-zinc-600">+</span>
+                <span className="text-zinc-400">{convNavies} navies</span>
+                <button
+                  onClick={() =>
+                    doAction({
+                      type: "BUILD_UNITS",
+                      builds: [{ type: "conventional", armies: convArmies, navies: convNavies }],
+                    })
+                  }
+                  disabled={
+                    actionLoading ||
+                    (me.cash ?? 0) < 300 ||
+                    me.storage.mineral < 1 ||
+                    me.storage.oil < 1 ||
+                    me.storage.grain < 1
+                  }
+                  className="ml-auto rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Build
+                </button>
+              </div>
+            </div>
+
+            {/* ICBM */}
+            <div className="flex items-center justify-between text-xs">
+              <span className={me.hasIcbmTech ? "text-zinc-300" : "text-zinc-600"}>
+                ICBM ($500B, 1 mineral) {!me.hasIcbmTech && "- Requires ICBM Tech"}
+              </span>
+              <button
+                onClick={() => doAction({ type: "BUILD_UNITS", builds: [{ type: "icbm" }] })}
+                disabled={actionLoading || !me.hasIcbmTech || (me.cash ?? 0) < 500 || me.storage.mineral < 1}
+                className="rounded bg-rose-600 hover:bg-rose-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Build ICBM
+              </button>
+            </div>
+
+            {/* ABM */}
+            <div className="flex items-center justify-between text-xs">
+              <span className={me.hasAbmTech ? "text-zinc-300" : "text-zinc-600"}>
+                ABM ($1000B, 2 mineral) {!me.hasAbmTech && "- Requires ABM Tech"}
+              </span>
+              <button
+                onClick={() => doAction({ type: "BUILD_UNITS", builds: [{ type: "abm" }] })}
+                disabled={actionLoading || !me.hasAbmTech || (me.cash ?? 0) < 1000 || me.storage.mineral < 2}
+                className="rounded bg-cyan-600 hover:bg-cyan-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Build ABM
+              </button>
+            </div>
+          </div>
+
+          {/* Loans */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-zinc-200">Loans</h3>
+            <div className="flex flex-wrap gap-2 items-center text-xs">
+              <label className="flex items-center gap-1">
+                <span className="text-zinc-500">Units:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={12 - me.finance.loans}
+                  value={loanUnits}
+                  onChange={(e) => setLoanUnits(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="w-12 bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-center text-zinc-200"
+                />
+              </label>
+              <span className="text-zinc-500">($1000B each)</span>
+              <button
+                onClick={() => doAction({ type: "TAKE_LOAN", units: loanUnits })}
+                disabled={actionLoading || me.finance.loans + loanUnits > 12}
+                className="rounded bg-yellow-600 hover:bg-yellow-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+              >
+                Take Loan (+${loanUnits * 1000}B)
+              </button>
+            </div>
+            {me.finance.loans > 0 && (
+              <div className="flex flex-wrap gap-2 items-center text-xs">
+                <label className="flex items-center gap-1">
+                  <span className="text-zinc-500">Repay:</span>
+                  <input
+                    type="number"
+                    min={1}
+                    max={me.finance.loans}
+                    value={repayUnits}
+                    onChange={(e) => setRepayUnits(Math.max(1, Math.min(me.finance.loans, parseInt(e.target.value) || 1)))}
+                    className="w-12 bg-zinc-800 border border-zinc-700 rounded px-1 py-0.5 text-center text-zinc-200"
+                  />
+                </label>
+                <button
+                  onClick={() => doAction({ type: "REPAY_LOAN", units: repayUnits })}
+                  disabled={actionLoading || (me.cash ?? 0) < repayUnits * 1000}
+                  className="rounded bg-zinc-600 hover:bg-zinc-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                >
+                  Repay Loan (-${repayUnits * 1000}B)
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Research */}
+          <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-3">
+            <h3 className="text-sm font-semibold text-zinc-200">Research</h3>
+            <p className="text-xs text-zinc-400">
+              Flip the next card from the global deck for $200B. If it&apos;s a tech card, you unlock
+              that technology. If it&apos;s a company, you acquire it (subject to seizure).
+            </p>
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => doAction({ type: "RESEARCH_FLIP" })}
+                disabled={actionLoading || (me.cash ?? 0) < 200 || game.deckRemaining === 0}
+                className="rounded bg-blue-600 hover:bg-blue-500 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                {actionLoading ? "..." : "Research ($200B)"}
+              </button>
+              {(me.cash ?? 0) < 200 && (
+                <span className="text-xs text-red-400">Not enough cash</span>
+              )}
+            </div>
+          </div>
+
+          {/* Done building */}
+          <button
+            onClick={() => doAction({ type: "ADVANCE_PHASE" })}
+            disabled={actionLoading}
+            className="rounded bg-zinc-700 hover:bg-zinc-600 px-4 py-2 text-sm font-semibold text-zinc-300 disabled:opacity-50"
+          >
+            Done Building
+          </button>
+        </>
+      )}
+
+      {!isMyTurn && (
+        <div className="bg-zinc-900 border border-zinc-700 rounded p-4">
+          <p className="text-xs text-zinc-500">Waiting for the active player to build...</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function eventColor(type: string): string {
   switch (type) {
     case "RESEARCH_TECH":
@@ -459,6 +933,35 @@ function eventColor(type: string): string {
       return "text-amber-400 font-semibold";
     case "CARDS_DEALT":
       return "text-zinc-400";
+    case "SALARIES_PAID":
+      return "text-orange-300";
+    case "PRODUCTION":
+      return "text-green-400";
+    case "BANKRUPTCY":
+      return "text-red-500 font-bold";
+    case "MARKET_BUY":
+      return "text-blue-300";
+    case "MARKET_SELL":
+      return "text-purple-300";
+    case "BUILD_CONVENTIONAL":
+    case "BUILD_ICBM":
+    case "BUILD_ABM":
+      return "text-emerald-300";
+    case "PHASE_STARTED":
+      return "text-amber-300";
+    case "PHASE_SKIPPED":
+      return "text-zinc-600";
+    case "NEW_TURN":
+      return "text-amber-400 font-bold";
+    case "LOAN_TAKEN":
+    case "LOAN_REPAID":
+      return "text-yellow-300";
+    case "COMPANY_CLOSED":
+      return "text-zinc-500";
+    case "UNITS_DISBANDED":
+      return "text-zinc-500";
+    case "PLAYER_DONE":
+      return "text-zinc-600";
     default:
       return "text-zinc-300";
   }

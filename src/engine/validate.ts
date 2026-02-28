@@ -1,5 +1,14 @@
-import type { GameState, GameAction, ValidationResult } from "./types";
-import { RESEARCH_COST_PER_FLIP } from "./constants";
+import type { GameState, GameAction, ValidationResult, ResourceType } from "./types";
+import {
+  RESEARCH_COST_PER_FLIP,
+  MAX_TRADES_PER_PHASE,
+  STORAGE_MAX,
+  FINANCIAL_MAX,
+  BUILD_COSTS,
+  BOND_LOAN_UNIT,
+  INTEREST_TABLE,
+  SALARIES,
+} from "./constants";
 
 function err(code: string, ruleId: string, message: string, details?: Record<string, unknown>): ValidationResult {
   return { ok: false, error: { code, ruleId, message, details } };
@@ -86,6 +95,252 @@ function validateStartGame(state: GameState, playerId: string): ValidationResult
   return ok();
 }
 
+function validatePaySalaries(
+  state: GameState,
+  playerId: string,
+  closeCompanies?: string[],
+  disbandArmies?: number,
+  disbandNavies?: number
+): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "SAL0", "Player not found");
+  if (!player.alive) return err("PLAYER_DEAD", "SAL0", "Player is not alive");
+
+  if (state.phase !== "salaries") {
+    return err("WRONG_PHASE", "SAL1", "Can only pay salaries during the Salaries phase");
+  }
+
+  if (state.phaseActed.includes(playerId)) {
+    return err("ALREADY_ACTED", "SAL2", "You have already paid salaries this phase");
+  }
+
+  // Validate close companies — must own them and they must be open
+  if (closeCompanies && closeCompanies.length > 0) {
+    for (const cid of closeCompanies) {
+      if (!player.companies.includes(cid)) {
+        return err("INVALID_COMPANY", "SAL3", `You do not own open company ${cid}`);
+      }
+    }
+  }
+
+  // Validate disband amounts
+  if (disbandArmies !== undefined && (disbandArmies < 0 || disbandArmies > player.armies)) {
+    return err("INVALID_DISBAND", "SAL4", "Invalid number of armies to disband");
+  }
+  if (disbandNavies !== undefined && (disbandNavies < 0 || disbandNavies > player.navies)) {
+    return err("INVALID_DISBAND", "SAL5", "Invalid number of navies to disband");
+  }
+
+  return ok();
+}
+
+function validateMarketTrade(
+  state: GameState,
+  playerId: string,
+  resource: ResourceType,
+  direction: "buy" | "sell",
+  quantity: number
+): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "TR0", "Player not found");
+  if (!player.alive) return err("PLAYER_DEAD", "TR0", "Player is not alive");
+
+  if (state.phase !== "trade") {
+    return err("WRONG_PHASE", "TR1", "Can only trade during the Trade phase");
+  }
+
+  // Must be the active player in phase order
+  if (state.phaseOrder[state.phaseActiveIndex] !== playerId) {
+    return err("NOT_YOUR_TURN", "TR2", "It is not your turn to trade");
+  }
+
+  if (quantity < 1) {
+    return err("INVALID_QUANTITY", "TR3", "Trade quantity must be at least 1");
+  }
+
+  // Check max trades per phase
+  const myTrades = state.tradesThisPhase[playerId] || [];
+  if (myTrades.length >= MAX_TRADES_PER_PHASE) {
+    return err("MAX_TRADES", "TR4", `Maximum ${MAX_TRADES_PER_PHASE} trades per phase`);
+  }
+
+  // Can't buy and sell same resource in one phase
+  const conflictDirection = direction === "buy" ? "sell" : "buy";
+  if (myTrades.some((t) => t.resource === resource && t.direction === conflictDirection)) {
+    return err("CONFLICTING_TRADE", "TR5", `Cannot buy and sell ${resource} in the same phase`);
+  }
+
+  if (direction === "buy") {
+    // Check sufficient cash
+    const price = state.market.prices[resource];
+    const totalCost = price * quantity;
+    if (player.cash < totalCost) {
+      return err("INSUFFICIENT_CASH", "TR6", `Need $${totalCost}B to buy`, {
+        have: player.cash,
+        need: totalCost,
+      });
+    }
+    // Check storage capacity
+    if (player.storage[resource] + quantity > STORAGE_MAX) {
+      return err("STORAGE_FULL", "TR7", `Storage full: ${resource} would exceed ${STORAGE_MAX}`, {
+        current: player.storage[resource],
+        adding: quantity,
+        max: STORAGE_MAX,
+      });
+    }
+  } else {
+    // Selling — check sufficient stock
+    if (player.storage[resource] < quantity) {
+      return err("INSUFFICIENT_STOCK", "TR8", `Not enough ${resource} to sell`, {
+        have: player.storage[resource],
+        need: quantity,
+      });
+    }
+  }
+
+  return ok();
+}
+
+function validateAdvancePhase(state: GameState, playerId: string): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "AP0", "Player not found");
+
+  if (state.phase !== "trade" && state.phase !== "build") {
+    return err("WRONG_PHASE", "AP1", "Can only advance phase during Trade or Build phases");
+  }
+
+  if (state.phaseOrder[state.phaseActiveIndex] !== playerId) {
+    return err("NOT_YOUR_TURN", "AP2", "It is not your turn");
+  }
+
+  return ok();
+}
+
+function validateBuildUnits(
+  state: GameState,
+  playerId: string,
+  builds: { type: "conventional" | "icbm" | "abm"; armies?: number; navies?: number }[]
+): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "BU0", "Player not found");
+  if (!player.alive) return err("PLAYER_DEAD", "BU0", "Player is not alive");
+
+  if (state.phase !== "build") {
+    return err("WRONG_PHASE", "BU1", "Can only build during the Build phase");
+  }
+
+  if (state.phaseOrder[state.phaseActiveIndex] !== playerId) {
+    return err("NOT_YOUR_TURN", "BU2", "It is not your turn to build");
+  }
+
+  let totalCash = 0;
+  const totalResources: Record<string, number> = { mineral: 0, oil: 0, grain: 0 };
+
+  for (const build of builds) {
+    const cost = BUILD_COSTS[build.type];
+
+    if (build.type === "conventional") {
+      const armies = build.armies || 0;
+      const navies = build.navies || 0;
+      if (armies + navies !== cost.produces) {
+        return err(
+          "INVALID_BUILD",
+          "BU3",
+          `Conventional build must produce exactly ${cost.produces} units (armies + navies)`
+        );
+      }
+      if (armies < 0 || navies < 0) {
+        return err("INVALID_BUILD", "BU3", "Cannot build negative units");
+      }
+    }
+
+    if (build.type === "icbm" && !player.hasIcbmTech) {
+      return err("MISSING_TECH", "BU4", "ICBM technology required");
+    }
+    if (build.type === "abm" && !player.hasAbmTech) {
+      return err("MISSING_TECH", "BU5", "ABM technology required");
+    }
+
+    totalCash += cost.cash;
+    for (const [res, qty] of Object.entries(cost.resources)) {
+      totalResources[res] = (totalResources[res] || 0) + qty;
+    }
+  }
+
+  if (player.cash < totalCash) {
+    return err("INSUFFICIENT_CASH", "BU6", `Need $${totalCash}B to build`, {
+      have: player.cash,
+      need: totalCash,
+    });
+  }
+
+  for (const [res, qty] of Object.entries(totalResources)) {
+    const available = player.storage[res as ResourceType] || 0;
+    if (available < qty) {
+      return err("INSUFFICIENT_RESOURCES", "BU7", `Need ${qty} ${res} but only have ${available}`, {
+        resource: res,
+        have: available,
+        need: qty,
+      });
+    }
+  }
+
+  return ok();
+}
+
+function validateTakeLoan(state: GameState, playerId: string, units: number): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "LN0", "Player not found");
+
+  if (state.phase !== "build") {
+    return err("WRONG_PHASE", "LN1", "Can only take loans during the Build phase");
+  }
+
+  if (units < 1) {
+    return err("INVALID_AMOUNT", "LN2", "Must take at least 1 loan unit");
+  }
+
+  if (player.finance.loans + units > FINANCIAL_MAX) {
+    return err("LOAN_LIMIT", "LN3", `Loans would exceed maximum of ${FINANCIAL_MAX}`, {
+      current: player.finance.loans,
+      adding: units,
+      max: FINANCIAL_MAX,
+    });
+  }
+
+  return ok();
+}
+
+function validateRepayLoan(state: GameState, playerId: string, units: number): ValidationResult {
+  const player = state.players[playerId];
+  if (!player) return err("PLAYER_NOT_FOUND", "RP0", "Player not found");
+
+  if (state.phase !== "build") {
+    return err("WRONG_PHASE", "RP1", "Can only repay loans during the Build phase");
+  }
+
+  if (units < 1) {
+    return err("INVALID_AMOUNT", "RP2", "Must repay at least 1 loan unit");
+  }
+
+  if (units > player.finance.loans) {
+    return err("INSUFFICIENT_LOANS", "RP3", "Cannot repay more than current loans", {
+      current: player.finance.loans,
+      repaying: units,
+    });
+  }
+
+  const cost = units * BOND_LOAN_UNIT;
+  if (player.cash < cost) {
+    return err("INSUFFICIENT_CASH", "RP4", `Need $${cost}B to repay ${units} loan units`, {
+      have: player.cash,
+      need: cost,
+    });
+  }
+
+  return ok();
+}
+
 export function validateAction(
   state: GameState,
   action: GameAction
@@ -97,6 +352,18 @@ export function validateAction(
       return validateSeizeDecision(state, action.playerId, action.decisionId);
     case "START_GAME":
       return validateStartGame(state, action.playerId);
+    case "PAY_SALARIES":
+      return validatePaySalaries(state, action.playerId, action.closeCompanies, action.disbandArmies, action.disbandNavies);
+    case "MARKET_TRADE":
+      return validateMarketTrade(state, action.playerId, action.resource, action.direction, action.quantity);
+    case "ADVANCE_PHASE":
+      return validateAdvancePhase(state, action.playerId);
+    case "BUILD_UNITS":
+      return validateBuildUnits(state, action.playerId, action.builds);
+    case "TAKE_LOAN":
+      return validateTakeLoan(state, action.playerId, action.units);
+    case "REPAY_LOAN":
+      return validateRepayLoan(state, action.playerId, action.units);
     default:
       return err("UNKNOWN_ACTION", "X0", `Unknown action type: ${(action as GameAction).type}`);
   }
