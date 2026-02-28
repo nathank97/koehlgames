@@ -65,3 +65,11 @@ export const BOND_LOAN_UNIT = 1000;
 // Trade
 export const MAX_TRADES_PER_PHASE = 3;
 export const COMMODITY_PRICE_STEP = 100;
+
+// Combat
+export const COMBAT = {
+  armyHitThreshold: 3,   // armies hit on 3+ (d6)
+  navyHitThreshold: 4,   // navies hit on 4+ (d6)
+  defenderBonusReduction: 1, // defender thresholds reduced by 1
+  diceSides: 6,
+} as const;

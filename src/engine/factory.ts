@@ -64,6 +64,9 @@ export function createGameState(
     phaseOrder: [],
     phaseActiveIndex: 0,
     tradesThisPhase: {},
+    territories: {},
+    deploymentRemaining: {},
+    movedFrom: {},
   };
 }
 

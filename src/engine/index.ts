@@ -6,3 +6,5 @@ export { mulberry32, randomInt, deterministicShuffle } from "./prng";
 export * from "./types";
 export * from "./constants";
 export * from "./mapData";
+export * from "./territory";
+export * from "./combat";

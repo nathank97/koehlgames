@@ -72,9 +72,30 @@ export interface CompanyCard {
 
 export type ResearchCard = TechCard | CompanyCard;
 
+// ── Territory Units ──────────────────────────────────────────
+export interface TerritoryUnits {
+  armies: number;
+  navies: number;
+}
+
+export interface CombatResult {
+  attackerId: string;
+  defenderId: string;
+  region: string;
+  attackerArmies: number;
+  attackerNavies: number;
+  defenderArmies: number;
+  defenderNavies: number;
+  attackerLosses: { armies: number; navies: number };
+  defenderLosses: { armies: number; navies: number };
+  attackerWins: boolean;
+  rolls: { attacker: number[]; defender: number[] };
+}
+
 // ── Turn / Phase ────────────────────────────────────────────
 export type Phase =
   | "lobby"
+  | "deployment"
   | "salaries"
   | "trade"
   | "combat"
@@ -168,6 +189,9 @@ export interface GameState {
   phaseOrder: string[];
   phaseActiveIndex: number;
   tradesThisPhase: Record<string, TradeRecord[]>;
+  territories: Record<string, Record<string, TerritoryUnits>>; // territories[playerId][regionId]
+  deploymentRemaining: Record<string, number>; // armies left to place
+  movedFrom: Record<string, Record<string, { armies: number; navies: number }>>; // tracks moved units in combat phase
 }
 
 // ── Actions ─────────────────────────────────────────────────
@@ -213,6 +237,8 @@ export interface BuildOrder {
   type: "conventional" | "icbm" | "abm";
   armies?: number;
   navies?: number;
+  armyTarget?: string; // region ID for new armies
+  navyTarget?: string; // sea zone ID for new navies
 }
 
 export interface BuildUnitsAction {
@@ -233,6 +259,30 @@ export interface RepayLoanAction {
   units: number;
 }
 
+export interface PlaceUnitAction {
+  type: "PLACE_UNIT";
+  playerId: string;
+  regionId: string;
+}
+
+export interface MoveUnitsAction {
+  type: "MOVE_UNITS";
+  playerId: string;
+  fromRegion: string;
+  toRegion: string;
+  armies: number;
+  navies: number;
+}
+
+export interface RedeployUnitsAction {
+  type: "REDEPLOY_UNITS";
+  playerId: string;
+  fromRegion: string;
+  toRegion: string;
+  armies: number;
+  navies: number;
+}
+
 export type GameAction =
   | ResearchFlipAction
   | SeizeDecisionAction
@@ -242,7 +292,10 @@ export type GameAction =
   | AdvancePhaseAction
   | BuildUnitsAction
   | TakeLoanAction
-  | RepayLoanAction;
+  | RepayLoanAction
+  | PlaceUnitAction
+  | MoveUnitsAction
+  | RedeployUnitsAction;
 
 // ── Validation Result ───────────────────────────────────────
 export interface ValidationError {
@@ -295,6 +348,8 @@ export interface SanitizedGameState {
   phaseActed: string[];
   phaseOrder: string[];
   phaseActiveIndex: number;
+  territories: Record<string, Record<string, TerritoryUnits>>;
+  deploymentRemaining?: Record<string, number>; // only during deployment
 }
 
 // ── Lobby ───────────────────────────────────────────────────

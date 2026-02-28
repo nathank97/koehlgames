@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { validateAction } from "../validate";
 import { applyAction } from "../apply";
 import { createGameState, addPlayerToGame } from "../factory";
+import { getHomeRegions } from "../territory";
 import type {
   GameState,
   GameAction,
@@ -14,10 +15,12 @@ import type {
   BuildUnitsAction,
   TakeLoanAction,
   RepayLoanAction,
+  PlaceUnitAction,
 } from "../types";
 import {
   RESEARCH_COST_PER_FLIP,
   STARTING_CASH,
+  STARTING_ARMIES_NAVIES,
   SALARIES,
   INTEREST_TABLE,
   BOND_LOAN_UNIT,
@@ -31,7 +34,7 @@ import {
   FINANCIAL_MAX,
 } from "../constants";
 
-/** Helper: create a started game with 2 players */
+/** Helper: create a started game with 2 players, deployed and in build phase */
 function makeStartedGame(seed = 42): GameState {
   let state = createGameState("test-game", "standard", 8);
   state.rngSeed = seed; // deterministic
@@ -44,14 +47,31 @@ function makeStartedGame(seed = 42): GameState {
 
   const startAction: StartGameAction = { type: "START_GAME", playerId: "p1" };
   const result = applyAction(state, startAction);
+  // Auto-deploy all armies, which transitions to salaries
+  let deployed = autoDeployAll(result.newState);
   // Move to build phase for research
-  result.newState.phase = "build";
-  return result.newState;
+  deployed.phase = "build";
+  return deployed;
 }
 
 /** Helper: find the active player ID */
 function activePlayer(state: GameState): string {
   return state.turnOrder[state.activePlayerIndex];
+}
+
+/** Helper: auto-deploy all armies for all players to their first home territory */
+function autoDeployAll(state: GameState): GameState {
+  let s = state;
+  for (const pid of Object.keys(s.players)) {
+    const homeRegions = getHomeRegions(s.players[pid].superpower);
+    const target = homeRegions[0]; // deploy all to first home region
+    while (s.deploymentRemaining[pid] > 0) {
+      const action: PlaceUnitAction = { type: "PLACE_UNIT", playerId: pid, regionId: target };
+      const result = applyAction(s, action);
+      s = result.newState;
+    }
+  }
+  return s;
 }
 
 // ─── PRNG Determinism ────────────────────────────────────
@@ -77,7 +97,7 @@ describe("PRNG determinism", () => {
 
 // ─── START_GAME ──────────────────────────────────────────
 describe("START_GAME", () => {
-  it("transitions from lobby to salaries", () => {
+  it("transitions from lobby to deployment", () => {
     let state = createGameState("g1");
     state.rngSeed = 1;
     state = addPlayerToGame(state, "p1", "Alice");
@@ -90,8 +110,8 @@ describe("START_GAME", () => {
     expect(vr.ok).toBe(true);
 
     const result = applyAction(state, action);
-    expect(result.newState.phase).toBe("salaries");
-    expect(result.newState.turn).toBe(1);
+    expect(result.newState.phase).toBe("deployment");
+    expect(result.newState.turn).toBe(0);
     expect(result.newState.turnOrder).toHaveLength(2);
     // Each player should have 3 starting companies
     expect(result.newState.players["p1"].companies).toHaveLength(3);
@@ -99,6 +119,11 @@ describe("START_GAME", () => {
     // Each player should have starting cash
     expect(result.newState.players["p1"].cash).toBe(STARTING_CASH);
     expect(result.newState.players["p2"].cash).toBe(STARTING_CASH);
+    // Each player should have 9 armies to deploy
+    expect(result.newState.deploymentRemaining["p1"]).toBe(STARTING_ARMIES_NAVIES);
+    expect(result.newState.deploymentRemaining["p2"]).toBe(STARTING_ARMIES_NAVIES);
+    // Armies should be 0 until deployed
+    expect(result.newState.players["p1"].armies).toBe(0);
   });
 
   it("rejects start with < 2 players", () => {
@@ -435,8 +460,8 @@ function makeSalariesGame(seed = 42): GameState {
 
   const startAction: StartGameAction = { type: "START_GAME", playerId: "p1" };
   const result = applyAction(state, startAction);
-  // Should already be in salaries phase
-  return result.newState;
+  // Auto-deploy all armies, which transitions to salaries
+  return autoDeployAll(result.newState);
 }
 
 /** Helper: advance game to trade phase by having all players pay salaries */
@@ -453,11 +478,11 @@ function advanceToTrade(state: GameState): GameState {
   return s;
 }
 
-/** Helper: advance to build phase */
+/** Helper: advance to build phase (through trade, combat, redeploy) */
 function advanceToBuild(state: GameState): GameState {
   let s = advanceToTrade(state);
-  // All players advance through trade
-  while (s.phase === "trade") {
+  // Advance through trade, combat, and redeploy
+  while (s.phase !== "build") {
     const pid = s.phaseOrder[s.phaseActiveIndex];
     const action: AdvancePhaseAction = { type: "ADVANCE_PHASE", playerId: pid };
     const result = applyAction(s, action);
@@ -1017,7 +1042,7 @@ describe("ADVANCE_PHASE + Turn Cycle", () => {
     }
   });
 
-  it("advances phase when all players done", () => {
+  it("advances phase when all players done (trade -> combat)", () => {
     let state = advanceToTrade(makeSalariesGame());
 
     // Both players advance through trade
@@ -1028,23 +1053,39 @@ describe("ADVANCE_PHASE + Turn Cycle", () => {
       state = result.newState;
     }
 
-    // Should skip combat+redeploy and land on build
-    expect(state.phase).toBe("build");
+    // Should now be in combat phase (no longer skipped)
+    expect(state.phase).toBe("combat");
   });
 
-  it("skips combat and redeploy stubs", () => {
+  it("combat and redeploy are real phases (not skipped)", () => {
     let state = advanceToTrade(makeSalariesGame());
 
-    // Advance all players through trade
+    // Advance through trade
     while (state.phase === "trade") {
       const pid = state.phaseOrder[state.phaseActiveIndex];
       const result = applyAction(state, { type: "ADVANCE_PHASE", playerId: pid });
       state = result.newState;
     }
 
-    // Should have PHASE_SKIPPED events for combat and redeploy
-    const skippedEvents = state.events.filter((e) => e.type === "PHASE_SKIPPED");
-    expect(skippedEvents.length).toBeGreaterThanOrEqual(2);
+    expect(state.phase).toBe("combat");
+
+    // Advance through combat
+    while (state.phase === "combat") {
+      const pid = state.phaseOrder[state.phaseActiveIndex];
+      const result = applyAction(state, { type: "ADVANCE_PHASE", playerId: pid });
+      state = result.newState;
+    }
+
+    expect(state.phase).toBe("redeploy");
+
+    // Advance through redeploy
+    while (state.phase === "redeploy") {
+      const pid = state.phaseOrder[state.phaseActiveIndex];
+      const result = applyAction(state, { type: "ADVANCE_PHASE", playerId: pid });
+      state = result.newState;
+    }
+
+    expect(state.phase).toBe("build");
   });
 
   it("full turn cycle: salaries -> trade -> build -> turn 2", () => {

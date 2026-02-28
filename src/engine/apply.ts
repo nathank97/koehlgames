@@ -31,6 +31,16 @@ import {
   COMMODITY_START_PRICE,
 } from "./constants";
 import { deterministicShuffle } from "./prng";
+import { resolveCombat } from "./combat";
+import {
+  getHomeRegions,
+  getTerritoryController,
+  getUnitsAt,
+  setUnitsAt,
+  recomputeUnitTotals,
+  getAllValidMoveTargets,
+} from "./territory";
+import { MAP_REGIONS, getRegionByCardTerritory } from "./mapData";
 
 // Deep clone helper
 function clone<T>(obj: T): T {
@@ -158,11 +168,18 @@ function applyResearchFlip(state: GameState, playerId: string): ApplyResult {
 
 /**
  * Find who controls the territory a company is in.
- * For MVP (no map yet): if the company's superpower matches a player's superpower,
- * that player is the controller (home territory).
- * Neutral superpower = no controller.
+ * Uses spatial territory control if territories are populated,
+ * falls back to superpower affiliation.
  */
 function findTerritoryController(state: GameState, company: CompanyCard): string | null {
+  // Try to find the region for this company's territory
+  const region = getRegionByCardTerritory(company.territory);
+
+  if (region && Object.keys(state.territories).length > 0) {
+    return getTerritoryController(state, region.id);
+  }
+
+  // Fallback: superpower affiliation
   if (company.superpower === "neutral") return null;
   for (const pid of Object.keys(state.players)) {
     if (state.players[pid].superpower === company.superpower) {
@@ -285,9 +302,9 @@ function applyStartGame(state: GameState, playerId: string): ApplyResult {
   s.turnOrder = turnShuffle.result;
   s.activePlayerIndex = 0;
 
-  // Set to first phase
-  s.turn = 1;
-  s.phase = "salaries";
+  // Set to deployment phase (turn 0 — deployment is pre-game)
+  s.turn = 0;
+  s.phase = "deployment";
 
   // Initialize market
   s.market = {
@@ -302,6 +319,17 @@ function applyStartGame(state: GameState, playerId: string): ApplyResult {
   s.phaseActiveIndex = 0;
   s.tradesThisPhase = {};
 
+  // Initialize territory and deployment state
+  s.territories = {};
+  s.deploymentRemaining = {};
+  s.movedFrom = {};
+  for (const pid of playerIds) {
+    s.territories[pid] = {};
+    s.deploymentRemaining[pid] = STARTING_ARMIES_NAVIES;
+    // Set armies to 0 — they'll be recomputed after deployment
+    s.players[pid].armies = 0;
+  }
+
   // Fast game: everyone gets ICBM tech
   if (s.variant === "fast") {
     for (const pid of playerIds) {
@@ -310,7 +338,7 @@ function applyStartGame(state: GameState, playerId: string): ApplyResult {
   }
 
   events.push(
-    makeEvent(s, "GAME_STARTED", `Game started! Turn 1 begins. Turn order: ${s.turnOrder.map((id) => s.players[id].displayName).join(", ")}`)
+    makeEvent(s, "GAME_STARTED", `Game started! Deploy your armies. Turn order: ${s.turnOrder.map((id) => s.players[id].displayName).join(", ")}`)
   );
 
   s.events.push(...events);
@@ -563,15 +591,33 @@ function applyBuildUnits(
     if (build.type === "conventional") {
       const armies = build.armies || 0;
       const navies = build.navies || 0;
-      player.armies += armies;
-      player.navies += navies;
+
+      // Place armies on territory if target specified
+      if (armies > 0 && build.armyTarget) {
+        const current = getUnitsAt(s, playerId, build.armyTarget);
+        setUnitsAt(s, playerId, build.armyTarget, current.armies + armies, current.navies);
+      }
+      // Place navies on sea zone if target specified
+      if (navies > 0 && build.navyTarget) {
+        const current = getUnitsAt(s, playerId, build.navyTarget);
+        setUnitsAt(s, playerId, build.navyTarget, current.armies, current.navies + navies);
+      }
+
+      // Update totals (recompute from territories if targets specified, otherwise add directly)
+      if (build.armyTarget || build.navyTarget) {
+        recomputeUnitTotals(s);
+      } else {
+        player.armies += armies;
+        player.navies += navies;
+      }
+
       events.push(
         makeEvent(
           s,
           "BUILD_CONVENTIONAL",
           `${player.displayName} built ${armies} armies and ${navies} navies`,
           playerId,
-          { armies, navies, cost: cost.cash }
+          { armies, navies, cost: cost.cash, armyTarget: build.armyTarget, navyTarget: build.navyTarget }
         )
       );
     } else if (build.type === "icbm") {
@@ -641,6 +687,193 @@ function applyRepayLoan(state: GameState, playerId: string, units: number): Appl
   return { newState: s, events };
 }
 
+// ─── PLACE_UNIT ──────────────────────────────────────────
+function applyPlaceUnit(state: GameState, playerId: string, regionId: string): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  // Place 1 army on the region
+  const current = getUnitsAt(s, playerId, regionId);
+  setUnitsAt(s, playerId, regionId, current.armies + 1, current.navies);
+  s.deploymentRemaining[playerId] -= 1;
+
+  events.push(
+    makeEvent(s, "UNIT_PLACED", `${player.displayName} deployed 1 army to ${MAP_REGIONS[regionId]?.displayName || regionId}`, playerId, {
+      regionId,
+      remaining: s.deploymentRemaining[playerId],
+    })
+  );
+
+  // Check if all players have finished deploying
+  const allDone = Object.values(s.deploymentRemaining).every((r) => r <= 0);
+  if (allDone) {
+    // Recompute unit totals and transition to turn 1 salaries
+    recomputeUnitTotals(s);
+    s.turn = 1;
+    s.phase = "salaries";
+    s.phaseActed = [];
+
+    // Randomize phase order for salaries
+    const alivePlayers = Object.keys(s.players).filter((pid) => s.players[pid].alive);
+    const shuffled = deterministicShuffle(alivePlayers, s.rngSeed, s.rngCounter);
+    s.rngCounter = shuffled.counter;
+    s.phaseOrder = shuffled.result;
+    s.phaseActiveIndex = 0;
+
+    events.push(
+      makeEvent(s, "DEPLOYMENT_COMPLETE", "All armies deployed! Turn 1 begins.")
+    );
+    events.push(
+      makeEvent(s, "PHASE_STARTED", "SALARIES phase started")
+    );
+  }
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── MOVE_UNITS ──────────────────────────────────────────
+function applyMoveUnits(
+  state: GameState,
+  playerId: string,
+  fromRegion: string,
+  toRegion: string,
+  armies: number,
+  navies: number
+): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  // Remove units from source
+  const sourceUnits = getUnitsAt(s, playerId, fromRegion);
+  setUnitsAt(s, playerId, fromRegion, sourceUnits.armies - armies, sourceUnits.navies - navies);
+
+  // Track moved units
+  if (!s.movedFrom[playerId]) s.movedFrom[playerId] = {};
+  if (!s.movedFrom[playerId][fromRegion]) s.movedFrom[playerId][fromRegion] = { armies: 0, navies: 0 };
+  s.movedFrom[playerId][fromRegion].armies += armies;
+  s.movedFrom[playerId][fromRegion].navies += navies;
+
+  // Check for enemy at destination
+  let defenderId: string | null = null;
+  let defUnits = { armies: 0, navies: 0 };
+  for (const pid of Object.keys(s.players)) {
+    if (pid === playerId) continue;
+    const enemyUnits = getUnitsAt(s, pid, toRegion);
+    if (enemyUnits.armies > 0 || enemyUnits.navies > 0) {
+      defenderId = pid;
+      defUnits = enemyUnits;
+      break;
+    }
+  }
+
+  if (defenderId && (defUnits.armies > 0 || defUnits.navies > 0)) {
+    // Combat!
+    const { result: combatResult, counter: newCounter } = resolveCombat(
+      s.rngSeed,
+      s.rngCounter,
+      playerId,
+      defenderId,
+      toRegion,
+      armies,
+      navies,
+      defUnits.armies,
+      defUnits.navies
+    );
+    s.rngCounter = newCounter;
+
+    // Apply losses to defender
+    const defRemArmies = defUnits.armies - combatResult.defenderLosses.armies;
+    const defRemNavies = defUnits.navies - combatResult.defenderLosses.navies;
+    setUnitsAt(s, defenderId, toRegion, defRemArmies, defRemNavies);
+
+    // Apply losses to attacker's moving units
+    const atkRemArmies = armies - combatResult.attackerLosses.armies;
+    const atkRemNavies = navies - combatResult.attackerLosses.navies;
+
+    if (combatResult.attackerWins) {
+      // Attacker occupies the region
+      const existingAtDest = getUnitsAt(s, playerId, toRegion);
+      setUnitsAt(s, playerId, toRegion, existingAtDest.armies + atkRemArmies, existingAtDest.navies + atkRemNavies);
+      events.push(
+        makeEvent(s, "COMBAT_RESOLVED",
+          `${player.displayName} attacked ${s.players[defenderId].displayName} at ${MAP_REGIONS[toRegion]?.displayName || toRegion} and WON! ` +
+          `(Lost ${combatResult.attackerLosses.armies}A/${combatResult.attackerLosses.navies}N, enemy lost ${combatResult.defenderLosses.armies}A/${combatResult.defenderLosses.navies}N)`,
+          playerId,
+          { combatResult }
+        )
+      );
+    } else {
+      // Attacker retreats back to origin
+      const sourceNow = getUnitsAt(s, playerId, fromRegion);
+      setUnitsAt(s, playerId, fromRegion, sourceNow.armies + atkRemArmies, sourceNow.navies + atkRemNavies);
+      events.push(
+        makeEvent(s, "COMBAT_RESOLVED",
+          `${player.displayName} attacked ${s.players[defenderId].displayName} at ${MAP_REGIONS[toRegion]?.displayName || toRegion} and RETREATED! ` +
+          `(Lost ${combatResult.attackerLosses.armies}A/${combatResult.attackerLosses.navies}N, enemy lost ${combatResult.defenderLosses.armies}A/${combatResult.defenderLosses.navies}N)`,
+          playerId,
+          { combatResult }
+        )
+      );
+    }
+  } else {
+    // No enemy — just move
+    const existingAtDest = getUnitsAt(s, playerId, toRegion);
+    setUnitsAt(s, playerId, toRegion, existingAtDest.armies + armies, existingAtDest.navies + navies);
+    events.push(
+      makeEvent(s, "UNITS_MOVED",
+        `${player.displayName} moved ${armies > 0 ? armies + "A" : ""}${armies > 0 && navies > 0 ? "/" : ""}${navies > 0 ? navies + "N" : ""} from ${MAP_REGIONS[fromRegion]?.displayName || fromRegion} to ${MAP_REGIONS[toRegion]?.displayName || toRegion}`,
+        playerId,
+        { fromRegion, toRegion, armies, navies }
+      )
+    );
+  }
+
+  // Recompute totals
+  recomputeUnitTotals(s);
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
+// ─── REDEPLOY_UNITS ──────────────────────────────────────
+function applyRedeployUnits(
+  state: GameState,
+  playerId: string,
+  fromRegion: string,
+  toRegion: string,
+  armies: number,
+  navies: number
+): ApplyResult {
+  const s = clone(state);
+  const events: GameEvent[] = [];
+  const player = s.players[playerId];
+
+  // Move units
+  const sourceUnits = getUnitsAt(s, playerId, fromRegion);
+  setUnitsAt(s, playerId, fromRegion, sourceUnits.armies - armies, sourceUnits.navies - navies);
+  const destUnits = getUnitsAt(s, playerId, toRegion);
+  setUnitsAt(s, playerId, toRegion, destUnits.armies + armies, destUnits.navies + navies);
+
+  events.push(
+    makeEvent(s, "UNITS_REDEPLOYED",
+      `${player.displayName} redeployed ${armies > 0 ? armies + "A" : ""}${armies > 0 && navies > 0 ? "/" : ""}${navies > 0 ? navies + "N" : ""} from ${MAP_REGIONS[fromRegion]?.displayName || fromRegion} to ${MAP_REGIONS[toRegion]?.displayName || toRegion}`,
+      playerId,
+      { fromRegion, toRegion, armies, navies }
+    )
+  );
+
+  recomputeUnitTotals(s);
+
+  s.events.push(...events);
+  eventCounter = 0;
+  return { newState: s, events };
+}
+
 // ─── Phase advancement helper ─────────────────────────────
 function advanceToNextPhase(state: GameState): ApplyResult {
   const s = state; // already cloned by caller
@@ -660,22 +893,15 @@ function advanceToNextPhase(state: GameState): ApplyResult {
 
   const nextPhase = PHASE_ORDER[nextPhaseIdx];
 
-  // Skip combat and redeploy (stubs)
-  if (nextPhase === "combat" || nextPhase === "redeploy") {
-    s.phase = nextPhase;
-    events.push(
-      makeEvent(s, "PHASE_SKIPPED", `${nextPhase.toUpperCase()} phase skipped (not yet implemented)`)
-    );
-    // Recurse to skip to the next phase
-    const recurseResult = advanceToNextPhase(s);
-    events.push(...recurseResult.events);
-    return { newState: s, events };
-  }
-
   // Set up new phase
   s.phase = nextPhase;
   s.phaseActed = [];
   s.tradesThisPhase = {};
+
+  // Reset movedFrom at combat phase start
+  if (nextPhase === "combat") {
+    s.movedFrom = {};
+  }
 
   // Randomize phase order
   const alivePlayers = Object.keys(s.players).filter((pid) => s.players[pid].alive);
@@ -711,6 +937,12 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       return applyTakeLoan(state, action.playerId, action.units);
     case "REPAY_LOAN":
       return applyRepayLoan(state, action.playerId, action.units);
+    case "PLACE_UNIT":
+      return applyPlaceUnit(state, action.playerId, action.regionId);
+    case "MOVE_UNITS":
+      return applyMoveUnits(state, action.playerId, action.fromRegion, action.toRegion, action.armies, action.navies);
+    case "REDEPLOY_UNITS":
+      return applyRedeployUnits(state, action.playerId, action.fromRegion, action.toRegion, action.armies, action.navies);
     default:
       throw new Error(`Unknown action type: ${(action as GameAction).type}`);
   }

@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import MapView from "./MapView";
+import mapData from "../../../rules/map.json";
 
 interface CardDef {
   name: string;
@@ -51,6 +53,11 @@ interface MarketPrices {
   grain: number;
 }
 
+interface TerritoryUnits {
+  armies: number;
+  navies: number;
+}
+
 interface GameView {
   gameId: string;
   turn: number;
@@ -69,9 +76,31 @@ interface GameView {
   phaseActed: string[];
   phaseOrder: string[];
   phaseActiveIndex: number;
+  territories: Record<string, Record<string, TerritoryUnits>>;
+  deploymentRemaining?: Record<string, number>;
+}
+
+interface MapRegionData {
+  id: string;
+  displayName: string;
+  type: "land" | "sea";
+  superpower?: string;
+  adjacency: string[];
+}
+
+const MAP_REGIONS: Record<string, MapRegionData> = {};
+for (const r of (mapData as { regions: MapRegionData[] }).regions) {
+  MAP_REGIONS[r.id] = r;
+}
+
+function getHomeRegions(superpower: string): string[] {
+  return Object.values(MAP_REGIONS)
+    .filter((r) => r.type === "land" && r.superpower === superpower)
+    .map((r) => r.id);
 }
 
 const PHASE_LABELS: Record<string, string> = {
+  deployment: "DEPLOY",
   salaries: "SALARIES",
   trade: "TRADE",
   combat: "COMBAT",
@@ -80,6 +109,7 @@ const PHASE_LABELS: Record<string, string> = {
 };
 
 const ALL_PHASES = ["salaries", "trade", "combat", "redeploy", "build"];
+const ALL_PHASES_WITH_DEPLOY = ["deployment", "salaries", "trade", "combat", "redeploy", "build"];
 
 const SUPERPOWER_COLORS: Record<string, string> = {
   usa: "text-green-400",
@@ -97,7 +127,7 @@ export default function GamePage() {
   const [error, setError] = useState("");
   const [actionLoading, setActionLoading] = useState(false);
 
-  const token = typeof window !== "undefined" ? localStorage.getItem("playerToken") : null;
+  const token = typeof window !== "undefined" ? sessionStorage.getItem("playerToken") : null;
 
   const fetchState = useCallback(async () => {
     if (!token) return;
@@ -182,24 +212,137 @@ export default function GamePage() {
     );
   }
 
+  const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
+  const [moveArmies, setMoveArmies] = useState(1);
+  const [moveNavies, setMoveNavies] = useState(0);
+
   const me = game.players[game.yourPlayerId];
   const isHost = Object.keys(game.players)[0] === game.yourPlayerId;
-  // For sequential phases (trade/build), use phaseOrder; for salaries, any player can act
-  const isSequentialPhase = game.phase === "trade" || game.phase === "build";
+  // For sequential phases (trade/build/combat/redeploy), use phaseOrder; for salaries, any player can act
+  const isSequentialPhase = game.phase === "trade" || game.phase === "build" || game.phase === "combat" || game.phase === "redeploy";
   const activePlayerId = isSequentialPhase
     ? game.phaseOrder[game.phaseActiveIndex]
     : game.turnOrder[game.activePlayerIndex];
   const isMyTurn = isSequentialPhase
     ? game.phaseOrder[game.phaseActiveIndex] === game.yourPlayerId
-    : true; // salaries is simultaneous
+    : true; // salaries + deployment are simultaneous
   const iHaveActedThisPhase = game.phaseActed?.includes(game.yourPlayerId);
   const myPendingDecisions = game.pendingDecisions.filter(
     (d) => !d.resolved && d.controllerPlayerId === game.yourPlayerId
   );
 
+  const myHomeRegions = useMemo(() => {
+    if (!me) return [];
+    return getHomeRegions(me.superpower);
+  }, [me?.superpower]);
+
+  // Compute valid targets for selected region
+  const validTargets = useMemo(() => {
+    if (!selectedRegion || !game || !me) return [];
+    const phase = game.phase;
+    const pid = game.yourPlayerId;
+
+    if (phase === "combat" || phase === "redeploy") {
+      const region = MAP_REGIONS[selectedRegion];
+      if (!region) return [];
+
+      const targets: string[] = [];
+      // For armies on land: adjacent land + sea crossing
+      if (region.type === "land") {
+        for (const adjId of region.adjacency) {
+          const adj = MAP_REGIONS[adjId];
+          if (!adj) continue;
+          if (adj.type === "land") {
+            targets.push(adjId);
+          } else if (adj.type === "sea") {
+            // Check if we have navy in this sea zone
+            const navyUnits = game.territories[pid]?.[adjId];
+            if (navyUnits && navyUnits.navies > 0) {
+              for (const seaAdjId of adj.adjacency) {
+                const seaAdj = MAP_REGIONS[seaAdjId];
+                if (seaAdj && seaAdj.type === "land" && seaAdjId !== selectedRegion) {
+                  targets.push(seaAdjId);
+                }
+              }
+            }
+          }
+        }
+      } else {
+        // Navies on sea: adjacent sea zones
+        for (const adjId of region.adjacency) {
+          const adj = MAP_REGIONS[adjId];
+          if (adj && adj.type === "sea") targets.push(adjId);
+        }
+      }
+
+      if (phase === "redeploy") {
+        // Filter: no enemies at target
+        return [...new Set(targets)].filter((t) => {
+          for (const p of Object.keys(game.players)) {
+            if (p === pid) continue;
+            const eu = game.territories[p]?.[t];
+            if (eu && (eu.armies > 0 || eu.navies > 0)) return false;
+          }
+          return true;
+        });
+      }
+
+      return [...new Set(targets)];
+    }
+
+    return [];
+  }, [selectedRegion, game, me]);
+
+  // Handle map region click
+  const handleRegionClick = useCallback((regionId: string) => {
+    if (!game || !me) return;
+
+    if (game.phase === "deployment") {
+      // Place one army
+      doAction({ type: "PLACE_UNIT", regionId });
+      return;
+    }
+
+    if ((game.phase === "combat" || game.phase === "redeploy") && isMyTurn) {
+      if (!selectedRegion) {
+        // Select source region (must have our units)
+        const ourUnits = game.territories[game.yourPlayerId]?.[regionId];
+        if (ourUnits && (ourUnits.armies > 0 || ourUnits.navies > 0)) {
+          setSelectedRegion(regionId);
+          setMoveArmies(Math.min(1, ourUnits.armies));
+          setMoveNavies(0);
+        }
+      } else if (regionId === selectedRegion) {
+        // Deselect
+        setSelectedRegion(null);
+      } else if (validTargets.includes(regionId)) {
+        // Execute move
+        const actionType = game.phase === "combat" ? "MOVE_UNITS" : "REDEPLOY_UNITS";
+        doAction({
+          type: actionType,
+          fromRegion: selectedRegion,
+          toRegion: regionId,
+          armies: moveArmies,
+          navies: moveNavies,
+        });
+        setSelectedRegion(null);
+      } else {
+        // Select different source
+        const ourUnits = game.territories[game.yourPlayerId]?.[regionId];
+        if (ourUnits && (ourUnits.armies > 0 || ourUnits.navies > 0)) {
+          setSelectedRegion(regionId);
+          setMoveArmies(Math.min(1, ourUnits.armies));
+          setMoveNavies(0);
+        } else {
+          setSelectedRegion(null);
+        }
+      }
+    }
+  }, [game, me, selectedRegion, validTargets, isMyTurn, moveArmies, moveNavies, doAction]);
+
   // ── LOBBY VIEW ──
   if (game.phase === "lobby") {
-    const inviteToken = typeof window !== "undefined" ? localStorage.getItem("inviteToken") : "";
+    const inviteToken = typeof window !== "undefined" ? sessionStorage.getItem("inviteToken") : "";
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
         <div className="w-full max-w-lg space-y-6">
@@ -283,7 +426,7 @@ export default function GamePage() {
         </div>
         {/* Phase indicator breadcrumb */}
         <div className="flex items-center gap-1 text-xs">
-          {ALL_PHASES.map((p, i) => (
+          {(game.phase === "deployment" ? ALL_PHASES_WITH_DEPLOY : ALL_PHASES).map((p, i) => (
             <span key={p} className="flex items-center gap-1">
               {i > 0 && <span className="text-zinc-700">&gt;</span>}
               <span
@@ -376,76 +519,130 @@ export default function GamePage() {
           </div>
         </aside>
 
-        {/* Center: actions + decisions */}
-        <main className="flex-1 p-4 space-y-4 overflow-y-auto">
-          {error && (
-            <div className="bg-red-900/30 border border-red-700 rounded px-3 py-2 text-sm text-red-300">
-              {error}
-              <button onClick={() => setError("")} className="ml-2 text-red-500 hover:text-red-300">
-                &times;
-              </button>
-            </div>
-          )}
-
-          {/* Turn indicator */}
-          <div className="text-sm">
-            {game.phase === "salaries" ? (
-              iHaveActedThisPhase ? (
-                <span className="text-zinc-500">Waiting for other players to pay salaries...</span>
-              ) : (
-                <span className="text-amber-400 font-semibold">Pay your salaries!</span>
-              )
-            ) : isMyTurn ? (
-              <span className="text-amber-400 font-semibold">It&apos;s your turn!</span>
-            ) : (
-              <span className="text-zinc-500">
-                Waiting for {game.players[activePlayerId]?.displayName}...
-              </span>
-            )}
+        {/* Center: map + actions */}
+        <main className="flex-1 flex flex-col overflow-y-auto">
+          {/* Map */}
+          <div className="border-b border-zinc-800 p-2" style={{ minHeight: "250px", maxHeight: "45vh" }}>
+            <MapView
+              territories={game.territories || {}}
+              players={Object.fromEntries(
+                Object.entries(game.players).map(([pid, p]) => [pid, { superpower: p.superpower, displayName: p.displayName }])
+              )}
+              phase={game.phase}
+              yourPlayerId={game.yourPlayerId}
+              deploymentRemaining={game.deploymentRemaining}
+              homeRegions={myHomeRegions}
+              onRegionClick={handleRegionClick}
+              selectedRegion={selectedRegion}
+              validTargets={validTargets}
+            />
           </div>
 
-          {/* Pending seize decisions */}
-          {myPendingDecisions.length > 0 && (
-            <div className="space-y-2">
-              <h3 className="text-sm font-semibold text-amber-400">Pending Decisions</h3>
-              {myPendingDecisions.map((d) => {
-                const cd = game.cardDefs[d.cardId];
-                return (
-                  <div key={d.id} className="bg-zinc-900 border border-amber-500/30 rounded p-3 space-y-2">
-                    <p className="text-sm">
-                      <span className="text-zinc-200 font-medium">{cd?.name}</span> was discovered in your territory ({cd?.territory}).
-                      Do you want to seize it?
-                    </p>
-                    <div className="flex gap-2">
-                      <button
-                        onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: true })}
-                        disabled={actionLoading}
-                        className="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
-                      >
-                        Seize
-                      </button>
-                      <button
-                        onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: false })}
-                        disabled={actionLoading}
-                        className="rounded bg-zinc-700 hover:bg-zinc-600 px-3 py-1 text-xs font-semibold text-zinc-300 disabled:opacity-50"
-                      >
-                        Decline
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+          {/* Phase panels below map */}
+          <div className="p-4 space-y-4 overflow-y-auto flex-1">
+            {error && (
+              <div className="bg-red-900/30 border border-red-700 rounded px-3 py-2 text-sm text-red-300">
+                {error}
+                <button onClick={() => setError("")} className="ml-2 text-red-500 hover:text-red-300">
+                  &times;
+                </button>
+              </div>
+            )}
+
+            {/* Turn indicator */}
+            <div className="text-sm">
+              {game.phase === "deployment" ? (
+                (game.deploymentRemaining?.[game.yourPlayerId] || 0) > 0 ? (
+                  <span className="text-amber-400 font-semibold">Deploy your armies! ({game.deploymentRemaining?.[game.yourPlayerId]} remaining) — Click a home territory on the map</span>
+                ) : (
+                  <span className="text-zinc-500">Waiting for other players to deploy...</span>
+                )
+              ) : game.phase === "salaries" ? (
+                iHaveActedThisPhase ? (
+                  <span className="text-zinc-500">Waiting for other players to pay salaries...</span>
+                ) : (
+                  <span className="text-amber-400 font-semibold">Pay your salaries!</span>
+                )
+              ) : isMyTurn ? (
+                <span className="text-amber-400 font-semibold">It&apos;s your turn!</span>
+              ) : (
+                <span className="text-zinc-500">
+                  Waiting for {game.players[activePlayerId]?.displayName}...
+                </span>
+              )}
             </div>
-          )}
 
-          {/* SALARIES PANEL */}
-          <SalariesPanel game={game} me={me} iHaveActed={iHaveActedThisPhase} actionLoading={actionLoading} doAction={doAction} />
+            {/* Move unit count controls (during combat/redeploy with selected region) */}
+            {selectedRegion && (game.phase === "combat" || game.phase === "redeploy") && isMyTurn && (
+              <MoveControlPanel
+                selectedRegion={selectedRegion}
+                units={game.territories[game.yourPlayerId]?.[selectedRegion]}
+                moveArmies={moveArmies}
+                moveNavies={moveNavies}
+                setMoveArmies={setMoveArmies}
+                setMoveNavies={setMoveNavies}
+                onDeselect={() => setSelectedRegion(null)}
+              />
+            )}
 
-          {/* TRADE PANEL */}
-          <TradePanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+            {/* Pending seize decisions */}
+            {myPendingDecisions.length > 0 && (
+              <div className="space-y-2">
+                <h3 className="text-sm font-semibold text-amber-400">Pending Decisions</h3>
+                {myPendingDecisions.map((d) => {
+                  const cd = game.cardDefs[d.cardId];
+                  return (
+                    <div key={d.id} className="bg-zinc-900 border border-amber-500/30 rounded p-3 space-y-2">
+                      <p className="text-sm">
+                        <span className="text-zinc-200 font-medium">{cd?.name}</span> was discovered in your territory ({cd?.territory}).
+                        Do you want to seize it?
+                      </p>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: true })}
+                          disabled={actionLoading}
+                          className="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                        >
+                          Seize
+                        </button>
+                        <button
+                          onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: false })}
+                          disabled={actionLoading}
+                          className="rounded bg-zinc-700 hover:bg-zinc-600 px-3 py-1 text-xs font-semibold text-zinc-300 disabled:opacity-50"
+                        >
+                          Decline
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-          {/* BUILD PANEL */}
-          <BuildPanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+            {/* DEPLOYMENT PANEL */}
+            {game.phase === "deployment" && me && (
+              <DeploymentPanel game={game} me={me} />
+            )}
+
+            {/* COMBAT PANEL */}
+            {game.phase === "combat" && me && (
+              <CombatPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+            )}
+
+            {/* REDEPLOY PANEL */}
+            {game.phase === "redeploy" && me && (
+              <RedeployPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+            )}
+
+            {/* SALARIES PANEL */}
+            <SalariesPanel game={game} me={me} iHaveActed={iHaveActedThisPhase} actionLoading={actionLoading} doAction={doAction} />
+
+            {/* TRADE PANEL */}
+            <TradePanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+
+            {/* BUILD PANEL */}
+            <BuildPanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+          </div>
         </main>
 
         {/* Right panel: event log */}
@@ -915,6 +1112,169 @@ function BuildPanel({
   );
 }
 
+// ─── Deployment Panel ────────────────────────────────────
+function DeploymentPanel({
+  game,
+  me,
+}: {
+  game: GameView;
+  me: PlayerView;
+}) {
+  const remaining = game.deploymentRemaining?.[game.yourPlayerId] || 0;
+
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-2">
+      <h3 className="text-sm font-semibold text-zinc-200">Deploy Armies</h3>
+      <p className="text-xs text-zinc-400">
+        Click on your home territories on the map to place armies one at a time.
+      </p>
+      <div className="text-lg font-bold text-amber-400">
+        {remaining} armies remaining
+      </div>
+      {remaining === 0 && (
+        <p className="text-xs text-emerald-400">All deployed! Waiting for other players...</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Combat Panel ────────────────────────────────────────
+function CombatPanel({
+  isMyTurn,
+  actionLoading,
+  doAction,
+}: {
+  isMyTurn: boolean;
+  actionLoading: boolean;
+  doAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-2">
+      <h3 className="text-sm font-semibold text-zinc-200">Combat Phase</h3>
+      {isMyTurn ? (
+        <>
+          <p className="text-xs text-zinc-400">
+            Click a region with your units, then click an adjacent region to move/attack.
+            Armies hit on 3+, navies hit on 4+. Defenders get a +1 bonus.
+          </p>
+          <button
+            onClick={() => doAction({ type: "ADVANCE_PHASE" })}
+            disabled={actionLoading}
+            className="rounded bg-zinc-700 hover:bg-zinc-600 px-4 py-2 text-sm font-semibold text-zinc-300 disabled:opacity-50"
+          >
+            Done Moving
+          </button>
+        </>
+      ) : (
+        <p className="text-xs text-zinc-500">Waiting for the active player to move...</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Redeploy Panel ──────────────────────────────────────
+function RedeployPanel({
+  isMyTurn,
+  actionLoading,
+  doAction,
+}: {
+  isMyTurn: boolean;
+  actionLoading: boolean;
+  doAction: (body: Record<string, unknown>) => Promise<void>;
+}) {
+  return (
+    <div className="bg-zinc-900 border border-zinc-700 rounded p-4 space-y-2">
+      <h3 className="text-sm font-semibold text-zinc-200">Redeploy Phase</h3>
+      {isMyTurn ? (
+        <>
+          <p className="text-xs text-zinc-400">
+            Move units between your own adjacent territories (no combat). Click source, then target.
+          </p>
+          <button
+            onClick={() => doAction({ type: "ADVANCE_PHASE" })}
+            disabled={actionLoading}
+            className="rounded bg-zinc-700 hover:bg-zinc-600 px-4 py-2 text-sm font-semibold text-zinc-300 disabled:opacity-50"
+          >
+            Done Redeploying
+          </button>
+        </>
+      ) : (
+        <p className="text-xs text-zinc-500">Waiting for the active player to redeploy...</p>
+      )}
+    </div>
+  );
+}
+
+// ─── Move Control Panel ──────────────────────────────────
+function MoveControlPanel({
+  selectedRegion,
+  units,
+  moveArmies,
+  moveNavies,
+  setMoveArmies,
+  setMoveNavies,
+  onDeselect,
+}: {
+  selectedRegion: string;
+  units?: TerritoryUnits;
+  moveArmies: number;
+  moveNavies: number;
+  setMoveArmies: (n: number) => void;
+  setMoveNavies: (n: number) => void;
+  onDeselect: () => void;
+}) {
+  const region = MAP_REGIONS[selectedRegion];
+  const maxArmies = units?.armies || 0;
+  const maxNavies = units?.navies || 0;
+
+  return (
+    <div className="bg-zinc-900 border border-amber-500/30 rounded p-3 space-y-2">
+      <div className="flex items-center justify-between">
+        <h3 className="text-xs font-semibold text-amber-400">
+          Moving from: {region?.displayName || selectedRegion}
+        </h3>
+        <button
+          onClick={onDeselect}
+          className="text-xs text-zinc-500 hover:text-zinc-300"
+        >
+          Cancel
+        </button>
+      </div>
+      <div className="flex gap-4 text-xs items-center">
+        {maxArmies > 0 && (
+          <label className="flex items-center gap-1">
+            <span className="text-zinc-500">Armies:</span>
+            <input
+              type="number"
+              min={0}
+              max={maxArmies}
+              value={moveArmies}
+              onChange={(e) => setMoveArmies(Math.max(0, Math.min(maxArmies, parseInt(e.target.value) || 0)))}
+              className="w-14 bg-zinc-800 border border-zinc-700 rounded px-1.5 py-0.5 text-center text-zinc-200"
+            />
+            <span className="text-zinc-600">/ {maxArmies}</span>
+          </label>
+        )}
+        {maxNavies > 0 && (
+          <label className="flex items-center gap-1">
+            <span className="text-zinc-500">Navies:</span>
+            <input
+              type="number"
+              min={0}
+              max={maxNavies}
+              value={moveNavies}
+              onChange={(e) => setMoveNavies(Math.max(0, Math.min(maxNavies, parseInt(e.target.value) || 0)))}
+              className="w-14 bg-zinc-800 border border-zinc-700 rounded px-1.5 py-0.5 text-center text-zinc-200"
+            />
+            <span className="text-zinc-600">/ {maxNavies}</span>
+          </label>
+        )}
+      </div>
+      <p className="text-xs text-zinc-500">Click a highlighted target region to move.</p>
+    </div>
+  );
+}
+
 function eventColor(type: string): string {
   switch (type) {
     case "RESEARCH_TECH":
@@ -962,6 +1322,15 @@ function eventColor(type: string): string {
       return "text-zinc-500";
     case "PLAYER_DONE":
       return "text-zinc-600";
+    case "UNIT_PLACED":
+    case "DEPLOYMENT_COMPLETE":
+      return "text-cyan-300";
+    case "COMBAT_RESOLVED":
+      return "text-red-400 font-semibold";
+    case "UNITS_MOVED":
+      return "text-blue-300";
+    case "UNITS_REDEPLOYED":
+      return "text-violet-300";
     default:
       return "text-zinc-300";
   }

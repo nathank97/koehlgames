@@ -1,4 +1,4 @@
-import type { GameState, SanitizedGameState, SanitizedPlayerState } from "./types";
+import type { GameState, SanitizedGameState, SanitizedPlayerState, TerritoryUnits } from "./types";
 
 /**
  * Produce a client-safe view of game state for a specific player.
@@ -42,5 +42,7 @@ export function sanitizeState(state: GameState, forPlayerId: string): SanitizedG
     phaseActed: [...state.phaseActed],
     phaseOrder: [...state.phaseOrder],
     phaseActiveIndex: state.phaseActiveIndex,
+    territories: JSON.parse(JSON.stringify(state.territories || {})),
+    ...(state.phase === "deployment" ? { deploymentRemaining: { ...state.deploymentRemaining } } : {}),
   };
 }
