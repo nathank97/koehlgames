@@ -37,6 +37,28 @@ export default function Home() {
     }
   }
 
+  async function handleDevStart() {
+    setLoading(true);
+    setError("");
+    try {
+      const res = await fetch("/api/dev/quickstart", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: name.trim() || "Dev Player" }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      sessionStorage.setItem("playerToken", data.playerToken);
+      sessionStorage.setItem("gameId", data.gameId);
+      sessionStorage.setItem("playerId", data.playerId);
+      router.push("/game");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
   async function handleJoin() {
     if (!name.trim()) return setError("Enter your name");
     if (!joinGameId.trim() || !joinInvite.trim()) return setError("Enter game ID and invite token");
@@ -140,6 +162,16 @@ export default function Home() {
         >
           {loading ? "..." : tab === "create" ? "Create Game" : "Join Game"}
         </button>
+
+        {process.env.NODE_ENV === "development" && (
+          <button
+            onClick={handleDevStart}
+            disabled={loading}
+            className="w-full rounded bg-zinc-700 hover:bg-zinc-600 border border-zinc-600 text-zinc-300 font-medium py-2 text-xs transition-colors disabled:opacity-50"
+          >
+            {loading ? "..." : "⚡ Dev: Solo Game (vs Bot)"}
+          </button>
+        )}
       </div>
     </div>
   );

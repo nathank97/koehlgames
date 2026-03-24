@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { validateAction, applyAction } from "@/engine";
 import type { GameAction } from "@/engine";
 import { getGame, setGame, getSession } from "@/lib/store";
+import { runBotActions } from "@/lib/bot";
 
 export async function POST(req: NextRequest) {
   const token = req.headers.get("authorization")?.replace("Bearer ", "");
@@ -28,7 +29,8 @@ export async function POST(req: NextRequest) {
   }
 
   const result = applyAction(state, action);
-  setGame(session.gameId, result.newState);
+  const finalState = runBotActions(result.newState);
+  setGame(session.gameId, finalState);
 
   return NextResponse.json({
     ok: true,

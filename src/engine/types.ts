@@ -138,6 +138,7 @@ export interface PlayerState {
   armies: number; // total on board (simplified until map added)
   navies: number;
   alive: boolean;
+  isBot?: boolean; // dev-mode passive bot player
 }
 
 // ── Pending Decisions ───────────────────────────────────────
