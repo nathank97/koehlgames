@@ -129,6 +129,8 @@ export default function GamePage() {
   const [selectedRegion, setSelectedRegion] = useState<string | null>(null);
   const [moveArmies, setMoveArmies] = useState(1);
   const [moveNavies, setMoveNavies] = useState(0);
+  const [panelOpen, setPanelOpen] = useState(true);
+  const [leftOpen, setLeftOpen] = useState(false);
 
   const token = typeof window !== "undefined" ? sessionStorage.getItem("playerToken") : null;
 
@@ -412,31 +414,31 @@ export default function GamePage() {
 
   // ── GAME VIEW ──
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="h-screen flex flex-col overflow-hidden">
       {/* Top bar */}
-      <header className="border-b border-zinc-800 px-4 py-2 bg-zinc-900/50 space-y-1">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <span className="text-amber-400 font-bold">2050</span>
-            <span className="text-xs text-zinc-500">Turn {game.turn}</span>
-            <span className="text-xs text-zinc-500">Deck: {game.deckRemaining}</span>
-          </div>
-          <div className="text-right text-xs">
-            <span className={SUPERPOWER_COLORS[me?.superpower] || ""}>{me?.displayName}</span>
-            {me?.cash !== undefined && (
-              <span className="ml-3 text-emerald-400 font-bold">${me.cash}B</span>
-            )}
-          </div>
+      <header className="flex-shrink-0 border-b border-zinc-800 px-3 py-1.5 bg-zinc-900/80 flex items-center gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+          {/* Left panel toggle */}
+          <button
+            onClick={() => setLeftOpen((v) => !v)}
+            className="text-zinc-500 hover:text-zinc-300 text-xs border border-zinc-700 rounded px-1.5 py-0.5"
+            title="Toggle player panel"
+          >
+            ☰
+          </button>
+          <span className="text-amber-400 font-bold text-sm">2050</span>
+          <span className="text-xs text-zinc-500">T{game.turn}</span>
+          <span className="text-xs text-zinc-500">Deck: {game.deckRemaining}</span>
         </div>
-        {/* Phase indicator breadcrumb */}
-        <div className="flex items-center gap-1 text-xs">
+        {/* Phase breadcrumb */}
+        <div className="flex items-center gap-0.5 text-xs flex-1">
           {(game.phase === "deployment" ? ALL_PHASES_WITH_DEPLOY : ALL_PHASES).map((p, i) => (
-            <span key={p} className="flex items-center gap-1">
-              {i > 0 && <span className="text-zinc-700">&gt;</span>}
+            <span key={p} className="flex items-center gap-0.5">
+              {i > 0 && <span className="text-zinc-700">›</span>}
               <span
                 className={
                   p === game.phase
-                    ? "text-amber-400 font-bold bg-amber-400/10 px-1.5 py-0.5 rounded"
+                    ? "text-amber-400 font-bold bg-amber-400/10 px-1 py-0.5 rounded"
                     : "text-zinc-600"
                 }
               >
@@ -445,11 +447,21 @@ export default function GamePage() {
             </span>
           ))}
         </div>
+        <div className="text-xs text-right">
+          <span className={SUPERPOWER_COLORS[me?.superpower] || ""}>{me?.displayName}</span>
+          {me?.cash !== undefined && (
+            <span className="ml-2 text-emerald-400 font-bold">${me.cash}B</span>
+          )}
+        </div>
       </header>
 
-      <div className="flex-1 flex flex-col lg:flex-row gap-0">
-        {/* Left panel: players + my resources */}
-        <aside className="w-full lg:w-72 border-b lg:border-b-0 lg:border-r border-zinc-800 p-4 space-y-4 overflow-y-auto">
+      <div className="flex-1 flex flex-row min-h-0">
+        {/* Left panel: players + my resources (collapsible) */}
+        <aside
+          className={`flex-shrink-0 border-r border-zinc-800 overflow-y-auto transition-all duration-200 ${
+            leftOpen ? "w-60 p-3 space-y-3" : "w-0 p-0 overflow-hidden"
+          }`}
+        >
           {/* My storage */}
           {me && (
             <div className="space-y-2">
@@ -523,10 +535,10 @@ export default function GamePage() {
           </div>
         </aside>
 
-        {/* Center: map + actions */}
-        <main className="flex-1 flex flex-col overflow-y-auto">
-          {/* Map */}
-          <div className="border-b border-zinc-800 p-2" style={{ minHeight: "250px", maxHeight: "45vh" }}>
+        {/* Center: map + collapsible bottom panel */}
+        <main className="flex-1 flex flex-col min-h-0 overflow-hidden">
+          {/* Map — fills all available space */}
+          <div className="flex-1 min-h-0">
             <MapView
               territories={game.territories || {}}
               players={Object.fromEntries(
@@ -542,127 +554,109 @@ export default function GamePage() {
             />
           </div>
 
-          {/* Phase panels below map */}
-          <div className="p-4 space-y-4 overflow-y-auto flex-1">
-            {error && (
-              <div className="bg-red-900/30 border border-red-700 rounded px-3 py-2 text-sm text-red-300">
-                {error}
-                <button onClick={() => setError("")} className="ml-2 text-red-500 hover:text-red-300">
-                  &times;
-                </button>
-              </div>
-            )}
-
-            {/* Turn indicator */}
-            <div className="text-sm">
-              {game.phase === "deployment" ? (
-                (game.deploymentRemaining?.[game.yourPlayerId] || 0) > 0 ? (
-                  <span className="text-amber-400 font-semibold">Deploy your armies! ({game.deploymentRemaining?.[game.yourPlayerId]} remaining) — Click a home territory on the map</span>
-                ) : (
-                  <span className="text-zinc-500">Waiting for other players to deploy...</span>
-                )
-              ) : game.phase === "salaries" ? (
-                iHaveActedThisPhase ? (
-                  <span className="text-zinc-500">Waiting for other players to pay salaries...</span>
-                ) : (
-                  <span className="text-amber-400 font-semibold">Pay your salaries!</span>
-                )
-              ) : isMyTurn ? (
-                <span className="text-amber-400 font-semibold">It&apos;s your turn!</span>
-              ) : (
-                <span className="text-zinc-500">
-                  Waiting for {activePlayerId ? game.players[activePlayerId]?.displayName : "other players"}...
+          {/* Collapsible bottom action panel */}
+          <div className="flex-shrink-0 border-t border-zinc-800 bg-zinc-950">
+            {/* Toggle bar */}
+            <button
+              className="w-full flex items-center justify-between px-4 py-1.5 hover:bg-zinc-900 transition-colors"
+              onClick={() => setPanelOpen((v) => !v)}
+            >
+              <div className="flex items-center gap-3 text-xs">
+                <span className="text-zinc-400 font-medium uppercase tracking-wider">
+                  {PHASE_LABELS[game.phase] || game.phase}
                 </span>
-              )}
-            </div>
+                <span className="text-zinc-600">
+                  {game.phase === "deployment" ? (
+                    `${game.deploymentRemaining?.[game.yourPlayerId] ?? 0} armies remaining`
+                  ) : game.phase === "salaries" ? (
+                    iHaveActedThisPhase ? "✓ Done" : "Action required"
+                  ) : isMyTurn ? (
+                    <span className="text-amber-400">Your turn</span>
+                  ) : (
+                    `Waiting for ${activePlayerId ? game.players[activePlayerId]?.displayName : "others"}`
+                  )}
+                </span>
+              </div>
+              <span className="text-zinc-600 text-xs">{panelOpen ? "▼" : "▲"}</span>
+            </button>
 
-            {/* Move unit count controls (during combat/redeploy with selected region) */}
-            {selectedRegion && (game.phase === "combat" || game.phase === "redeploy") && isMyTurn && (
-              <MoveControlPanel
-                selectedRegion={selectedRegion}
-                units={game.territories[game.yourPlayerId]?.[selectedRegion]}
-                moveArmies={moveArmies}
-                moveNavies={moveNavies}
-                setMoveArmies={setMoveArmies}
-                setMoveNavies={setMoveNavies}
-                onDeselect={() => setSelectedRegion(null)}
-              />
-            )}
+            {/* Panel content */}
+            {panelOpen && (
+              <div className="overflow-y-auto max-h-64 p-3 space-y-3">
+                {error && (
+                  <div className="bg-red-900/30 border border-red-700 rounded px-3 py-2 text-sm text-red-300 flex items-center justify-between">
+                    <span>{error}</span>
+                    <button onClick={() => setError("")} className="text-red-500 hover:text-red-300 ml-2">&times;</button>
+                  </div>
+                )}
 
-            {/* Pending seize decisions */}
-            {myPendingDecisions.length > 0 && (
-              <div className="space-y-2">
-                <h3 className="text-sm font-semibold text-amber-400">Pending Decisions</h3>
-                {myPendingDecisions.map((d) => {
-                  const cd = game.cardDefs[d.cardId];
-                  return (
-                    <div key={d.id} className="bg-zinc-900 border border-amber-500/30 rounded p-3 space-y-2">
-                      <p className="text-sm">
-                        <span className="text-zinc-200 font-medium">{cd?.name}</span> was discovered in your territory ({cd?.territory}).
-                        Do you want to seize it?
-                      </p>
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: true })}
-                          disabled={actionLoading}
-                          className="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
-                        >
-                          Seize
-                        </button>
-                        <button
-                          onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: false })}
-                          disabled={actionLoading}
-                          className="rounded bg-zinc-700 hover:bg-zinc-600 px-3 py-1 text-xs font-semibold text-zinc-300 disabled:opacity-50"
-                        >
-                          Decline
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
+                {/* Move unit controls */}
+                {selectedRegion && (game.phase === "combat" || game.phase === "redeploy") && isMyTurn && (
+                  <MoveControlPanel
+                    selectedRegion={selectedRegion}
+                    units={game.territories[game.yourPlayerId]?.[selectedRegion]}
+                    moveArmies={moveArmies}
+                    moveNavies={moveNavies}
+                    setMoveArmies={setMoveArmies}
+                    setMoveNavies={setMoveNavies}
+                    onDeselect={() => setSelectedRegion(null)}
+                  />
+                )}
+
+                {/* Pending seize decisions */}
+                {myPendingDecisions.length > 0 && (
+                  <div className="space-y-2">
+                    <h3 className="text-xs font-semibold text-amber-400">Pending Decisions</h3>
+                    {myPendingDecisions.map((d) => {
+                      const cd = game.cardDefs[d.cardId];
+                      return (
+                        <div key={d.id} className="bg-zinc-900 border border-amber-500/30 rounded p-3 space-y-2">
+                          <p className="text-xs">
+                            <span className="text-zinc-200 font-medium">{cd?.name}</span> discovered in your territory ({cd?.territory}). Seize it?
+                          </p>
+                          <div className="flex gap-2">
+                            <button
+                              onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: true })}
+                              disabled={actionLoading}
+                              className="rounded bg-emerald-600 hover:bg-emerald-500 px-3 py-1 text-xs font-semibold text-white disabled:opacity-50"
+                            >Seize</button>
+                            <button
+                              onClick={() => doAction({ type: "SEIZE_DECISION", decisionId: d.id, seize: false })}
+                              disabled={actionLoading}
+                              className="rounded bg-zinc-700 hover:bg-zinc-600 px-3 py-1 text-xs font-semibold text-zinc-300 disabled:opacity-50"
+                            >Decline</button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {game.phase === "deployment" && me && <DeploymentPanel game={game} me={me} />}
+                {game.phase === "combat" && me && <CombatPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />}
+                {game.phase === "redeploy" && me && <RedeployPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />}
+                <SalariesPanel game={game} me={me} iHaveActed={iHaveActedThisPhase} actionLoading={actionLoading} doAction={doAction} />
+                <TradePanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
+                <BuildPanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
               </div>
             )}
-
-            {/* DEPLOYMENT PANEL */}
-            {game.phase === "deployment" && me && (
-              <DeploymentPanel game={game} me={me} />
-            )}
-
-            {/* COMBAT PANEL */}
-            {game.phase === "combat" && me && (
-              <CombatPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
-            )}
-
-            {/* REDEPLOY PANEL */}
-            {game.phase === "redeploy" && me && (
-              <RedeployPanel isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
-            )}
-
-            {/* SALARIES PANEL */}
-            <SalariesPanel game={game} me={me} iHaveActed={iHaveActedThisPhase} actionLoading={actionLoading} doAction={doAction} />
-
-            {/* TRADE PANEL */}
-            <TradePanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
-
-            {/* BUILD PANEL */}
-            <BuildPanel game={game} me={me} isMyTurn={isMyTurn} actionLoading={actionLoading} doAction={doAction} />
           </div>
         </main>
 
         {/* Right panel: event log */}
-        <aside className="w-full lg:w-80 border-t lg:border-t-0 lg:border-l border-zinc-800 flex flex-col">
-          <div className="px-4 py-2 border-b border-zinc-800">
-            <h3 className="text-xs font-semibold text-zinc-400 uppercase tracking-wider">Event Log</h3>
+        <aside className="flex-shrink-0 w-56 border-l border-zinc-800 flex flex-col min-h-0">
+          <div className="px-3 py-1.5 border-b border-zinc-800 flex-shrink-0">
+            <h3 className="text-xs font-semibold text-zinc-500 uppercase tracking-wider">Log</h3>
           </div>
-          <div className="flex-1 overflow-y-auto p-3 space-y-1 max-h-[60vh]">
+          <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
             {[...game.events].reverse().map((e) => (
               <div key={e.id} className="text-xs leading-relaxed">
-                <span className="text-zinc-600">[T{e.turn}]</span>{" "}
+                <span className="text-zinc-700">[T{e.turn}]</span>{" "}
                 <span className={eventColor(e.type)}>{e.message}</span>
               </div>
             ))}
             {game.events.length === 0 && (
-              <p className="text-xs text-zinc-600">No events yet.</p>
+              <p className="text-xs text-zinc-700">No events yet.</p>
             )}
           </div>
         </aside>
