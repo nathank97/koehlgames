@@ -1,0 +1,22 @@
+[
+  {
+    "id": "grub-wars",
+    "name": "Grub Wars",
+    "description": "Turn-based backyard artillery. Rockets, grenades, mines and wind. Play the computer, share one phone, or go online.",
+    "players": "1–4",
+    "online": true,
+    "joinHash": "#join-",
+    "by": "Nathan",
+    "added": "2026-12-03"
+  },
+  {
+    "id": "tic-tac-toe",
+    "name": "Tic-Tac-Toe",
+    "description": "The classic, online. Also the example game that shows how online play works for new games.",
+    "players": "2",
+    "online": true,
+    "joinHash": "#room-",
+    "by": "Nathan",
+    "added": "2026-12-03"
+  }
+]

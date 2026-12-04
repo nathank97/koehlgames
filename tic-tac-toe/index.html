@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tic-Tac-Toe</title>
+<meta name="koehl-game" content="tic-tac-toe">
+<!-- Koehl Games: gives this page online play. In a Claude artifact this line is not needed. -->
+<script src="/shared/koehl-room.js"></script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#2b1a10;--card:#3f2818;--edge:#5a3a22;--ink:#f7ead0;--x:#ef4b3f;--o:#3d8bff;--sun:#ffd447;--leaf:#8bd14b}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.4 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:20px 14px 70px}
+a{color:var(--sun)}
+h1{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:clamp(34px,9vw,52px);color:var(--sun);margin:4px 0 6px;text-shadow:0 4px 0 #a3560f}
+#status{min-height:1.5em;font-weight:900;margin:4px 0 12px;text-align:center}
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:min(92vw,360px);aspect-ratio:1}
+.board button{font-family:'Luckiest Guy',cursive;font-size:clamp(44px,16vw,84px);background:var(--card);border:3px solid var(--edge);border-radius:14px;color:var(--ink);cursor:pointer;padding:0;box-shadow:0 4px 0 #160d06}
+.board button:disabled{cursor:default}
+.board button.X{color:var(--x)}.board button.O{color:var(--o)}.board button.win{background:#55361f;border-color:var(--sun)}
+.seats{display:flex;gap:8px;margin:14px 0 4px;flex-wrap:wrap;justify-content:center}
+.seats button,#again{font:inherit;font-weight:900;min-height:44px;border-radius:10px;border:0;padding:6px 16px;background:var(--card);color:var(--ink);cursor:pointer}
+.seats button.mine{background:var(--leaf);color:#17240a}
+#again{background:#e8553a;margin-top:12px}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.small{font-size:14px;opacity:.75;margin-top:14px;text-align:center}
+</style></head>
+<body>
+<a href="/" class="small" style="margin:0">← All Koehl Games</a>
+<h1>Tic-Tac-Toe</h1>
+<div id="status">Loading…</div>
+<div class="board" id="board"></div>
+<div class="seats" id="seats" hidden><button data-s="X">Play X</button><button data-s="O">Play O</button></div>
+<button id="again">New game</button>
+<p class="small" id="note"></p>
+<script>
+{
+const $=s=>document.querySelector(s);
+const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
+let st={b:Array(9).fill(''),turn:'X',ver:0};
+let room=null,mySeat=null,peers=[];
+const boardEl=$('#board');
+boardEl.innerHTML=Array.from({length:9},(_,i)=>`<button data-i="${i}" aria-label="Square ${i+1}"></button>`).join('');
+function winner(b){for(const l of LINES){const[a,c,d]=l;if(b[a]&&b[a]===b[c]&&b[a]===b[d])return{who:b[a],line:l};}return b.every(Boolean)?{who:'draw',line:[]}:null;}
+function seatOf(p){const s=p&&p.presence&&p.presence.seat;return s==='X'||s==='O'?s:null;}
+function taken(s){return peers.some(p=>!p.isMe&&seatOf(p)===s);}
+function render(){
+  const w=winner(st.b);
+  [...boardEl.children].forEach((btn,i)=>{const v=st.b[i];btn.textContent=v;btn.className=(v||'')+(w&&w.line.includes(i)?' win':'');
+    btn.disabled=!!v||!!w||(room&&mySeat!==st.turn);});
+  let s;
+  if(w)s=w.who==='draw'?"It's a draw.":w.who+' wins!';
+  else if(!room)s=st.turn+"'s turn";
+  else if(!mySeat)s='Pick X or O to play';
+  else s=mySeat===st.turn?'Your turn ('+mySeat+')':'Waiting for '+st.turn+'…';
+  $('#status').textContent=s;
+  if(room){$('#seats').hidden=false;for(const b of $('#seats').children){const s2=b.dataset.s;b.classList.toggle('mine',mySeat===s2);b.disabled=taken(s2);b.textContent=mySeat===s2?'You are '+s2:taken(s2)?s2+' taken':'Play '+s2;}}
+}
+function apply(next){if(!next||!Array.isArray(next.b)||next.b.length!==9)return;if(typeof next.ver!=='number'||next.ver<=st.ver)return;
+  st={b:next.b.map(v=>v==='X'||v==='O'?v:''),turn:next.turn==='O'?'O':'X',ver:next.ver};render();}
+function commit(next){next.ver=st.ver+1;st=next;render();if(room)room.emit('state',st).catch(()=>{});}
+boardEl.addEventListener('click',e=>{const btn=e.target.closest('button[data-i]');if(!btn||btn.disabled)return;const i=+btn.dataset.i;
+  const b=st.b.slice();b[i]=st.turn;commit({b,turn:st.turn==='X'?'O':'X'});});
+$('#again').onclick=()=>commit({b:Array(9).fill(''),turn:'X'});
+$('#seats').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b||b.disabled||!room)return;mySeat=mySeat===b.dataset.s?null:b.dataset.s;room.presence({seat:mySeat});render();});
+render();
+// Online play: same code works in a Claude artifact and on Koehl Games.
+(async()=>{
+  const use=window.claude&&window.claude.use;
+  try{room=use?await window.claude.use('room'):null;}catch(e){room=null;}
+  if(!room){$('#note').textContent='Playing on one screen: take turns tapping.';render();return;}
+  $('#note').textContent='Online: share the room link from the corner, then each pick X or O.';
+  room.on('state',m=>{if(!m.isMe)apply(m.data);});
+  room.onPeers(ch=>{peers=ch.peers;
+    if(ch.joined.some(p=>!p.isMe)&&st.ver>0)room.emit('state',st).catch(()=>{});
+    render();});
+})();
+}
+</script>
+</body></html>

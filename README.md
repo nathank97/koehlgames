@@ -1,0 +1,31 @@
+# Koehl Games
+
+Simple games Nathan and his cousin build (mostly as Claude artifacts) and play against each other.
+Live site: https://koehlgames.vercel.app — every push to `main` goes live in about a minute.
+
+## How it's laid out
+| Path | What it is |
+|---|---|
+| `index.html` | Home page. Builds the game list from `games.json`, plus a "Got a room code?" box. |
+| `games.json` | The list of games. Add one entry per game. |
+| `<game-id>/index.html` | One folder per game. The folder name is the game's id and its web address. |
+| `shared/koehl-room.js` | Online play for every game (host a room, join by code or invite link). |
+| `CLAUDE.md` | Rules for any AI bot working in this repo. |
+
+## Adding a game
+Easiest: tell your Claude "add this artifact to the koehlgames repo as a new game" and it follows `CLAUDE.md`.
+By hand:
+1. Make a folder named for the game, like `space-race/`, and save the artifact's HTML as `space-race/index.html`.
+2. If it has online play, add `<script src="/shared/koehl-room.js"></script>` in its `<head>`.
+3. Add an entry to `games.json`.
+4. Push to `main`.
+
+## How online play works
+- No server or database of ours and no cost. Phones connect directly using the free PeerJS service.
+- Whoever hosts runs the room; everyone else connects through the host. The host must keep the game open.
+- Some cell networks block direct connections; Wi-Fi is most reliable.
+- Games written for Claude artifact rooms (`window.claude.use('room')`) work here unchanged.
+
+## Decisions
+- 2026-12-03: Games are hosted here instead of as Claude artifacts, because Claude only lets people in the owner's organization into artifact rooms.
+- 2026-12-03: No Supabase (would add ~$10/month on the CRK account). Peer-to-peer instead.

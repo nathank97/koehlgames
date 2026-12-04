@@ -1,19 +1,66 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Koehl Games</title>
-<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
 <style>
-body{margin:0;min-height:100vh;background:#2b1a10;color:#f7ead0;font:17px/1.5 Nunito,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;padding:32px 16px;box-sizing:border-box}
-h1{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:clamp(40px,9vw,64px);color:#ffd447;margin:0 0 6px;text-shadow:0 4px 0 #a3560f}
-p{margin:0 0 24px;opacity:.85;text-align:center}
-.games{display:grid;gap:14px;width:100%;max-width:520px}
-a.g{display:block;background:#3f2818;border:3px solid #5a3a22;border-radius:16px;padding:18px 20px;color:inherit;text-decoration:none;box-shadow:0 5px 0 #160d06}
-a.g b{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:28px;color:#8bd14b;display:block}
+:root{--bg:#2b1a10;--card:#3f2818;--edge:#5a3a22;--ink:#f7ead0;--sun:#ffd447;--leaf:#8bd14b;--tom:#e8553a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;padding:max(28px,env(safe-area-inset-top)) 16px 40px}
+main{max-width:640px;margin:0 auto}
+h1{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:clamp(42px,10vw,68px);line-height:1;color:var(--sun);margin:0;text-shadow:0 4px 0 #a3560f}
+.sub{margin:8px 0 22px;opacity:.85}
+h2{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:22px;color:var(--leaf);margin:26px 0 10px;letter-spacing:.5px}
+.games{display:grid;gap:14px}
+a.g{display:block;background:var(--card);border:3px solid var(--edge);border-radius:16px;padding:16px 18px;color:inherit;text-decoration:none;box-shadow:0 5px 0 #160d06}
 a.g:active{transform:translateY(3px);box-shadow:0 2px 0 #160d06}
-</style></head><body>
+a.g:focus-visible,button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+.g b{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:28px;color:var(--leaf);display:block;line-height:1.1}
+.g p{margin:6px 0 10px}
+.tags{display:flex;flex-wrap:wrap;gap:6px;font-size:13px}
+.tags span{background:#1f130b;border-radius:999px;padding:2px 10px}
+.tags .on{background:var(--leaf);color:#1d2a0e}
+.join{background:var(--card);border:3px solid var(--edge);border-radius:16px;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 110px auto;gap:8px}
+select,input,button{font:inherit;font-weight:800;min-height:46px;border-radius:10px;border:2px solid var(--edge);background:#1a0f08;color:var(--ink);padding:6px 10px}
+input{text-transform:uppercase;letter-spacing:4px}
+button{background:var(--tom);border-color:var(--tom);cursor:pointer}
+.err{color:#ff9c8a;font-size:14px;grid-column:1/-1;margin:0;min-height:0}
+.empty{opacity:.7}
+@media(max-width:480px){.join{grid-template-columns:1fr 1fr}.join select{grid-column:1/-1}}
+</style></head>
+<body><main>
 <h1>Koehl Games</h1>
-<p>Pick a game. Online games: one of you hosts, the other joins with the code or invite link.</p>
-<div class="games">
-  <a class="g" href="/grub-wars/"><b>Grub Wars</b>Turn-based backyard artillery. Play the computer, pass one phone around, or go online against a friend.</a>
-</div>
+<p class="sub">Pick a game. To play online, one person hosts inside the game and sends the invite link, or the other types the code below.</p>
+<div class="games" id="games"><p class="empty">Loading games…</p></div>
+<h2>Got a room code?</h2>
+<form class="join" id="join">
+  <select id="jg" aria-label="Game"></select>
+  <input id="jc" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters">
+  <button type="submit">Join</button>
+  <p class="err" id="jerr" aria-live="polite"></p>
+</form>
+</main>
+<script>
+{
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const safeId=s=>String(s||'').toLowerCase().replace(/[^a-z0-9-]/g,'');
+let games=[];
+fetch('/games.json',{cache:'no-store'}).then(r=>r.json()).then(list=>{
+  games=(Array.isArray(list)?list:[]).filter(g=>g&&safeId(g.id));
+  const box=document.getElementById('games');
+  if(!games.length){box.innerHTML='<p class="empty">No games yet.</p>';return;}
+  box.innerHTML=games.map(g=>`<a class="g" href="/${safeId(g.id)}/"><b>${esc(g.name||g.id)}</b><p>${esc(g.description)}</p><div class="tags">${g.online?'<span class="on">Online</span>':''}${g.players?`<span>${esc(g.players)} players</span>`:''}${g.by?`<span>Added by ${esc(g.by)}</span>`:''}</div></a>`).join('');
+  const on=games.filter(g=>g.online);
+  document.getElementById('jg').innerHTML=on.map(g=>`<option value="${safeId(g.id)}">${esc(g.name||g.id)}</option>`).join('');
+  document.getElementById('join').hidden=!on.length;
+}).catch(()=>{document.getElementById('games').innerHTML='<p class="empty">Could not load the games list. Pull to refresh.</p>';});
+document.getElementById('join').addEventListener('submit',e=>{
+  e.preventDefault();
+  const id=document.getElementById('jg').value,code=document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!==4){document.getElementById('jerr').textContent='Enter the 4-letter code from the host.';return;}
+  const g=games.find(x=>safeId(x.id)===id);const h=(g&&typeof g.joinHash==='string'&&/^#[a-z-]+$/.test(g.joinHash))?g.joinHash:'#room-';
+  location.href='/'+id+'/'+h+code;
+});
+}
+</script>
 </body></html>

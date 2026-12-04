@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Grub Wars</title>
+<meta name="koehl-game" content="grub-wars">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
 <style>
@@ -97,6 +98,7 @@ kbd{background:#4a3020;border-radius:4px;padding:0 5px;font:800 12px Nunito}
     <div class="opt"><span>Supply crates</span><div class="seg" data-o="crates"><button data-v="1">On</button><button data-v="0">Off</button></div></div>
     <button id="start" class="big">Start battle</button>
     <button id="onlineBtn" style="width:100%;margin-top:10px">Play online with a friend</button>
+    <p class="hint" id="homeLink" hidden style="text-align:center"><a href="/" style="color:var(--sun)">← All Koehl Games</a></p>
     <details>
       <summary>How to play</summary>
       <ul>
@@ -152,7 +154,7 @@ kbd{background:#4a3020;border-radius:4px;padding:0 5px;font:800 12px Nunito}
   <div class="btns"><button id="toMenu">Main menu</button></div>
 </div></div>
 
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="/shared/koehl-room.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -939,7 +941,7 @@ function openOnline(){$('#menu').hidden=true;$('#online').hidden=false;$('#onCho
 async function joinRoom(code,role){
  onlineErr('');$('#onChoose').hidden=true;$('#onWait').hidden=false;$('#onStart').hidden=role!=='host';$('#onStart').disabled=true;$('#onCodeShow').textContent=code;onStatus('Connecting…');
  let r;
- if(window.Peer){try{r=await peerRoom(code,role);}catch(e){const c=e&&e.code||'error';onStatus('');onlineErr(c==='unavailable-id'?'That game code is already in use. Tap Back and host again.':"Couldn't reach the game server (code: "+c+"). Check your internet and try again.");$('#onChoose').hidden=false;$('#onWait').hidden=true;return;}net.lobby=null;}
+ if(window.KoehlRoom||window.Peer){try{r=window.KoehlRoom?await KoehlRoom.connect(role,code,'grub-wars'):await peerRoom(code,role);}catch(e){const c=e&&e.code||'error';onStatus('');onlineErr(c==='unavailable-id'||c==='code-taken'?'That game code is already in use. Tap Back and host again.':"Couldn't reach the game server (code: "+c+"). Check your internet and try again.");$('#onChoose').hidden=false;$('#onWait').hidden=true;return;}net.lobby=null;}
  else{
  const lobby=await getLobby();
  if(!lobby){onStatus('');onlineErr("Online play isn't available on this device (code: "+(net.why||'unknown')+"). Open the game from your own Claude invite while signed in, in a web browser at claude.ai.");$('#onChoose').hidden=false;$('#onWait').hidden=true;return;}
@@ -963,7 +965,7 @@ async function joinRoom(code,role){
    else if(had&&!pk){note('The host disconnected.');setTimeout(()=>{if(net.mode==='guest'&&!net.otherPeer){$('#winT').textContent='Connection lost';$('#winT').style.color='';$('#winS').textContent='The host left the game.';net.overShown=true;showOver();}},6000);}
   }
  },onErr));
- $('#onInvite').hidden=!(role==='host'&&window.Peer);
+ $('#onInvite').hidden=!(role==='host'&&(window.KoehlRoom||window.Peer));
  if(role==='host'){
   onStatus('Waiting for your friend to join with this code…');
   U(r.on('hello',m=>{if(m.isMe||net.mode!=='host')return;if(!net.otherPeer)net.otherPeer=m.peer;if(m.peer===net.otherPeer&&(isPlaying()||game.state==='over'))sendInit();},onErr));
@@ -982,7 +984,8 @@ $('#onlineBtn').onclick=()=>{ac();openOnline();};
 $('#onInvite').onclick=async()=>{const url=location.origin+location.pathname+'#join-'+net.code;const text='Grub Wars! Tap to join my game (code '+net.code+'): '+url;
  try{if(navigator.share){await navigator.share({title:'Grub Wars',text,url});return;}}catch(e){if(e&&e.name==='AbortError')return;}
  try{await navigator.clipboard.writeText(text);$('#onInvite').textContent='Link copied — paste it to your friend';}catch(e){onStatus('Send your friend this link: '+url);}};
-if(window.Peer){$('#onNote').textContent="Host a game, then send your friend the invite link (or the 4-letter code). Keep this page open on both phones while you play.";
+if(window.KoehlRoom)$('#homeLink').hidden=false;
+if(window.KoehlRoom||window.Peer){$('#onNote').textContent="Host a game, then send your friend the invite link (or the 4-letter code). Keep this page open on both phones while you play.";
  const m=/^#join-([A-Za-z0-9]{4})$/.exec(location.hash);if(m){openOnline();$('#onCode').value=m[1].toUpperCase();$('#onHost').classList.remove('on');$('#onJoin').classList.add('on');}}
 setInterval(()=>{if(!net.room||$('#online').hidden||$('#onWait').hidden)return;let c=false,here=0,all=0;try{c=net.room.connected();here=net.room.peers().length;all=net.lobby?net.lobby.peers().length:0;}catch(e){}
  $('#onDiag').textContent='Link: '+(c?'connected':'not connected')+' · in this game: '+here+(net.lobby?' · on this page: '+all:'')+(net.why?' · '+net.why:'');},1000);
