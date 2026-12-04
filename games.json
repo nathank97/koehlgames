@@ -18,5 +18,15 @@
     "joinHash": "#room-",
     "by": "Nathan",
     "added": "2026-12-03"
+  },
+  {
+    "id": "frontier-skirmish",
+    "name": "Frontier Skirmish",
+    "description": "Pocket battles of the colonial Americas, 1520–1780. Fight the computer or up to 3 friends.",
+    "players": "1–4",
+    "online": true,
+    "joinHash": "#room-",
+    "by": "Andrew",
+    "added": "2026-12-04"
   }
 ]
