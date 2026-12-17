@@ -29,3 +29,5 @@ None. The app uses no secrets or environment variables.
 
 ## Desktop-only files
 None.
+
+- **Vercel bot quiet (Nathan, 2026-12-17):** `github.silent` in vercel.json stops Vercel's pull request comments and the GitHub emails they caused. Deploy status still shows as a check on each PR and in the Vercel dashboard.
