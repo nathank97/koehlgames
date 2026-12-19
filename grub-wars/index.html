@@ -122,6 +122,7 @@ kbd{background:#4a3020;border-radius:4px;padding:0 5px;font:800 12px Nunito}
         <li>Each turn one grub moves and fires once. You have the turn timer, then a few seconds to retreat.</li>
         <li><b>Walk</b> ◀ ▶, <b>aim</b> ▲ ▼, <b>hold Fire</b> to power up and release to launch. Jump and Flip (backflip) get you over walls.</li>
         <li>Rockets drift with the <b>wind</b> (meter at the top). Grenades bounce and ignore wind; set the fuse 1–5 s in the weapons menu.</li>
+        <li>The <b>Tactical Nuke</b> (one per team) lobs a long, high arc and leaves a huge crater. Its aim marker sits farther out; low power drops it close, so stand well back.</li>
         <li>Homing rocket, air strike and teleport need a target: tap or click the map first, then Fire.</li>
         <li>Fall in the water and you're done. Big falls hurt. Taking damage ends your turn.</li>
         <li>Mines blink and blow when someone walks by. Crates drop in with health or extra weapons — walk into them.</li>
@@ -194,11 +195,12 @@ const WEAP=[
  {id:'bat',name:'Bat',icon:'bat',hold:'bat'},
  {id:'dynamite',name:'Dynamite',icon:'dynamite',hold:'dynamite'},
  {id:'mine',name:'Mine',icon:'mine',hold:'mine'},
+ {id:'nuke',name:'Tactical Nuke',charge:1,retreat:3,icon:'nuke',hold:'nukeL'},
  {id:'airstrike',name:'Air Strike',target:1,icon:'air',hold:'radio'},
  {id:'teleport',name:'Teleport',target:1,icon:'tele',hold:'tele'},
  {id:'skip',name:'Skip Turn',icon:'skip',hold:null}];
 const WM={};WEAP.forEach(w=>WM[w.id]=w);
-const START_AMMO={rocket:Infinity,homing:1,grenade:Infinity,cluster:2,shotgun:Infinity,bat:2,dynamite:1,mine:2,airstrike:1,teleport:2,skip:Infinity};
+const START_AMMO={rocket:Infinity,homing:1,grenade:Infinity,cluster:2,shotgun:Infinity,bat:2,dynamite:1,mine:2,nuke:1,airstrike:1,teleport:2,skip:Infinity};
 const CRATE_W=['homing','cluster','dynamite','mine','airstrike','teleport','bat'];
 const KILL=['{n} has rejoined the compost.','{n} is pushing up daisies.','So long, {n}!','{n} has left the garden for good.','{n} won\'t be wriggling anymore.','{n} is now fertilizer.'];
 const DROWN=['{n} went for a swim.','{n} sleeps with the minnows.','Glug glug, {n}.','{n} forgot grubs can\'t swim.'];
@@ -404,13 +406,14 @@ function fxExplode(x,y,R){cam.shake=Math.min(18,cam.shake+R*0.22);sfx.boom(R);
  parts.push({k:'flash',x,y,r:R,life:0.25,max:0.25});parts.push({k:'ring',x,y,r:R,life:0.35,max:0.35});
  for(let i=0;i<R*0.5;i++){const a=rnd(0,6.28),sp=rnd(80,380);parts.push({k:'spark',x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp-80,life:rnd(.3,.7),max:.7,g:1});}
  for(let i=0;i<R*0.25;i++)parts.push({k:'smoke',x:x+rnd(-R/2,R/2),y:y+rnd(-R/2,R/2),vx:rnd(-20,20),vy:rnd(-50,-10),life:rnd(.8,1.6),max:1.6,r:rnd(R*0.2,R*0.4)});
+ if(R>=120){for(let i=0;i<40;i++){const h=rnd(0,1);parts.push({k:'smoke',x:x+rnd(-12,12)+(h>0.75?rnd(-R*0.45,R*0.45):0),y:y-h*R*1.3,vx:rnd(-15,15),vy:rnd(-60,-20),life:rnd(2.2,3.4),max:3.4,r:h>0.75?rnd(R*0.25,R*0.4):rnd(R*0.1,R*0.18)});}}
  for(let i=0;i<R*0.3;i++){const a=rnd(3.4,6.0),sp=rnd(120,420);parts.push({k:'dirt',x,y,vx:Math.cos(a)*sp,vy:Math.sin(a)*sp,life:rnd(.5,1.1),max:1.1,g:1,c:pick(['#6b4426','#7c5230','#5b3a20','#86c45a'])});}
 }
 function explode(x,y,R,dmg){
  x=Math.round(x);y=Math.round(y);R=Math.round(R);
  carve(x,y,R);net.craters.push([x,y,R]);outEv(['b',net.craters.length-1,x,y,R]);fxExplode(x,y,R);
  for(const g of grubs){if(g.dead)continue;const d=dist(g.x,g.y,x,y);if(d>R+8)continue;const f=clamp(1-(d-5)/(R+3),0,1);if(f<=0)continue;const amt=Math.round(dmg*f);if(amt>0)hurt(g,amt);
-  const k=90+dmg*f*9;const dx=g.x-x,dy=g.y-y-8,l=Math.hypot(dx,dy)||1;g.vx+=dx/l*k;g.vy+=dy/l*k-60;g.onGround=false;g.knocked=true;}
+  const k=Math.min(900,90+dmg*f*9);const dx=g.x-x,dy=g.y-y-8,l=Math.hypot(dx,dy)||1;g.vx+=dx/l*k;g.vy+=dy/l*k-60;g.onGround=false;g.knocked=true;}
  for(const o of objs){if(o.dead||o.proj)continue;const d=dist(o.x,o.y,x,y);if(d>R+8)continue;if((o.kind==='mine'||o.kind==='crate')&&o.trig<0)o.trig=o.kind==='mine'?0.35:0.2;
   const k=(1-d/(R+8))*380,dx=o.x-x,dy=o.y-y-6,l=Math.hypot(dx,dy)||1;o.vx+=dx/l*k;o.vy+=dy/l*k-60;o.rest=false;o.chute=false;}
 }
@@ -427,6 +430,7 @@ function makeProj(id,g,aim,face,power,fuse,target){
  const dx=Math.cos(aim)*face,dy=-Math.sin(aim);
  const o={kind:id,x:g.x+dx*11,y:g.y-3+dy*11,age:0,owner:g,r:3,bounce:0.5,fric:0.88};
  if(id==='rocket'||id==='homing'){const sp=power*980;Object.assign(o,{vx:dx*sp,vy:dy*sp,impact:1,proj:1,wind:1,R:id==='rocket'?50:45,dmg:id==='rocket'?50:45});if(id==='homing'){o.homing=1;o.tx=target.x;o.ty=target.y;}}
+ else if(id==='nuke'){const sp=power*1250;Object.assign(o,{vx:dx*sp,vy:dy*sp,impact:1,proj:1,r:4,R:150,dmg:150});}
  else{const sp=power*760;Object.assign(o,{vx:dx*sp,vy:dy*sp,fuse,R:id==='grenade'?50:30,dmg:id==='grenade'?50:25,r:3.5});}
  return o;
 }
@@ -448,7 +452,7 @@ function fire(){
  if(w.id!=='shotgun'||game.shots===2)tm.ammo[w.id]--;
  game.locked=true;cam.manual=0;tm.lastW=w.id;game.moveT=0;
  switch(w.id){
-  case'rocket':case'homing':addObj(makeProj(w.id,g,g.aim,f,pw,0,game.target));play('launch');game.wRet=3;setState('flying');break;
+  case'rocket':case'homing':case'nuke':addObj(makeProj(w.id,g,g.aim,f,pw,0,game.target));play('launch');if(w.id==='nuke')say(g.name+' launched the nuke!');game.wRet=3;setState('flying');break;
   case'grenade':case'cluster':addObj(makeProj(w.id,g,g.aim,f,pw,game.fuse,null));play('toss');game.retreat=5;setState('retreat');break;
   case'shotgun':shoot(g);game.shots--;if(game.shots>0)setState('shotPause');else{game.retreat=3;setState('retreat');}break;
   case'bat':batSwing(g);game.retreat=3;setState('retreat');break;
@@ -470,7 +474,7 @@ function blastScore(x,y,R,dmg,g){let s=0,md=1e9;
  return s+Math.max(0,200-md)/40;}
 function aiCands(g){
  const L=[],tm=g.team,en=grubs.filter(o=>!o.dead&&o.team!==tm);
- const ids=['rocket','grenade'];if(tm.ammo.cluster>0)ids.push('cluster');
+ const ids=['rocket','grenade'];if(tm.ammo.cluster>0)ids.push('cluster');if(tm.ammo.nuke>0)ids.push('nuke');
  for(const id of ids)for(const face of[-1,1])for(let a=-0.9;a<=1.46;a+=0.07)for(let p=0.3;p<=1.0001;p+=0.0875)L.push({id,face,aim:a,power:p});
  for(const e of en){const dx=e.x-g.x,face=dx>=0?1:-1,aim=Math.atan2(-(e.y-g.y),Math.abs(dx));
   if(Math.abs(dx)<650&&Math.abs(aim)<1.5){const r=traceShot(g,aim,face);if(r.hit===e)L.push({id:'shotgun',face,aim,power:0,pre:Math.min(50,e.hp)*0.8+(e.hp<=50?20:0)});}
@@ -603,6 +607,8 @@ function drawItem(c,k){
  case'bat':c.fillStyle='#c48b4f';c.beginPath();c.moveTo(-2,-1.3);c.lineTo(18,-3.2);c.quadraticCurveTo(20,0,18,3.2);c.lineTo(-2,1.3);c.closePath();P();break;
  case'dynamite':c.fillStyle='#d2342b';c.beginPath();rr(c,-3,-7,6,13,1.5);P();c.fillStyle='#f7ead0';c.fillRect(-3,-2,6,2);c.strokeStyle='#222';c.beginPath();c.moveTo(0,-7);c.quadraticCurveTo(3,-10,1,-12);c.stroke();break;
  case'mine':c.fillStyle='#2e3036';c.beginPath();c.ellipse(0,3,6.5,5,0,Math.PI,0);c.closePath();P();c.fillStyle='#55575e';c.fillRect(-7,2,14,2);break;
+ case'nuke':c.fillStyle='#22150b';c.beginPath();c.moveTo(-7,-2);c.lineTo(-12,-6);c.lineTo(-10,0);c.lineTo(-12,6);c.lineTo(-7,2);c.closePath();P();c.fillStyle='#e8c227';c.beginPath();c.ellipse(1,0,9,4.6,0,0,7);P();c.fillStyle='#22150b';for(const a of[0,2.09,4.19]){c.beginPath();c.moveTo(2,0);c.arc(2,0,3.4,a-0.5,a+0.5);c.closePath();c.fill();}c.fillStyle='#e8c227';c.beginPath();c.arc(2,0,1,0,7);c.fill();break;
+ case'nukeL':c.fillStyle='#4a5a2a';c.beginPath();rr(c,-6,-4.5,26,9,2);P();c.fillStyle='#e8c227';c.fillRect(4,-4.5,3,9);c.fillStyle='#22150b';c.fillRect(18,-5,3,10);c.fillStyle='#3a2a1a';c.fillRect(1,4.5,3,4);break;
  case'air':c.fillStyle='#4b4f58';c.beginPath();c.ellipse(0,0,7,3.2,0,0,7);P();c.fillStyle='#e6402e';c.beginPath();c.moveTo(-6,0);c.lineTo(-10,-4);c.lineTo(-10,4);c.closePath();P();break;
  case'radio':c.fillStyle='#55693c';c.beginPath();rr(c,2,-5,8,10,1.5);P();c.strokeStyle='#22150b';c.beginPath();c.moveTo(8,-5);c.lineTo(11,-12);c.stroke();c.fillStyle='#e6402e';c.beginPath();c.arc(11,-12,1.3,0,7);c.fill();break;
  case'tele':c.strokeStyle='#4fe3ff';c.lineWidth=2;c.beginPath();c.arc(8,0,4.5,0,7);c.stroke();c.fillStyle='#d9fbff';c.beginPath();c.arc(8,0,1.6,0,7);c.fill();break;
@@ -611,7 +617,7 @@ function drawItem(c,k){
 function drawObj(o){
  ctx.save();ctx.translate(o.x,o.y);
  switch(o.kind){
-  case'rocket':case'homing':case'air':ctx.rotate(Math.atan2(o.vy,o.vx));drawItem(ctx,o.kind);break;
+  case'rocket':case'homing':case'air':case'nuke':ctx.rotate(Math.atan2(o.vy,o.vx));drawItem(ctx,o.kind);break;
   case'grenade':case'cluster':ctx.rotate(o.rest?0:o.age*9*Math.sign(o.vx||1));drawItem(ctx,o.kind);break;
   case'bomblet':drawItem(ctx,'bomblet');break;
   case'dynamite':ctx.translate(0,-2);drawItem(ctx,'dynamite');break;
@@ -645,9 +651,9 @@ function drawGrub(g){
 }
 function drawAimUI(){
  const g=game.cg;if(!g||g.dead||!isPlaying()||!(game.state==='aim'||game.state==='shotPause')||!g.onGround)return;
- const ax=Math.cos(g.aim)*g.face,ay=-Math.sin(g.aim),cx=g.x+ax*56,cy=g.y-3+ay*56;
+ const nk=game.weapon==='nuke',ax=Math.cos(g.aim)*g.face,ay=-Math.sin(g.aim),cd=nk?110:56,cx=g.x+ax*cd,cy=g.y-3+ay*cd;
  ctx.strokeStyle='#ff3b2f';ctx.lineWidth=1.6;ctx.beginPath();ctx.arc(cx,cy,5,0,7);ctx.moveTo(cx-8,cy);ctx.lineTo(cx-3,cy);ctx.moveTo(cx+3,cy);ctx.lineTo(cx+8,cy);ctx.moveTo(cx,cy-8);ctx.lineTo(cx,cy-3);ctx.moveTo(cx,cy+3);ctx.lineTo(cx,cy+8);ctx.stroke();
- if(game.charging){const n=Math.floor(game.power*14);for(let i=0;i<=n;i++){const d=14+i*4.4;ctx.fillStyle=`hsl(${55-i*4},100%,${55-i}%)`;ctx.beginPath();ctx.arc(g.x+ax*d,g.y-3+ay*d,1.6+i*0.38,0,7);ctx.fill();}}
+ if(game.charging){const n=Math.floor(game.power*14);for(let i=0;i<=n;i++){const d=14+i*(nk?7.2:4.4);ctx.fillStyle=`hsl(${55-i*4},100%,${55-i}%)`;ctx.beginPath();ctx.arc(g.x+ax*d,g.y-3+ay*d,1.6+i*0.38,0,7);ctx.fill();}}
 }
 function drawLabels(){
  if(!isPlaying())return;
@@ -795,7 +801,7 @@ for(const seg of document.querySelectorAll('.seg[data-o]'))seg.addEventListener(
 $('#start').onclick=()=>{ac();$('#menu').hidden=true;startGame();};
 
 /* ---------- online play ---------- */
-const KINDS=['rocket','homing','grenade','cluster','bomblet','dynamite','mine','air','crate','grave'],KCODE={};KINDS.forEach((k,i)=>KCODE[k]=i);
+const KINDS=['rocket','homing','grenade','cluster','bomblet','dynamite','mine','air','crate','grave','nuke'],KCODE={};KINDS.forEach((k,i)=>KCODE[k]=i);
 const SFX_OK=new Set(['clink','beep','collect','launch','toss','shot','bonk','whistle','tele','jump']);
 const isHex=c=>typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c);
 const num=(v,d)=>typeof v==='number'&&isFinite(v)?v:(d||0);
@@ -926,7 +932,7 @@ function guestSnap(m){
  const map=new Map(objs.map(o=>[o.id,o]));const next=[];
  if(Array.isArray(d.o))for(const a of d.o){if(!Array.isArray(a))continue;const kind=KINDS[a[1]];if(!kind)continue;let o=map.get(a[0]);if(!o||o.kind!==kind){o={id:a[0],kind,x:num(a[2]),y:num(a[3]),age:0,r:3};}
   o.sx=num(a[2]);o.sy=num(a[3]);o.svx=num(a[4]);o.svy=num(a[5]);o.st=now;o.fuse=a[6]==null?null:num(a[6]);o.trig=a[7]==null?undefined:num(a[7]);const f=a[8]|0;o.rest=!!(f&1);o.chute=!!(f&2);o.arm=f&4?1:0;
-  o.proj=['rocket','homing','air','bomblet'].includes(kind)?1:0;o.homing=kind==='homing';
+  o.proj=['rocket','homing','air','bomblet','nuke'].includes(kind)?1:0;o.homing=kind==='homing';
   if(kind==='crate')o.content=a[9]==='health'?'health':'weapon';if(kind==='grave')o.team=teams[a[9]]||teams[0];next.push(o);}
  objs=next;game.crate=objs.find(o=>o.id===d.cr)||null;
  if(Array.isArray(d.e))for(const e of d.e)applyEv(e);
