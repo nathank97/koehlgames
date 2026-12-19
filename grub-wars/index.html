@@ -269,7 +269,7 @@ function findSpot(minD,avoid){for(let t=0;t<500;t++){const x=rnd(70,W-70);let y=
 
 /* ---------- state ---------- */
 let teams=[],grubs=[],objs=[],parts=[],texts=[],wind=0,t=0,paused=false,ai=null,OID=0;
-const net={mode:null,room:null,code:'',myName:'',otherPeer:null,otherName:'',guests:[],inp:{},out:[],snapT:0,craters:[],cset:new Set(),ncHost:0,needT:0,rk:{},edges:[0,0,0],wv:0,fv:0,tv:0,myW:'rocket',myF:3,myTg:null,pendW:null,pendF:null,lastK:-1,lastInT:0,ready:false,gid:0,overShown:false,helloT:0,crT:{},lastTimer:0};
+const net={mode:null,room:null,code:'',myName:'',otherPeer:null,otherName:'',guests:[],inp:{},out:[],snapT:0,craters:[],cset:new Set(),ncHost:0,needT:0,rk:{},edges:[0,0,0],pw:0,chg:false,shotT:0,walkT:0,fellT:0,wv:0,fv:0,tv:0,myW:'rocket',myF:3,myTg:null,pendW:null,pendF:null,lastK:-1,lastInT:0,ready:false,gid:0,overShown:false,helloT:0,crT:{},lastTimer:0};
 function addObj(o){o.id=++OID;objs.push(o);return o;}
 function outEv(e){if(net.mode==='host')net.out.push(e);}
 function play(n){sfx[n]();outEv(['s',n]);}
@@ -516,7 +516,7 @@ function update(dt){
  t+=dt;game.st+=dt;game.bannerT-=dt;game.msgT-=dt;
  for(const c of clouds)c.x+=(wind*40+8)*dt;
  if(net.mode==='guest'){guestUpdate(dt);return;}
- if(net.mode==='host'&&net.room){net.snapT+=dt;if(net.snapT>=0.1){net.snapT=0;sendSnap();}}
+ if(net.mode==='host'&&net.room){net.snapT+=dt;if(net.snapT>=(game.state==='aim'&&!game.charging&&game.moveT<=0&&!(net.rk.up||net.rk.down||keys.up||keys.down)?0.095:0.045)){net.snapT=0;sendSnap();}}
  const S=game.state;
  if(S==='menu'||S==='over'){physicsAll(dt);if(S==='menu'){cam.x=W/2+Math.sin(t*0.07)*500;cam.y=H*0.55;cam.z=1;clampCam();}else camUpdate(dt);return;}
  if(paused)return;
@@ -536,9 +536,8 @@ function update(dt){
   if(inp.down)g.aim=Math.max(-1.5,g.aim-1.5*dt);
   const w=WM[game.weapon];
   if(w.charge){
-   if(inp.fire&&g.onGround&&(!w.target||game.target)&&g.team.ammo[w.id]>0){game.charging=true;game.power=Math.min(1,game.power+dt/1.15);if(game.power>=1)fire();}
-   else if(game.charging)fire();
-   else if(fq)fire();
+   if(inp.fire&&g.onGround&&(!w.target||game.target)&&g.team.ammo[w.id]>0){if(!game.charging)game.chT=0;game.charging=true;game.chT+=dt;game.power=Math.min(1,game.power+dt/1.15);if(game.power>=1&&(inp.pw==null||game.chT>2.5))fire();}
+   else if(game.charging||fq){if(inp.pw!=null)game.power=inp.pw;fire();}
   }else if(fq)fire();
   if(game.state==='aim'){const before=Math.ceil(game.timer);game.timer-=dt;if(game.timer<5&&Math.ceil(game.timer)!==before)sfx.tick();if(game.timer<=0){game.timer=0;game.turnOver=true;game.charging=false;game.power=0;say("Time's up!");}}
  }
@@ -801,16 +800,17 @@ const SFX_OK=new Set(['clink','beep','collect','launch','toss','shot','bonk','wh
 const isHex=c=>typeof c==='string'&&/^#[0-9a-fA-F]{6}$/.test(c);
 const num=(v,d)=>typeof v==='number'&&isFinite(v)?v:(d||0);
 function emitSafe(topic,data){const r=net.room;if(!r)return;r.emit(topic,data).catch(e=>{if(e&&e.code==='not_permitted')onlineErr(net.mode==='guest'?"You don't have permission to send moves. Ask the host to share the game with you with edit access, then reload.":'Online play is blocked for this game.');});}
-function qEdge(i){if(!humanTurn())return;if(net.mode==='guest'){net.edges[i]++;sendInput(true);return;}if(i===0)game.fireQ=true;else if(i===1)game.jumpQ=true;else game.flipQ=true;}
+function qEdge(i){if(!humanTurn())return;if(net.mode==='guest'){if(i===0)net.pw=0;net.edges[i]++;sendInput(true);return;}if(i===0)game.fireQ=true;else if(i===1)game.jumpQ=true;else game.flipQ=true;}
 function selectWeapon(id){game.weapon=id;game.target=null;if(net.mode==='guest'){net.myW=id;net.wv++;net.myTg=null;net.tv++;net.pendW={w:id,until:performance.now()+1500};sendInput(true);}else if(game.cg)game.cg.team.lastW=id;}
 function setFuse(n){game.fuse=n;if(net.mode==='guest'){net.myF=n;net.fv++;net.pendF={f:n,until:performance.now()+1500};sendInput(true);}}
 function setTarget(p){game.target=p;if(net.mode==='guest'){net.myTg=p;net.tv++;sendInput(true);}}
 function sendInput(force){
  if(net.mode!=='guest'||!net.ready||!humanTurn())return;
  const k=(keys.left?1:0)|(keys.right?2:0)|(keys.up?4:0)|(keys.down?8:0)|(keys.fire?16:0),now=performance.now();
- if(!force&&k===net.lastK&&now-net.lastInT<150)return;
+ if(!force&&k===net.lastK&&now-net.lastInT<(k?50:150))return;
  net.lastK=k;net.lastInT=now;
- emitSafe('in',{k,e:net.edges.slice(),w:net.myW,wv:net.wv,f:net.myF,fv:net.fv,tg:net.myTg?[net.myTg.x,net.myTg.y]:null,tv:net.tv});
+ const g=game.cg;
+ emitSafe('in',{a:Math.round(g.aim*1e4)/1e4,fc:g.face,p:Math.round(net.pw*1e3)/1e3,k,e:net.edges.slice(),w:net.myW,wv:net.wv,f:net.myF,fv:net.fv,tg:net.myTg?[net.myTg.x,net.myTg.y]:null,tv:net.tv});
 }
 /* host side: net.guests = connected guests in join order; each remote team's .peer says who controls it */
 const MAX_GUESTS=3;
@@ -861,7 +861,8 @@ function hostIn(m){
  if(net.mode!=='host'||m.isMe)return;const d=m.data;if(!d||typeof d!=='object')return;
  const g=game.cg,mine=g&&g.team.ctl==='remote'&&g.team.peer===m.peer,I=net.inp[m.peer]||(net.inp[m.peer]={seen:[0,0,0],wv:-1,fv:-1,tv:-1});const e=Array.isArray(d.e)?d.e.map(v=>num(v)):[0,0,0];
  if(mine){
-  net.rk={left:!!(d.k&1),right:!!(d.k&2),up:!!(d.k&4),down:!!(d.k&8),fire:!!(d.k&16)};
+  net.rk={left:!!(d.k&1),right:!!(d.k&2),up:!!(d.k&4),down:!!(d.k&8),fire:!!(d.k&16),pw:typeof d.p==='number'?clamp(num(d.p),0,1):null};
+  if(game.state==='aim'&&!game.locked&&typeof d.a==='number'){g.aim=clamp(num(d.a),-1.5,1.5);if(g.onGround&&(d.fc===1||d.fc===-1))g.face=d.fc;}
   if(e[0]>I.seen[0])game.fireQ=true;if(e[1]>I.seen[1])game.jumpQ=true;if(e[2]>I.seen[2])game.flipQ=true;
   if(d.wv!==I.wv&&WM[d.w]&&game.state==='aim'&&!game.locked&&g.team.ammo[d.w]>0){game.weapon=d.w;g.team.lastW=d.w;game.target=null;}
   if(d.fv!==I.fv)game.fuse=clamp(num(d.f,3)|0,1,5);
@@ -870,6 +871,27 @@ function hostIn(m){
  I.seen=[e[0]||0,e[1]||0,e[2]||0];I.wv=d.wv;I.fv=d.fv;I.tv=d.tv;
 }
 /* guest side */
+/* On your own turn your phone moves your grub, aim and power meter right away instead of waiting for
+   the host to answer; the host takes aim and power from here and stays in charge of everything else. */
+function predict(dt,now){
+ const g=game.cg,w=WM[game.weapon];
+ if(!humanTurn()||!g||g.dead){net.chg=false;net.pw=0;return;}
+ const aim=game.state==='aim'&&!game.locked&&now>net.shotT;
+ if(aim){
+  if(keys.up)g.aim=Math.min(1.5,g.aim+1.5*dt);
+  if(keys.down)g.aim=Math.max(-1.5,g.aim-1.5*dt);
+  if(w.charge&&keys.fire&&g.onGround&&(!w.target||game.target)&&g.team.ammo[w.id]>0){
+   if(!net.chg){net.chg=true;net.pw=0;}
+   net.pw=Math.min(1,net.pw+dt/1.15);if(net.pw>=1)keys.fire=false;
+  }
+  if(net.chg&&!keys.fire){net.chg=false;net.shotT=now+1200;sendInput(true);}
+ }else if(game.state!=='aim'||game.locked){net.chg=false;net.shotT=0;}
+ if(aim||now<=net.shotT){game.charging=net.chg;game.power=net.pw;}
+ if((aim||game.state==='retreat')&&!net.chg&&g.onGround&&now>net.fellT&&(keys.left||keys.right)){
+  walk(g,keys.left?-1:1,dt);net.walkT=now+250;
+  if(!g.onGround){net.fellT=now+500;net.walkT=0;}
+ }
+}
 function guestCtl(a){
  const me=net.room&&net.room.peers().find(p=>p.isMe),id=me&&me.peer;
  if(a[3]&&id&&id!=='me')return a[3]===id?'local':'remote';
@@ -892,15 +914,15 @@ function guestSnap(m){
  const d=m.data;if(!d||d.gid!==net.gid)return;
  const now=performance.now();
  if(d.s!==game.state){game.state=String(d.s);game.st=0;}
- const cg=grubs[d.cg]||null;if(cg!==game.cg){game.cg=cg;game.target=null;net.myTg=null;}
+ const cg=grubs[d.cg]||null;const newTurn=cg!==game.cg;if(newTurn){game.cg=cg;game.target=null;net.myTg=null;net.chg=false;net.pw=0;net.shotT=net.walkT=net.fellT=0;}
  game.teamIdx=d.ti;game.timer=num(d.tm);game.retreat=num(d.rt);
  if(net.pendW&&now<net.pendW.until&&d.w!==net.pendW.w){}else{net.pendW=null;if(WM[d.w])game.weapon=d.w;}
  if(net.pendF&&now<net.pendF.until&&d.fu!==net.pendF.f){}else{net.pendF=null;game.fuse=clamp(num(d.fu,3),1,5);}
- game.power=num(d.pw)/100;game.charging=!!d.ch;wind=clamp(num(d.wd),-1,1);water=num(d.wa,H-70);net.ncHost=num(d.nc);
+ const own=humanTurn()&&!newTurn&&d.s==='aim'&&!d.lk;if(!own){game.power=num(d.pw)/100;game.charging=!!d.ch;}wind=clamp(num(d.wd),-1,1);water=num(d.wa,H-70);net.ncHost=num(d.nc);
  game.locked=!!d.lk;game.shots=num(d.sh,2);game.moveT=d.mv?1:0;
  game.dying=grubs[d.dy]?[grubs[d.dy]]:[];
  if(cg&&Array.isArray(d.am))WEAP.forEach((w,i)=>{const a=num(d.am[i]);cg.team.ammo[w.id]=a<0?Infinity:a;});
- if(Array.isArray(d.g))d.g.forEach((a,i)=>{const g=grubs[i];if(!g||!Array.isArray(a))return;g.tx=num(a[0]);g.ty=num(a[1]);g.hp=num(a[2]);g.face=a[3]<0?-1:1;g.aim=num(a[4]);const f=a[5]|0;g.dead=!!(f&1);g.onGround=!!(f&2);g.knocked=!!(f&4);g.swing=f&8?0.2:0;if(g.fresh){g.x=g.tx;g.y=g.ty;g.fresh=0;}});
+ if(Array.isArray(d.g))d.g.forEach((a,i)=>{const g=grubs[i];if(!g||!Array.isArray(a))return;g.tx=num(a[0]);g.ty=num(a[1]);g.hp=num(a[2]);const mine=own&&g===cg;if(!mine&&!(g===cg&&now<net.walkT))g.face=a[3]<0?-1:1;g.ta=num(a[4]);if(mine&&!g.fresh){g.ta=null;}else if(g.fresh||g!==cg||newTurn||humanTurn()){g.aim=g.ta;g.ta=null;}const f=a[5]|0;g.dead=!!(f&1);g.onGround=!!(f&2);g.knocked=!!(f&4);g.swing=f&8?0.2:0;if(g.fresh){g.x=g.tx;g.y=g.ty;g.fresh=0;}});
  const map=new Map(objs.map(o=>[o.id,o]));const next=[];
  if(Array.isArray(d.o))for(const a of d.o){if(!Array.isArray(a))continue;const kind=KINDS[a[1]];if(!kind)continue;let o=map.get(a[0]);if(!o||o.kind!==kind){o={id:a[0],kind,x:num(a[2]),y:num(a[3]),age:0,r:3};}
   o.sx=num(a[2]);o.sy=num(a[3]);o.svx=num(a[4]);o.svy=num(a[5]);o.st=now;o.fuse=a[6]==null?null:num(a[6]);o.trig=a[7]==null?undefined:num(a[7]);const f=a[8]|0;o.rest=!!(f&1);o.chute=!!(f&2);o.arm=f&4?1:0;
@@ -929,7 +951,7 @@ function guestUpdate(dt){
  game.st+=dt;
  if(!net.ready){updateFx(dt);cam.x=W/2+Math.sin(t*0.07)*500;cam.y=H*0.55;clampCam();const now=performance.now();if(net.room&&now-net.helloT>1500){net.helloT=now;emitSafe('hello',{tn:net.myName});}return;}
  const now=performance.now(),k=1-Math.exp(-18*dt);
- for(const g of grubs){if(g.tx==null)continue;if(dist(g.x,g.y,g.tx,g.ty)>90){g.x=g.tx;g.y=g.ty;}else{g.x+=(g.tx-g.x)*k;g.y+=(g.ty-g.y)*k;}if(g.swing>0)g.swing-=dt;}
+ for(const g of grubs){if(g.tx==null)continue;if(g.ta!=null)g.aim+=(g.ta-g.aim)*k;if(g===game.cg&&now<net.walkT&&dist(g.x,g.y,g.tx,g.ty)<45)continue;if(dist(g.x,g.y,g.tx,g.ty)>90){g.x=g.tx;g.y=g.ty;}else{g.x+=(g.tx-g.x)*k;g.y+=(g.ty-g.y)*k;}if(g.swing>0)g.swing-=dt;}
  for(const o of objs){const a=Math.min(0.2,(now-o.st)/1000);o.age+=dt;o.vx=o.svx;o.vy=o.svy;if(o.rest){o.x=o.sx;o.y=o.sy;}else{o.x=o.sx+o.svx*a;o.y=o.sy+o.svy*a+(o.homing||o.chute?0:0.5*G*a*a);}
   if(o.proj&&Math.random()<0.85)parts.push({k:'trail',x:o.x,y:o.y,vx:rnd(-10,10),vy:rnd(-10,10),life:0.6,max:0.6,r:rnd(2,4)});
   if(o.kind==='dynamite'&&Math.random()<0.6)parts.push({k:'spark',x:o.x+1,y:o.y-12,vx:rnd(-40,40),vy:rnd(-90,-20),life:0.3,max:0.3,g:1});}
@@ -937,7 +959,7 @@ function guestUpdate(dt){
  if(game.state==='retreat')game.retreat=Math.max(0,game.retreat-dt);
  updateFx(dt);
  if(net.ncHost>net.cset.size&&now-net.needT>700){net.needT=now;let i=0;while(net.cset.has(i))i++;emitSafe('need',{from:i});}
- sendInput(false);
+ predict(dt,now);sendInput(false);
  camUpdate(dt);
  if(lastWLabel!==game.weapon){lastWLabel=game.weapon;$('#wbtn').textContent=WM[game.weapon].name;}
  const cpuTurn=!humanTurn();if(cpuTurn!==lastCpu){lastCpu=cpuTurn;$('#tc').classList.toggle('cpu',cpuTurn);}
