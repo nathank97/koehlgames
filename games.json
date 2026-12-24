@@ -28,5 +28,15 @@
     "joinHash": "#room-",
     "by": "Andrew",
     "added": "2026-12-04"
+  },
+  {
+    "id": "propwash",
+    "name": "Propwash",
+    "description": "3D drone paintball on an old farmstead. Hide, fly an FPV drone, paint the other side. Play the computer or up to 4 online.",
+    "players": "1–4",
+    "online": true,
+    "joinHash": "#room-",
+    "by": "Nathan",
+    "added": "2026-12-24"
   }
 ]
