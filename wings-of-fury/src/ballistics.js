@@ -1,0 +1,78 @@
+/* Shots in the air: bullets (many, simple) and shells (rockets, bombs, flak). Only the shooter's own copy decides what was hit;
+ * everyone else just draws the same shot. Hit checks sweep the whole path of each step, so nothing fast can skip through a plane. */
+import { V3, Q4, clamp } from './util.js';
+import { FLIGHT, WEAPONS } from './config.js';
+
+const _a = new V3(), _b = new V3(), _iq = new Q4();
+/* simple boxes around each type of plane, in plane space (forward is -Z), before scaling: [x, y, z, half x, half y, half z, critical] */
+export const HULL = {
+  fighter: [[0, .1, -2.7, .62, .62, 1.2, 1], [0, .15, .4, .62, .85, 2, 0], [0, .3, 3.7, .4, .8, 1.6, 0], [0, -.15, -.2, 5.6, .32, 1.15, 0], [0, .35, 4.6, 2.1, .3, .6, 0]],
+  bomber: [[0, .1, -1, .75, .85, 4.2, 0], [0, .3, 4.4, .5, .7, 2, 0], [0, .1, -.3, 6.4, .35, 1.2, 0], [-2.1, 0, -1, .6, .6, 1.9, 1], [2.1, 0, -1, .6, .6, 1.9, 1], [0, .5, 5.7, 2.4, .7, .6, 0]]
+};
+function segBox(ax, ay, az, dx, dy, dz, b, pad) {
+  let t0 = 0, t1 = 1; const o = [ax - b[0], ay - b[1], az - b[2]], d = [dx, dy, dz];
+  for (let k = 0; k < 3; k++) { const h = b[3 + k] + pad; if (Math.abs(d[k]) < 1e-9) { if (Math.abs(o[k]) > h) return -1; continue; } let p = (-h - o[k]) / d[k], q = (h - o[k]) / d[k]; if (p > q) { const s = p; p = q; q = s; } if (p > t0) t0 = p; if (q < t1) t1 = q; if (t0 > t1) return -1; }
+  return t0;
+}
+/* does the path a→b hit this plane or soldier? returns share of the path (0 to 1) or -1. `last.crit` says if it hit an engine */
+export const last = { crit: 0 };
+export function hitEnt(e, ax, ay, az, bx, by, bz, pad = 0) {
+  const p = e.rp || e.p; last.crit = 0;
+  if (e.kind === 'plane') {
+    const s = FLIGHT.scale * e.P.size, R = 7.5 * s + pad, dx = bx - ax, dy = by - ay, dz = bz - az, L2 = dx * dx + dy * dy + dz * dz || 1, t = clamp(((p.x - ax) * dx + (p.y - ay) * dy + (p.z - az) * dz) / L2, 0, 1), qx = ax + dx * t - p.x, qy = ay + dy * t - p.y, qz = az + dz * t - p.z;
+    if (qx * qx + qy * qy + qz * qz > R * R) return -1; _iq.copy(e.rq || e.q).invert(); _a.set(ax - p.x, ay - p.y, az - p.z).applyQuaternion(_iq).divideScalar(s); _b.set(dx, dy, dz).applyQuaternion(_iq).divideScalar(s);
+    let best = 2; for (const b of HULL[e.P.type]) { const h = segBox(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, b, pad / s); if (h >= 0 && h < best) { best = h; last.crit = b[6]; } } return best > 1 ? -1 : best;
+  }
+  const h = (e.crouch > .5 ? 1.25 : 1.8), dx = bx - ax, dy = by - ay, dz = bz - az; const t = segBox(ax - p.x, ay - p.y - h / 2, az - p.z, dx, dy, dz, [0, 0, 0, .38, h / 2, .38], pad); if (t >= 0) last.crit = ay + dy * t - p.y > h - .32 ? 1 : 0; return t;
+}
+
+const MAXB = 700;
+export class Bullets {
+  constructor(w) { this.w = w; this.n = 0; this.a = Array.from({ length: MAXB }, () => ({ p: new V3(), o: new V3(), v: new V3(), t: 0, life: 0, by: null, wk: '', live: false, trace: true, size: 1 })); }
+  add(by, wk, p, v, live, trace = true) { if (this.n >= MAXB) return null; const b = this.a[this.n++]; b.p.copy(p); b.o.copy(p); b.v.copy(v); b.t = 0; b.life = WEAPONS[wk].life; b.by = by; b.wk = wk; b.live = live; b.trace = trace; return b; }
+  kill(i) { const b = this.a[i]; this.a[i] = this.a[--this.n]; this.a[this.n] = b; }
+  step(dt) {
+    const w = this.w, m = w.map;
+    for (let i = this.n - 1; i >= 0; i--) {
+      const b = this.a[i]; b.t += dt; if (b.t > b.life) { if (WEAPONS[b.wk].burst) w.fx('airpuff', { p: b.p, s: .5 }); this.kill(i); continue; }
+      const ax = b.p.x, ay = b.p.y, az = b.p.z; b.v.y -= 4 * dt; b.p.addScaledVector(b.v, dt); const bx = b.p.x, by = b.p.y, bz = b.p.z; let tt = 2, hit = null, hc = 0, near = false; const W = WEAPONS[b.wk];
+      for (const e of w.ents) if (e && e.alive && e !== b.by && !w.friends(e, b.by)) { const t = hitEnt(e, ax, ay, az, bx, by, bz, e.kind === 'plane' ? (W.reach || .25) : .05); if (t >= 0 && t < tt) { tt = t; hit = e; hc = last.crit; near = W.burst && hitEnt(e, ax, ay, az, bx, by, bz, .4) < 0; } }
+      let c = null; if (by < 140) { const h = m.col.ray(ax, ay, az, bx, by, bz, 'air'); if (h && h.t < tt && h.c.sta !== (b.by && b.by.sta >= 0 ? b.by.sta : -2)) { tt = h.t; c = h; hit = null; } }
+      let g = false; if (tt > 1) { const gy = m.h(bx, bz); if (by < gy) { const oy = m.h(ax, az); tt = clamp((ay - oy) / ((ay - oy) - (by - gy) || 1), 0, 1); g = true; } }
+      if (tt <= 1) {
+        _a.set(ax + (bx - ax) * tt, ay + (by - ay) * tt, az + (bz - az) * tt); const wet = g && m.water(_a.x, _a.z);
+        if (hit) { if (b.live) w.claimHit(b.by, 0, hit.id, b.wk, b.p.distanceTo(b.o), hc, _a, near); w.fx('spark', { p: _a, soft: hit.kind !== 'plane' }); }
+        else { if (c && b.live) { if (c.c.obj >= 0) w.claimHit(b.by, 1, c.c.obj, b.wk, 0, 0, _a); else if (c.c.sta >= 0) w.claimHit(b.by, 2, c.c.sta, b.wk, 0, 0, _a); } w.fx(wet ? 'splash' : c ? 'chip' : 'dirt', { p: _a, n: c }); }
+        if (W.burst) w.fx('airpuff', { p: _a, s: .8 }); this.kill(i);
+      }
+    }
+  }
+}
+
+/* rockets, bombs, flak shells. `mine` ones report where they went off */
+export const GRAV = 9.8;
+export function bombStep(p, v, dt) { v.y -= GRAV * dt; const k = 1 - .012 * dt; v.x *= k; v.z *= k; p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt; }
+export class Shells {
+  constructor(w) { this.w = w; this.list = []; this.id = 1; }
+  add(o) { const s = { t: 0, pp: new V3().copy(o.p), side: 0, ...o, p: new V3().copy(o.p), v: new V3().copy(o.v) }; s.d = new V3().copy(o.v).normalize(); this.list.push(s); return s; }
+  step(dt) {
+    const w = this.w, m = w.map;
+    for (let i = this.list.length - 1; i >= 0; i--) {
+      const s = this.list[i], W = WEAPONS[s.k]; s.t += dt; s.pp.copy(s.p); let boom = null, direct = null;
+      if (s.k === 'bomb') bombStep(s.p, s.v, dt); else if (s.k === 'rocket') { s.v.addScaledVector(s.d, W.accel * Math.max(0, 1 - s.t / 1.6) * dt); s.v.y -= 1.5 * dt; s.p.addScaledVector(s.v, dt); } else { s.v.y -= 5 * dt; s.p.addScaledVector(s.v, dt); }
+      const a = s.pp, b = s.p; let tt = 2;
+      if (s.k !== 'bomb') for (const e of w.ents) if (e && e.alive && e.kind === 'plane' && e !== s.by && !w.friends(e, s.by)) {
+        if (s.k === 'flak') { const p = e.rp || e.p, d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (d < W.fuse) { const nx = b.x + s.v.x * dt, ny = b.y + s.v.y * dt, nz = b.z + s.v.z * dt; if (d < 9 || Math.hypot(p.x + e.v.x * dt - nx, p.y + e.v.y * dt - ny, p.z + e.v.z * dt - nz) > d) { boom = b.clone(); direct = e; } } if (boom) break; }
+        const t = hitEnt(e, a.x, a.y, a.z, b.x, b.y, b.z, 1.4); if (t >= 0 && t < tt) { tt = t; direct = e; }
+      }
+      if (!boom && tt <= 1) boom = a.clone().lerp(b, tt);
+      if (!boom && b.y < 140) { const h = m.col.ray(a.x, a.y, a.z, b.x, b.y, b.z, 'air', .1); if (h && !(s.t < .15 && h.c.sta >= 0)) { boom = a.clone().lerp(b, h.t); s.on = h.c; } }
+      if (!boom && b.y < m.h(b.x, b.z)) { boom = b.clone(); let lo = 0, hi = 1; for (let k = 0; k < 6; k++) { const q = (lo + hi) / 2; boom.lerpVectors(a, b, q); if (boom.y < m.h(boom.x, boom.z)) hi = q; else lo = q; } }
+      if (!boom && s.t > (W.life || 40)) { if (s.k === 'flak') boom = b.clone(); else { this.list.splice(i, 1); w.fx('gone', s); continue; } }
+      if (boom) { this.list.splice(i, 1); w.fx('gone', s); if (s.mine) w.claimBoom(s, boom, direct); }
+    }
+  }
+}
+/* where a bomb dropped right now would land: the very same steps the real bomb takes */
+const _p = new V3(), _v = new V3();
+export function predictBomb(p, v, map, out, dt = 1 / 60) { _p.copy(p); _v.copy(v); let t = 0; for (let i = 0; i < 2400; i++) { bombStep(_p, _v, dt); t += dt; if (_p.y < map.h(_p.x, _p.z)) break; } out.copy(_p); return t; }
