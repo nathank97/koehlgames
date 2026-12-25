@@ -27,11 +27,11 @@ export function instructor(e, c, out) {
 }
 const cmd = { x: 0, y: 0, z: 0 };
 export function stepPlane(e, dt) {
-  const P = e.P, c = e.ctl, top = P.top / SHOW_KMH, stall = P.stall / SHOW_KMH, perf = F.perf[stageOf(e.hp / e.max)]; e.pp.copy(e.p); e.pq.copy(e.q); e.rollHold = Math.max(0, e.rollHold - dt);
+  const P = e.P, c = e.ctl, top = P.top / SHOW_KMH, stall = P.stall / SHOW_KMH, perf = F.perf[stageOf(e.hp / e.max)]; e.pp.copy(e.p); e.pq.copy(e.q); e.rollHold = Math.max(0, e.rollHold - dt); e.nudge = null;
   let v = e.v.length();
   /* running low on speed: the nose drops by itself until the wings bite again */
   if (v < stall) e.stalled = true; else if (v > stall * 1.28) e.stalled = false;
-  if (e.stalled) { _a.copy(e.v).setY(0); if (_a.lengthSq() < 4) fwd(e.q, _a).setY(0); _a.normalize().setY(-.75).normalize(); c.aim.lerp(_a, damp(2.6, dt)).normalize(); }
+  if (e.stalled) { _a.copy(e.v).setY(0); if (_a.lengthSq() < 4) fwd(e.q, _a).setY(0); _a.normalize().setY(-.75).normalize(); c.aim.lerp(_a, damp(2.6, dt)).normalize(); e.nudge = [_a.x, _a.y, _a.z, 2.6]; }
   instructor(e, c, cmd);
   const auth = clamp(smooth(stall * .55, stall * 1.55, v), .3, 1) * (1 - .32 * smooth(top * 1.02, top * 1.5, v)) * perf, bomber = P.type === 'bomber', rp = bomber ? 3.4 : 5.6, rr = bomber ? 4 : 7.5;
   const tx = cmd.x * P.turn * DEG * auth * (c.lim || 1), ty = -cmd.y * P.yaw * DEG * auth, tz = -cmd.z * P.roll * DEG * clamp(auth * 1.1, .4, 1);
@@ -46,7 +46,7 @@ export function stepPlane(e, dt) {
   _a.copy(e.v).normalize().lerp(_f, damp((bomber ? 3 : 4.4) * clamp(v / stall - .3, .25, 1), dt)).normalize(); const lift = clamp(v / stall, 0, 1); _a.multiplyScalar(v); _a.y -= (1 - lift) * F.gravity * 1.4 * dt * 8; e.v.copy(_a);
   e.p.addScaledVector(e.v, dt);
   /* far from home: warn, then steer back gently */
-  const d = Math.hypot(e.p.x, e.p.z); e.away = d > F.boundary; if (d > F.boundary + 250) { _a.set(-e.p.x, 0, -e.p.z).normalize(); _a.y = clamp((700 - e.p.y) / 1500, -.3, .3); c.aim.lerp(_a.normalize(), damp(lerp(.5, 3, smooth(F.boundary, F.boundaryHard, d)), dt)).normalize(); }
+  const d = Math.hypot(e.p.x, e.p.z); e.away = d > F.boundary; if (d > F.boundary + 250) { _a.set(-e.p.x, 0, -e.p.z).normalize(); _a.y = clamp((700 - e.p.y) / 1500, -.3, .3); const k = lerp(.4, 2.2, smooth(F.boundary, F.boundaryHard, d)); _a.normalize(); if (_a.dot(c.aim) < -.8) _a.set(_a.z, 0, -_a.x); c.aim.lerp(_a, damp(k, dt)).normalize(); e.nudge = [_a.x, _a.y, _a.z, k]; }
 }
 /* touching the ground, a building or a tree. Returns '' | 'ground' | 'water' | 'wall' | 'tree' */
 const PTS = [[0, 0, -4.2], [0, -.6, 0], [0, .3, 4.6], [-4.8, 0, .2], [4.8, 0, .2]];

@@ -60,7 +60,7 @@ export class World {
     e.gunT += dt; const s = FLIGHT.scale * e.P.size, per = wk === 'mg8' ? 4 : 2, every = 2 / W.rate; let guard = 0;
     while (e.gunT > 0 && guard++ < 4) {
       e.gunT -= every; const i = e.gunI = ((e.gunI || 0) + 1) % per;
-      for (const sd of [-1, 1]) { _a.set(sd * (e.P.type === 'bomber' ? 3.4 + i * .4 : 1.95 + i * .33) * s, -.12 * s, -1.25 * s).applyQuaternion(e.q).add(e.p); this.aimFrom(e, _a, W.converge, _f); _f.x += rand(-1, 1) * W.spread; _f.y += rand(-1, 1) * W.spread; _f.z += rand(-1, 1) * W.spread; _b.copy(_f).multiplyScalar(W.speed).add(e.v); this.bullets.add(e, wk, _a, _b, live, i % 2 === 0); this.fx('muzzle', { p: _a, v: e.v, d: _f, s: 1 }); if (live) e.shots++; }
+      for (const sd of [-1, 1]) { _a.set(sd * (e.P.type === 'bomber' ? 3.4 + i * .4 : 1.95 + i * .33) * s, -.12 * s, -1.25 * s).applyQuaternion(e.q).add(e.p); this.aimFrom(e, _a, W.converge, _f); _f.x += rand(-1, 1) * W.spread; _f.y += rand(-1, 1) * W.spread; _f.z += rand(-1, 1) * W.spread; _b.copy(_f).multiplyScalar(W.speed).add(e.v); this.bullets.add(e, wk, _a, _b, live, true); this.fx('muzzle', { p: _a, v: e.v, d: _f, s: 1 }); if (live) e.shots++; }
       this.fx('shot', { e, wk });
     }
   }

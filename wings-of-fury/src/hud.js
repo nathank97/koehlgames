@@ -3,7 +3,7 @@ import { THREE, V3, Q4, DEG, TAU, clamp, lerp, smooth, damp, fwd, rgt, upv, lead
 import { WEAPONS, SHOW_KMH, FLIGHT, BASE, NATIONS, LOADOUT, STATIONS, DOGFIGHT } from './config.js';
 import { predictBomb } from './ballistics.js';
 
-const C = { cream: '#f3e9cd', dim: 'rgba(243,233,205,.82)', foe: '#ff6a45', pal: '#8fd3f2', gold: '#f2b83c', green: '#a9c76a', red: '#ff4a32', panel: 'rgba(30,33,22,.62)', edge: 'rgba(214,200,150,.35)' };
+const C = { cream: '#f3e9cd', dim: 'rgba(243,233,205,.82)', foe: '#ff7a55', pal: '#8fd3f2', gold: '#f2b83c', green: '#a9c76a', red: '#ff4a32', panel: 'rgba(30,33,22,.62)', edge: 'rgba(214,200,150,.35)' };
 const _a = new V3(), _b = new V3(), _c = new V3(), _f = new V3(), _p = new V3();
 const F = (n, w = 'Gothic') => `${n}px "Wof ${w}", "Arial Narrow", Arial, sans-serif`;
 export class Hud {
@@ -17,7 +17,7 @@ export class Hud {
   hurt(from, big) { this.hurts.push({ p: from.clone(), t: 0, big }); if (this.hurts.length > 6) this.hurts.shift(); }
   /* world point → screen. z < 0 means it is behind you */
   at(p, cam) { _p.copy(p).project(cam); const z = _c.copy(p).sub(cam.position).dot(_b.set(0, 0, -1).applyQuaternion(cam.quaternion)); return { x: (_p.x * .5 + .5) * this.w, y: (-_p.y * .5 + .5) * this.h, z, on: z > 0 && Math.abs(_p.x) < 1 && Math.abs(_p.y) < 1 }; }
-  text(s, x, y, size, col = C.cream, al = 'left', w = 'Gothic') { const c = this.x; c.font = F(Math.round(size * 1.12 * this.k), w); c.textAlign = al; c.shadowColor = 'rgba(8,10,4,.9)'; c.shadowBlur = 4; c.shadowOffsetY = 1; c.fillStyle = col; c.fillText(s, x, y); if (size < 22) c.fillText(s, x, y); c.shadowBlur = 0; c.shadowOffsetY = 0; }
+  text(s, x, y, size, col = C.cream, al = 'left', w = 'Gothic') { const c = this.x; c.font = F(Math.round(size * 1.12 * this.k), w); c.textAlign = al; c.shadowColor = 'rgba(8,10,4,.8)'; c.shadowBlur = 3; c.shadowOffsetY = 1; c.fillStyle = col; c.fillText(s, x, y); if (size < 22) c.fillText(s, x, y); c.shadowBlur = 0; c.shadowOffsetY = 0; }
   bar(x, y, w, h, v, col, bg = 'rgba(12,14,8,.6)') { const c = this.x; c.fillStyle = bg; c.fillRect(x - 1.5, y - 1.5, w + 3, h + 3); c.fillStyle = col; c.fillRect(x, y, w * clamp(v, 0, 1), h); }
   arc(x, y, r, a, b, w, col) { const c = this.x; c.beginPath(); c.arc(x, y, r, a, b); c.lineWidth = w; c.strokeStyle = col; c.stroke(); }
 
