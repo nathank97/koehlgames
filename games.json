@@ -38,5 +38,15 @@
     "joinHash": "#room-",
     "by": "Nathan",
     "added": "2026-12-24"
+  },
+  {
+    "id": "snow-day-showdown",
+    "name": "Snow Day Showdown",
+    "description": "Snowball fight with power-ups. Slide to dodge, hold and let go to throw. Beat growing computer teams, battle in teams, or go free-for-all.",
+    "players": "1–4",
+    "online": true,
+    "joinHash": "#room-",
+    "by": "Andrew",
+    "added": "2026-12-25"
   }
 ]
