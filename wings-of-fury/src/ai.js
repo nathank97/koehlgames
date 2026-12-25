@@ -72,8 +72,8 @@ export class Bots {
     if (R.phase === 'out') { want.set(R.dx, .22, R.dz).normalize(); if (e.p.y - ty > 420) want.y = 0; R.t -= dt; c.boost = true; if (R.t <= 0 || L > 1250) s.run = null; return 1; }
     const flee = t => { R.phase = 'out'; R.t = t; const a = Math.atan2(_f.z, _f.x) + rand(-.6, .6); R.dx = Math.cos(a); R.dz = Math.sin(a); };
     if (bomber) {
-      s.floor = 60; const T = predictBomb(e.p, e.v, m, _a), miss = Math.hypot(_a.x - o.x, _a.z - o.z), along = (o.x - _a.x) * _f.x + (o.z - _a.z) * _f.z; want.set(dx + s.err.x * L * .5, 0, dz + s.err.z * L * .5).normalize(); want.y = clamp((ty + R.alt - e.p.y) / 260, -.45, .35); want.normalize();
-      const reach = o.r * .8 + B.bomb, side = Math.abs((o.x - _a.x) * _f.z - (o.z - _a.z) * _f.x); if (side < reach && Math.abs(along) < reach + 12) { c.bomb = true; R.hit = true; } else if (along < -reach - 25 || L < 50) { flee(rand(6, 9)); } return 1;
+      s.floor = 60; /* they judge the drop by eye, so every run is a bit off */ if (!R.off2) R.off2 = [rand(-1, 1) * B.bomb * 1.5, rand(-1, 1) * B.bomb * 1.5]; const T = predictBomb(e.p, e.v, m, _a); _a.x += R.off2[0]; _a.z += R.off2[1]; const along = (o.x - _a.x) * _f.x + (o.z - _a.z) * _f.z; want.set(dx + s.err.x * L * .5, 0, dz + s.err.z * L * .5).normalize(); want.y = clamp((ty + R.alt - e.p.y) / 260, -.45, .35); want.normalize();
+      const reach = o.r * .85 + 6, side = Math.abs((o.x - _a.x) * _f.z - (o.z - _a.z) * _f.x); if (side < reach && Math.abs(along) < reach + 12) { c.bomb = true; R.hit = true; } else if (along < -reach - 25 || L < 50) { flee(rand(6, 9)); } return 1;
     }
     /* fighters dive in with rockets and guns, then pull out */
     s.floor = 26; _b.set(o.x + R.off * .4, ty + (R.gun ? 1.5 : Math.min(6, (o.top || ty + 6) - ty) * .6), o.z + R.off * .4); if (L > 780) { want.set(dx, clamp((ty + R.alt - e.p.y) / 3, -200, 200), dz).normalize(); return 1; }

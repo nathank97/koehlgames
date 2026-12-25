@@ -50,13 +50,13 @@ export const WEAPONS = {
   mg8: { dmg: 14, rate: 28, speed: 720, life: 1.25, far: 450, floor: .45, spread: .0032, converge: 300, heat: 7, cool: 4.2, crit: 1.6, vsObj: .22, vsSta: .5, vsMan: 34, reach: .6 },
   mg4: { dmg: 15, rate: 14, speed: 720, life: 1.25, far: 450, floor: .45, spread: .0032, converge: 300, heat: 7.5, cool: 4.2, crit: 1.6, vsObj: .22, vsSta: .5, vsMan: 34, reach: .6 },
   rocket: { dmg: 560, speed: 210, accel: 190, life: 5, radius: 17, gap: .3, vsObj: .95, vsSta: 1.15, vsMan: .5, vsAir: 1.15 },
-  bomb: { radius: 34, gap: .24, vsSta: 1.2, vsMan: .4, vsAir: .6 },
+  bomb: { radius: 34, gap: .14, vsSta: 1.2, vsMan: .4, vsAir: .6 },
   thompson: { name: 'M1A1 Thompson', dmg: 13, rate: 11.5, mag: 30, reload: 2.1, speed: 560, life: .75, far: 170, floor: .4, spread: .013, aim: .0055, kick: .011, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
   ppsh: { name: 'PPSh-41', dmg: 9.5, rate: 16.5, mag: 71, reload: 3, speed: 540, life: .72, far: 150, floor: .4, spread: .018, aim: .008, kick: .0075, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
   mp40: { name: 'MP40', dmg: 15.5, rate: 9, mag: 32, reload: 1.9, speed: 580, life: .78, far: 190, floor: .4, spread: .0105, aim: .0045, kick: .008, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
-  aaLight: { dmg: 17, rate: 15, speed: 820, life: .95, far: 480, floor: .45, spread: .0045, heat: 6.5, cool: 3.6, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: .8 },
-  aaMedium: { dmg: 62, rate: 5, speed: 640, life: 1.55, far: 700, floor: .6, spread: .0035, mag: 40, reload: 2.8, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 1, reach: 2.4, burst: 1 },
-  flak: { dmg: 620, speed: 760, life: 3.4, radius: 58, fuse: 26, gap: 3.4, vsObj: 0, vsSta: 0, vsMan: 0, vsAir: 1 }
+  aaLight: { dmg: 22, rate: 15, speed: 820, life: .95, far: 480, floor: .45, spread: .0045, heat: 6.5, cool: 3.6, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: .8 },
+  aaMedium: { dmg: 80, rate: 5, speed: 640, life: 1.55, far: 700, floor: .6, spread: .0035, mag: 40, reload: 2.8, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 1, reach: 2.4, burst: 1 },
+  flak: { dmg: 760, speed: 760, life: 3.4, radius: 58, fuse: 26, gap: 3.4, vsObj: 0, vsSta: 0, vsMan: 0, vsAir: 1 }
 };
 
 export const LOADOUT = { fighterRockets: 6, dogfightRocketRefill: 24, dogfightBombRefill: 28 };
@@ -84,7 +84,7 @@ export const DOGFIGHT = { kills: 10, minutes: 10, respawn: 5, killOptions: [5, 1
 export const BASE = { minutes: 15, minuteOptions: [10, 15, 20], planes: 5, planeOptions: [3, 5, 10], respawn: 8, supplyRadius: 230, supplyWait: 4, spawnDist: 2700, spawnLow: 420, spawnHigh: 680 };
 
 /* Buildings get tougher or weaker so odd-sized teams stay fair: by number of attackers, then by who has more people. */
-export const FAIR = { attackers: [1, .84, 1.3, 1.5, 1.7], moreAttackers: 1.22, fewerAttackers: 1 };
+export const FAIR = { attackers: [1, .95, 1.45, 1.7, 1.9], moreAttackers: 1.22, fewerAttackers: 1.1 };
 export const targetScale = (attackers, defenders) => FAIR.attackers[Math.min(4, attackers)] * (attackers > defenders ? FAIR.moreAttackers : attackers < defenders ? FAIR.fewerAttackers : 1);
 /* planes per attacker the lobby suggests */
 export const suggestPlanes = (attackers, defenders) => attackers < defenders ? 10 : attackers > defenders ? 3 : 5;
@@ -92,9 +92,9 @@ export const suggestPlanes = (attackers, defenders) => attackers < defenders ? 1
 /* Computer players. aim: how far off their shots wander (degrees). react: seconds before noticing. see: how far they notice you.
  * hold: how carefully they line up before firing (degrees). turn: share of the plane's turning they use. */
 export const BOTS = {
-  easy: { ahead: .22, aim: 2.4, react: 1.4, see: 1400, hold: 4.5, turn: .66, burst: [.4, .9], rest: [.8, 1.8], evade: .35, bomb: 34, groundAim: 3.6 },
-  normal: { ahead: .4, aim: 1.15, react: .8, see: 1900, hold: 3.2, turn: .82, burst: [.6, 1.4], rest: [.45, 1.1], evade: .65, bomb: 19, groundAim: 2.1 },
-  hard: { ahead: .5, aim: .55, react: .4, see: 2500, hold: 2.4, turn: .96, burst: [.9, 2.2], rest: [.2, .6], evade: .9, bomb: 10, groundAim: 1.2 }
+  easy: { ahead: .22, aim: 2.4, react: 1.4, see: 1400, hold: 4.5, turn: .66, burst: [.4, .9], rest: [.8, 1.8], evade: .35, bomb: 25, groundAim: 3.6 },
+  normal: { ahead: .4, aim: 1.15, react: .8, see: 1900, hold: 3.2, turn: .82, burst: [.6, 1.4], rest: [.45, 1.1], evade: .65, bomb: 18, groundAim: 2.1 },
+  hard: { ahead: .5, aim: .55, react: .4, see: 2500, hold: 2.4, turn: .96, burst: [.9, 2.2], rest: [.2, .6], evade: .9, bomb: 12, groundAim: 1.2 }
 };
 
 /* Graphics levels. shadow: map size (0 = off). reach: shadow distance. px: most screen pixels drawn per real pixel. */

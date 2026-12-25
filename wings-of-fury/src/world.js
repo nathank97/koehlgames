@@ -97,9 +97,11 @@ export class World {
   follow(e, dt) {
     const B = e.buf; e.pp.copy(e.p); e.pq.copy(e.q); if (!B.length) { if (e.kind === 'plane') e.p.addScaledVector(e.v, dt); return; }
     const t = this.t - NET.delay; while (B.length > 2 && B[1].t <= t) B.shift(); const a = B[0], b = B[1];
-    if (b && t >= a.t) { const h = b.t - a.t || .001, k = clamp((t - a.t) / h, 0, 1), k2 = k * k, k3 = k2 * k, f1 = 2 * k3 - 3 * k2 + 1, f2 = k3 - 2 * k2 + k, f3 = -2 * k3 + 3 * k2, f4 = k3 - k2;
+    if (b && t >= a.t && t <= b.t) { const h = b.t - a.t || .001, k = clamp((t - a.t) / h, 0, 1), k2 = k * k, k3 = k2 * k, f1 = 2 * k3 - 3 * k2 + 1, f2 = k3 - 2 * k2 + k, f3 = -2 * k3 + 3 * k2, f4 = k3 - k2;
       for (const x of ['x', 'y', 'z']) e.p[x] = f1 * a.p[x] + f2 * h * a.v[x] + f3 * b.p[x] + f4 * h * b.v[x]; e.v.lerpVectors(a.v, b.v, k); if (e.kind === 'plane') { e.q.slerpQuaternions(a.q, b.q, k); e.w.lerpVectors(a.w, b.w, k); } else { e.yaw = a.yaw + wrapPi(b.yaw - a.yaw) * k; e.pitch = lerp(a.pitch, b.pitch, k); } e.flags = k < .5 ? a.f : b.f; e.thr = a.thr; }
     else { const l = b && t > b.t ? b : a, d = clamp(t - l.t, -.1, .35); e.p.copy(l.p).addScaledVector(l.v, d); e.v.copy(l.v); e.flags = l.f; if (e.kind === 'plane') { const w = l.w.length(); e.q.copy(l.q); if (w > .01 && d > 0) e.q.multiply(_q.setFromAxisAngle(_a.copy(l.w).divideScalar(w), w * d)); e.w.copy(l.w); } else { e.yaw = l.yaw; e.pitch = l.pitch; } if (t - l.t > 1.2) e.flags &= ~FIRE; }
+    /* late or missing messages make small jumps, so ease into the right place instead of snapping */
+    if (e.eased === e.lf) { _a.copy(e.pp).addScaledVector(e.v, dt); _b.copy(e.p).sub(_a); const off = _b.length(); if (off < 45 && off > .02) e.p.copy(_a).addScaledVector(_b, .22); } e.eased = e.lf;
     e.boosting = !!(e.flags & BOOST); e.stalled = !!(e.flags & STALL); if (e.kind === 'plane') { const P = e.P; e.cs.a = lerp(e.cs.a, clamp(-e.w.z / (P.roll * DEG), -1, 1), .2); e.cs.e = lerp(e.cs.e, clamp(e.w.x / (P.turn * DEG), -1, 1), .2); e.cs.r = lerp(e.cs.r, clamp(-e.w.y / (P.yaw * DEG), -1, 1), .2); }
     else { e.ground = !!(e.flags & GROUND); e.crouch += ((e.cr || 0) - e.crouch) * damp(12, dt); if (e.ground) e.step += Math.hypot(e.v.x, e.v.z) * dt; e.reload = e.flags & RELOAD ? 1 : 0; if (e.sta >= 0) { const st = this.sta[e.sta], s = this.map.stations[e.sta]; st.yaw = e.gy = e.yaw; st.pitch = e.gp = e.pitch; e.p.set(s.x + Math.sin(e.gy) * s.seat, s.y + .1, s.z + Math.cos(e.gy) * s.seat); } }
   }

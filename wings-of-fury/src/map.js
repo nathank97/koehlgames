@@ -16,13 +16,13 @@ export class Colliders {
     return c;
   }
   /* box: center, half sizes, turn. o: {obj, sta, man:false (people pass), air:false (planes and shots pass)} */
-  box(x, y, z, hx, hy, hz, ry = 0, o = {}) { const cs = Math.cos(ry), sn = Math.sin(ry); return this._put({ t: 0, x, y, z, hx, hy, hz, cs, sn, ry, man: true, air: true, obj: -1, sta: -1, ...o }, Math.abs(hx * cs) + Math.abs(hz * sn), Math.abs(hx * sn) + Math.abs(hz * cs)); }
-  cyl(x, y, z, r, hy, o = {}) { return this._put({ t: 1, x, y, z, r, hy, man: true, air: true, obj: -1, sta: -1, ...o }, r, r); }
+  box(x, y, z, hx, hy, hz, ry = 0, o = {}) { const cs = Math.cos(ry), sn = Math.sin(ry); return this._put({ t: 0, x, y, z, hx, hy, hz, cs, sn, ry, man: true, air: true, shot: o.air !== false, obj: -1, sta: -1, ...o }, Math.abs(hx * cs) + Math.abs(hz * sn), Math.abs(hx * sn) + Math.abs(hz * cs)); }
+  cyl(x, y, z, r, hy, o = {}) { return this._put({ t: 1, x, y, z, r, hy, man: true, air: true, shot: o.air !== false, obj: -1, sta: -1, ...o }, r, r); }
   near(x0, z0, x1, z1, fn) {
     const C = this.C, m = ++this.mark, i0 = Math.floor(Math.min(x0, x1) / C), i1 = Math.floor(Math.max(x0, x1) / C), j0 = Math.floor(Math.min(z0, z1) / C), j1 = Math.floor(Math.max(z0, z1) / C);
     for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const a = this.grid.get(i * 4096 + j); if (a) for (const c of a) if (c.m !== m && !c.off) { c.m = m; fn(c); } }
   }
-  /* first thing a straight line hits. Returns {t, c, nx, ny, nz} or null. `who`: 'air' (shots, planes) or 'man' */
+  /* first thing a straight line hits. Returns {t, c, nx, ny, nz} or null. `who`: 'air' (planes and what they fire), 'shot' (what soldiers fire, which passes their own big guns) or 'man' */
   ray(ax, ay, az, bx, by, bz, who = 'air', pad = 0) {
     let best = null; const L = Math.hypot(bx - ax, bz - az), n = Math.max(1, Math.ceil(L / 40));
     for (let s = 0; s < n; s++) {
@@ -150,7 +150,7 @@ function objective(m, key, x, z, parts) {
 }
 function station(m, type, x, z, gap) {
   const i = m.stations.length, y = m.h(x, z); ring(m, x, z, type === 'heavy' ? 6 : 3.9, gap);
-  const c = m.col.cyl(x, y + 1.3, z, type === 'heavy' ? 2.8 : 1.9, 1.3, { sta: i, man: false }); m.col.cyl(x, y + .6, z, type === 'heavy' ? 1.7 : .8, .6, { air: false });
+  const c = m.col.cyl(x, y + 1.3, z, type === 'heavy' ? 2.8 : 1.9, 1.3, { sta: i, man: false, shot: false }); m.col.cyl(x, y + .6, z, type === 'heavy' ? 1.7 : .8, .6, { air: false });
   m.stations.push({ i, type, ...STATIONS[type], x, y, z, yaw0: gap + Math.PI, seat: type === 'heavy' ? 2.3 : 1.35, col: c }); m.items.push({ k: 'station', i, type, x, y, z, ry: gap });
 }
 /* once a building is destroyed only low rubble is left standing */

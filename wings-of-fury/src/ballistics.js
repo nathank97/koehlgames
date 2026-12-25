@@ -37,7 +37,7 @@ export class Bullets {
       const b = this.a[i]; b.t += dt; if (b.t > b.life) { if (WEAPONS[b.wk].burst) w.fx('airpuff', { p: b.p, s: .5 }); this.kill(i); continue; }
       const ax = b.p.x, ay = b.p.y, az = b.p.z; b.v.y -= 4 * dt; b.p.addScaledVector(b.v, dt); const bx = b.p.x, by = b.p.y, bz = b.p.z; let tt = 2, hit = null, hc = 0, near = false; const W = WEAPONS[b.wk];
       for (const e of w.ents) if (e && e.alive && e !== b.by && !w.friends(e, b.by)) { const t = hitEnt(e, ax, ay, az, bx, by, bz, e.kind === 'plane' ? (W.reach || .25) : .05); if (t >= 0 && t < tt) { tt = t; hit = e; hc = last.crit; near = W.burst && hitEnt(e, ax, ay, az, bx, by, bz, .4) < 0; } }
-      let c = null; if (by < 140) { const h = m.col.ray(ax, ay, az, bx, by, bz, 'air'); if (h && h.t < tt && h.c.sta !== (b.by && b.by.sta >= 0 ? b.by.sta : -2)) { tt = h.t; c = h; hit = null; } }
+      let c = null; if (by < 140) { const h = m.col.ray(ax, ay, az, bx, by, bz, b.by && b.by.kind === 'soldier' ? 'shot' : 'air'); if (h && h.t < tt) { tt = h.t; c = h; hit = null; } }
       let g = false; if (tt > 1) { const gy = m.h(bx, bz); if (by < gy) { const oy = m.h(ax, az); tt = clamp((ay - oy) / ((ay - oy) - (by - gy) || 1), 0, 1); g = true; } }
       if (tt <= 1) {
         _a.set(ax + (bx - ax) * tt, ay + (by - ay) * tt, az + (bz - az) * tt); const wet = g && m.water(_a.x, _a.z);
