@@ -1,6 +1,8 @@
-/* Propwash copy of /shared/koehl-room.js, with one fix: a joining player used to drop the connection and start over
- * every 3 seconds, so on a slower network the third or fourth person got in late or never. This copy lets one attempt
- * run for 14 seconds. Same API. Everything below is otherwise unchanged.
+/* Wings of Fury copy of Propwash's room code (which is /shared/koehl-room.js with the slow-join fix), plus two additions
+ * for a fast game, both marked ADDED:
+ *   room.fast(bytes, peer?) / room.onFast(fn): a second channel that may drop a message but never waits for one.
+ *     Positions go here, so one lost packet doesn't freeze everybody. Falls back to the normal channel by itself.
+ *   room.direct(data, peer?) / room.onDirect(fn): guest to host, or host to one guest or all, without being relayed.
  *
  * Koehl Games shared online room.
  *
@@ -57,6 +59,10 @@
         if (code.length !== 4) { reject({ code: 'bad-code' }); return; }
         var hostId = 'koehl-' + game + '-' + code.toLowerCase();
         var opts = window.__PEER_OPTS || { debug: 0 };
+        var FAST = [], DIRECT = []; /* ADDED */
+        function lane(c) { try { var pc = c.peerConnection; if (!pc || c.__fast) return; var ch = pc.createDataChannel('fast', { negotiated: true, id: 77, ordered: false, maxRetransmits: 0 }); ch.binaryType = 'arraybuffer'; ch.onmessage = function (e) { FAST.forEach(function (f) { try { f(e.data, c.peer); } catch (x) { console.error(x); } }); }; c.__fast = ch; } catch (e) {} }
+        function quick(c, buf) { var ch = c.__fast; try { if (ch && ch.readyState === 'open') { if (ch.bufferedAmount < 60000) ch.send(buf); } else if (c.open) c.send({ t: 'f', d: buf }); } catch (e) {} }
+        function extra(m, peer) { if (m.t === 'f' && m.d) { var b = m.d instanceof ArrayBuffer ? m.d : m.d.buffer ? m.d.buffer.slice(m.d.byteOffset, m.d.byteOffset + m.d.byteLength) : null; if (b) FAST.forEach(function (f) { try { f(b, peer); } catch (x) { console.error(x); } }); return true; } if (m.t === 'd') { DIRECT.forEach(function (f) { try { f(m.d, peer); } catch (x) { console.error(x); } }); return true; } return false; }
         var H = {}, PH = [], CHS = [], conns = new Map(), roster = new Map(), myPres = {};
         var myId = null, done = false, resolved = false, retryT = null, tryT = null, hostConn = null, open = false, lastList = [];
 
@@ -102,9 +108,9 @@
         catch (e) { reject({ code: 'peer-init' }); return; }
 
         function hostAttach(c) {
-          c.on('open', function () { conns.set(c.peer, c); roster.set(c.peer, {}); hostRoster(); });
+          c.on('open', function () { lane(c); conns.set(c.peer, c); roster.set(c.peer, {}); hostRoster(); });
           c.on('data', function (m) {
-            if (!m || typeof m !== 'object') return;
+            if (!m || typeof m !== 'object' || extra(m, c.peer)) return;
             if (m.t === 'pres') { roster.set(c.peer, (m.p && typeof m.p === 'object') ? m.p : {}); hostRoster(); }
             else if (m.t === 'ev' && typeof m.topic === 'string') {
               deliver(m.topic, m.data, c.peer);
@@ -118,9 +124,9 @@
         function guestConnect() {
           if (done || peer.destroyed) return;
           var c = peer.connect(hostId, { reliable: true }); hostConn = c;
-          c.on('open', function () { if (hostConn !== c) return; setConn(true); try { c.send({ t: 'pres', p: myPres }); } catch (e) {} });
+          c.on('open', function () { if (hostConn !== c) return; lane(c); setConn(true); try { c.send({ t: 'pres', p: myPres }); } catch (e) {} });
           c.on('data', function (m) {
-            if (hostConn !== c || !m || typeof m !== 'object') return;
+            if (hostConn !== c || !m || typeof m !== 'object' || extra(m, c.peer)) return;
             if (m.t === 'roster' && Array.isArray(m.l)) {
               roster = new Map();
               m.l.forEach(function (x) { if (Array.isArray(x) && typeof x[0] === 'string') roster.set(x[0], (x[1] && typeof x[1] === 'object') ? x[1] : {}); });
@@ -174,7 +180,12 @@
           };
         }
         var api = scoped('');
-        api.code = code; api.role = role; api.game = game;
+        api.code = code; api.role = role; api.game = game; api.id = function () { return myId; }; api.hostId = hostId; /* ADDED */
+        api.onFast = function (f) { FAST.push(f); return function () { FAST = FAST.filter(function (x) { return x !== f; }); }; };
+        api.onDirect = function (f) { DIRECT.push(f); return function () { DIRECT = DIRECT.filter(function (x) { return x !== f; }); }; };
+        api.fast = function (buf, peer) { if (role === 'host') conns.forEach(function (c, p) { if (!peer || p === peer) quick(c, buf); }); else if (hostConn && open) quick(hostConn, buf); };
+        api.direct = function (d, peer) { if (role === 'host') conns.forEach(function (c, p) { if ((!peer || p === peer) && c.open) { try { c.send({ t: 'd', d: d }); } catch (e) {} } }); else if (hostConn && open) { try { hostConn.send({ t: 'd', d: d }); } catch (e) {} } };
+        api.drop = function (peer) { var c = conns.get(peer); if (c) { try { c.close(); } catch (e) {} } };
         api.inviteUrl = location.origin + location.pathname + '#room-' + code;
         api.join = function (name) { return Promise.resolve(scoped('r-' + String(name))); };
         api.canSendToClaudeSession = function () { return Promise.resolve('off'); };

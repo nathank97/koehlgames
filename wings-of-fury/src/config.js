@@ -62,13 +62,12 @@ export const WEAPONS = {
 export const LOADOUT = { fighterRockets: 6, dogfightRocketRefill: 24, dogfightBombRefill: 28 };
 
 export const STATIONS = {
-  light: { name: 'Twin machine gun', weapon: 'aaLight', hp: 750, slew: 120, minEl: -8, maxEl: 86, zoom: 1.8 },
-  medium: { name: '20 mm cannon', weapon: 'aaMedium', hp: 1000, slew: 68, minEl: -5, maxEl: 84, zoom: 2.4 },
-  heavy: { name: '88 mm flak', weapon: 'flak', hp: 1700, slew: 30, minEl: 3, maxEl: 80, zoom: 3 }
+  light: { name: 'Twin machine gun', weapon: 'aaLight', hp: 750, reach: 5.9, slew: 120, minEl: -8, maxEl: 86, zoom: 1.8 },
+  medium: { name: '20 mm cannon', weapon: 'aaMedium', hp: 1000, reach: 5.9, slew: 68, minEl: -5, maxEl: 84, zoom: 2.4 },
+  heavy: { name: '88 mm flak', weapon: 'flak', hp: 1700, reach: 8.2, slew: 30, minEl: 3, maxEl: 80, zoom: 3 }
 };
 export const STATION_REPAIR = 45;
 export const STATION_COVER = .4;       // share of damage a gunner takes while manning a gun
-export const STATION_REACH = 4.6;      // how close you must stand to climb on
 
 export const OBJECTIVES = {
   fuel: { letter: 'A', name: 'Fuel Depot', hp: 6200 },

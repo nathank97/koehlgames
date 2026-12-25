@@ -2,7 +2,7 @@
  * "Owned" means this computer moves it (your own player, plus the computer players when you host). Everyone else is drawn from
  * what arrives online. Works with no graphics at all, which is how the tests play whole matches. */
 import { V3, Q4, DEG, clamp, lerp, damp, wrapPi, rand, fwd, dirYP, yawOf, pitchOf } from './util.js';
-import { PLANES, WEAPONS, FLIGHT, STATIONS, SOLDIER, NATIONS, NET, LOADOUT, planeFor, OBJECTIVES, STATION_REACH } from './config.js';
+import { PLANES, WEAPONS, FLIGHT, STATIONS, SOLDIER, NATIONS, NET, LOADOUT, planeFor, OBJECTIVES } from './config.js';
 import { stepPlane, planeTouch, stepSoldier, newPlane, newSoldier } from './flight.js';
 import { Bullets, Shells } from './ballistics.js';
 import { wreckObjective } from './map.js';
@@ -117,8 +117,8 @@ export class World {
     const e = v.id !== undefined ? this.ents[v.id] : null;
     switch (v.e) {
       case 'spawn': {
-        if (!e) return; e.nation = v.n; e.type = v.y; e.max = e.hp = v.hp; e.alive = true; e.left = v.left; e.prot = v.prot; e.crashed = false; e.buf.length = 0; e.hist.length = 0; e.flags = 0; e.firing = false; e.sta = -1; e.back = 0; e.tree = e.lastTree = -1; e.hitBy = null;
-        _a.fromArray(v.p); if (v.k === 'p') { newPlane(e, planeFor(v.n, v.y), _a, v.yaw); e.rk = v.rk; e.bm = v.bm; } else { newSoldier(e, _a, v.yaw); e.mag = WEAPONS[NATIONS[e.nation].gun].mag; } this.fx('spawn', { e }); break;
+        if (!e) return; e.nation = v.n; e.type = v.y; e.max = e.hp = v.hp; e.alive = true; e.left = v.left; e.prot = v.prot; e.crashed = false; e.buf.length = 0; e.hist.length = 0; e.flags = 0; e.firing = false; e.sta = -1; e.back = 0; e.tree = e.lastTree = -1; e.lf = v.lf || 0; e.raw = null; e.ai = null;
+        _a.fromArray(v.p); if (v.k === 'p') { newPlane(e, planeFor(v.n, v.y), _a, v.yaw); e.rk = v.rk; e.bm = v.bm; } else { newSoldier(e, _a, v.yaw); e.cr = 0; e.mag = WEAPONS[NATIONS[e.nation].gun].mag; } this.fx('spawn', { e }); break;
       }
       case 'fire': { const o = this.ents[v.id]; if (this.owns(o)) return; this.shells.add({ k: v.k, by: o, p: _a.fromArray(v.p), v: _b.fromArray(v.v), i: v.i, mine: false }); if (v.k === 'flak' && o.sta >= 0) this.sta[o.sta].kick = 1; this.fx('launch', { k: v.k, e: o, p: _a.fromArray(v.p) }); break; }
       case 'boom': { const L = this.shells.list, i = L.findIndex(s => s.i === v.i); if (i >= 0) { this.fx('gone', L[i]); L.splice(i, 1); } const o = this.ents[v.id]; if (!o || !this.owns(o)) this.fx('boom', { k: v.k, p: new V3().fromArray(v.p), by: o, air: v.a }); break; }
@@ -131,6 +131,7 @@ export class World {
         if (v.b && !dead) { s.heat = 0; s.hot = false; s.reload = 0; this.fx('stadown', { i: v.i }); } else if (!v.b && dead) { s.mag = WEAPONS[this.map.stations[v.i].weapon].mag || 0; this.fx('staup', { i: v.i }); } break;
       }
       case 'sup': if (e) { e.rk = v.rk; e.bm = v.bm; this.fx('supply', { e, air: v.a }); } break;
+      case 'fix': if (e && e.id === this.me && e.alive) { e.p.fromArray(v.p); e.pp.copy(e.p); e.v.fromArray(v.v); } break;
       case 'who': Object.assign(e, v.o); this.fx('who', { e, say: v.say }); break;
       case 'over': this.over = v; this.scores(v.sc); this.fx('over', v); break;
       case 'full': this.applyFull(v); break;

@@ -1,7 +1,7 @@
 /* The referee. Runs only on the host's computer and is the one source of truth for health, damage, kills, planes left,
  * guns, buildings, the clock and who won. Players send claims ("I hit him with 6 rounds"); the referee checks and applies them. */
 import { V3, clamp, lerp, rand, yawOf } from './util.js';
-import { PLANES, WEAPONS, FLIGHT, OBJECTIVES, STATIONS, STATION_REPAIR, STATION_COVER, STATION_REACH, SOLDIER, DOGFIGHT, BASE, LOADOUT, CRASH_INTO_OBJECTIVE, planeFor, TICK } from './config.js';
+import { PLANES, WEAPONS, FLIGHT, OBJECTIVES, STATIONS, STATION_REPAIR, STATION_COVER, SOLDIER, DOGFIGHT, BASE, LOADOUT, CRASH_INTO_OBJECTIVE, planeFor, TICK } from './config.js';
 import { hitEnt } from './ballistics.js';
 import { arr } from './world.js';
 
@@ -18,10 +18,10 @@ export class Match {
     if (e.gone || this.done) return; const m = this.w.map, n = e.pickN || e.nation, y = e.pickY || e.type || 'fighter';
     if (this.pilot(e)) {
       const P = PLANES[planeFor(n, y)], s = this.base ? this.baseSpawn(e) : this.airSpawn(e);
-      const v = { e: 'spawn', id: e.id, k: 'p', n, y: P.type, p: arr(s.p), yaw: s.yaw, left: e.left, hp: P.hp, prot: FLIGHT.spawnShield, rk: P.type === 'fighter' ? LOADOUT.fighterRockets : 0, bm: P.bombs || 0 }; e.sp = v; this.emit(v);
+      const v = { e: 'spawn', id: e.id, k: 'p', n, y: P.type, p: arr(s.p), yaw: s.yaw, left: e.left, hp: P.hp, prot: FLIGHT.spawnShield, rk: P.type === 'fighter' ? LOADOUT.fighterRockets : 0, bm: P.bombs || 0, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v);
     } else {
       let best = null, bs = -1e9; for (const q of m.spawns) { let s = rand(0, 60); this.w.obj.forEach((o, i) => { if (!o.dead) s = Math.max(s, 260 - Math.hypot(m.objectives[i].x - q[0], m.objectives[i].z - q[1]) + rand(0, 90)); }); for (const o of this.w.ents) if (o && o.alive && this.w.foes(o, e) && Math.hypot(o.p.x - q[0], o.p.z - q[1]) < 220) s -= 120; if (s > bs) { bs = s; best = q; } }
-      const x = best[0] + rand(-2, 2), z = best[1] + rand(-2, 2), v = { e: 'spawn', id: e.id, k: 's', n, y: 'fighter', p: arr({ x, y: m.h(x, z), z }), yaw: best[2], left: 0, hp: SOLDIER.hp, prot: 2.5 }; e.sp = v; this.emit(v);
+      const x = best[0] + rand(-2, 2), z = best[1] + rand(-2, 2), v = { e: 'spawn', id: e.id, k: 's', n, y: 'fighter', p: arr({ x, y: m.h(x, z), z }), yaw: best[2], left: 0, hp: SOLDIER.hp, prot: 2.5, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v);
     }
     e.bud = {}; e.hurt = new Map(); e.supT = 0; e.lastHit = null; e.rkAt = 0;
   }
@@ -94,7 +94,7 @@ export class Match {
   plausible(e, t, d) { const w = this.w, seen = t.hist.length ? t.hist : [{ p: t.p }]; const from = e.sta >= 0 || e.kind === 'soldier' ? e.p : e.p; return seen.some(h => Math.abs(h.p.distanceTo(from) - d) < 160 + d * .35); }
   man(e, i) {
     const w = this.w; if (i < 0) { if (e.sta >= 0) this.emit({ e: 'st', i: e.sta, hp: w.sta[e.sta].hp, o: -1, b: w.sta[e.sta].back }); return; }
-    const s = w.sta[i], S = w.map.stations[i]; if (!s || !e.alive || e.kind !== 'soldier' || e.sta >= 0) return; if (s.occ >= 0 || s.back > 0 || Math.hypot(e.p.x - S.x, e.p.z - S.z) > STATION_REACH + 3) { this.send({ e: 'st', i, hp: s.hp, o: s.occ, b: s.back }); return; } this.emit({ e: 'st', i, hp: s.hp, o: e.id, b: 0 });
+    const s = w.sta[i], S = w.map.stations[i]; if (!s || !e.alive || e.kind !== 'soldier' || e.sta >= 0) return; if (s.occ >= 0 || s.back > 0 || Math.hypot(e.p.x - S.x, e.p.z - S.z) > S.reach + 3) { this.send({ e: 'st', i, hp: s.hp, o: s.occ, b: s.back }); return; } this.emit({ e: 'st', i, hp: s.hp, o: e.id, b: 0 });
   }
 
   /* ------------------------------ damage ------------------------------ */

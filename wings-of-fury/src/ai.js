@@ -1,7 +1,7 @@
 /* Computer pilots and gunners. They use the same controls and the same physics as people, see only so far, notice things late,
  * and their aim wanders, so they can be fooled and they miss. */
 import { V3, DEG, clamp, lerp, damp, rand, pick, smooth, fwd, upv, leadPoint, dirYP, yawOf, pitchOf, wrapPi } from './util.js';
-import { BOTS, WEAPONS, FLIGHT, SHOW_KMH, STATION_REACH, BASE, NATIONS } from './config.js';
+import { BOTS, WEAPONS, FLIGHT, SHOW_KMH, BASE, NATIONS } from './config.js';
 import { predictBomb } from './ballistics.js';
 
 const _a = new V3(), _b = new V3(), _c = new V3(), _f = new V3(), Z = new V3();
@@ -95,13 +95,13 @@ export class Bots {
     }
     /* head for a good gun, stopping to shoot at anything low and close */
     if (!s.goal || w.sta[s.goal.i]?.occ >= 0 || w.sta[s.goal.i]?.back > 0 || w.t > s.goalT) this.station(e, s);
-    if (s.goal) { const g = s.goal, d = Math.hypot(g.x - e.p.x, g.z - e.p.z); if (g.i !== undefined && d < STATION_REACH + 1) { if (w.t > (s.askT || 0)) { s.askT = w.t + .8; w.claim(e, { c: 'sta', i: g.i }); } } this.walk(e, s, g, dt); }
+    if (s.goal) { const g = s.goal, d = Math.hypot(g.x - e.p.x, g.z - e.p.z); if (g.i !== undefined && d < 3) { if (w.t > (s.askT || 0)) { s.askT = w.t + .8; w.claim(e, { c: 'sta', i: g.i }); } } this.walk(e, s, g, dt); }
     if (ready) { const d = t.p.distanceTo(e.p), W = WEAPONS[NATIONS[e.nation].gun]; if (d < 300) { _a.copy(e.p); _a.y += 1.4; leadPoint(_a, Z, t.p, t.v, W.speed, _b); c.at.copy(_b).addScaledVector(s.err, d * 1.3); _c.copy(c.at).sub(_a); const y = yawOf(_c); const mx = c.mx, mz = c.mz, turn = wrapPi(e.yaw - y); e.yaw += wrapPi(y - e.yaw) * damp(9, dt); e.pitch += (pitchOf(_c) - e.pitch) * damp(9, dt); const cs = Math.cos(-turn), sn = Math.sin(-turn); c.mx = mx * cs - mz * sn; c.mz = mx * sn + mz * cs; c.sprint = false; c.aimDown = true; c.fire = Math.abs(turn) < .3; } } else e.pitch *= .95;
   }
   watch(e, s, B) { const w = this.w; let best = null, bs = 1e9; for (const o of w.ents) { if (!o || !o.alive || !w.foes(o, e) || o.kind !== 'plane') continue; const d = o.p.distanceTo(e.p); if (d > B.see * 1.1) continue; _a.copy(e.p).sub(o.p).normalize(); const toward = _a.dot(_b.copy(o.v).normalize()), k = d * (1.4 - toward * .5) * (o.P.type === 'bomber' ? .8 : 1) * (o === s.tgt ? .75 : 1) * lerp(.7, 1, o.hp / o.max); if (k < bs) { bs = k; best = o; } } if (best !== s.tgt) { s.tgt = best; s.seen = w.t + B.react * rand(.7, 1.4); } }
   station(e, s) {
     const w = this.w, m = w.map; let best = null, bs = 1e9; m.stations.forEach((q, i) => { const S = w.sta[i]; if (S.occ >= 0 || S.back > 0 || i === s.avoid && w.t < s.avoidT) return; if (w.ents.some(o => o && o !== e && o.bot && o.alive && o.ai && o.ai.goal && o.ai.goal.i === i)) return; let k = Math.hypot(q.x - e.p.x, q.z - e.p.z) * (q.type === 'medium' ? .75 : q.type === 'heavy' ? 1.1 : 1) + rand(0, 90); m.objectives.forEach((o, j) => { if (!w.obj[j].dead) k -= Math.max(0, 140 - Math.hypot(o.x - q.x, o.z - q.z)) * .4; }); if (k < bs) { bs = k; best = q; } });
-    s.goalT = w.t + 25; s.path = null; s.goal = best ? { i: best.i, x: best.x + Math.sin(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * 5.6, z: best.z + Math.cos(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * 5.6 } : { x: e.p.x + rand(-40, 40), z: e.p.z + rand(-40, 40) };
+    s.goalT = w.t + 25; s.path = null; s.goal = best ? { i: best.i, x: best.x + Math.sin(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * (best.reach - .6), z: best.z + Math.cos(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * (best.reach - .6) } : { x: e.p.x + rand(-40, 40), z: e.p.z + rand(-40, 40) };
   }
   walk(e, s, g, dt) {
     if (!s.path || w0(s.pathT, this.w.t)) { s.path = this.route(e.p, g); s.pathT = this.w.t + 6; s.pi = 0; } while (s.pi < s.path.length - 1 && Math.hypot(s.path[s.pi][0] - e.p.x, s.path[s.pi][1] - e.p.z) < 2.2) s.pi++;

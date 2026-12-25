@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Wings of Fury: 1944</title>
+<meta name="description" content="World War II arcade air combat for up to 4 players. Dogfight over farm country, or attack and defend a military airbase.">
+<meta name="koehl-game" content="wings-of-fury">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<script src="/wings-of-fury/room.js"></script>
+<link rel="preload" href="fonts/gothic.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Game view"></canvas>
+<canvas id="hud" aria-hidden="true"></canvas>
+<div id="live"><div id="feed" role="log"></div><div id="note" role="status"></div><div id="banner" role="status"></div><div id="tips"></div></div>
+
+<main id="load" class="plate"><h1>Wings<br>of Fury</h1><p class="yr">1944</p><p id="loadT">Loading</p><div class="track"><i id="bar"></i></div></main>
+
+<main id="menu" class="plate" hidden>
+  <h1>Wings<br>of Fury</h1><p class="yr">1944</p>
+  <nav class="list">
+    <button data-go="dogfight"><b>Dogfight</b><span>Every plane for itself, or two against two</span></button>
+    <button data-go="base"><b>Base Defense</b><span>One side bombs the airbase, the other side holds it</span></button>
+    <button data-go="practice"><b>Practice</b><span>Fly or defend against the computer</span></button>
+  </nav>
+  <div class="small"><button data-go="controls">Controls</button><button data-go="settings">Settings</button><a href="/">← All Koehl Games</a></div>
+</main>
+
+<main id="online" class="plate" hidden>
+  <h2 id="onT">Dogfight</h2><p id="onP"></p>
+  <label class="field">Your name<input id="name" maxlength="14" autocomplete="off" placeholder="Player"></label>
+  <button class="go" id="hostB">Host a room</button>
+  <form class="join" id="joinF"><label for="code">Have a code?</label><input id="code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE"><button class="go alt">Join</button></form>
+  <p class="msg" id="netMsg" role="status"></p>
+  <div class="small"><button data-go="menu">Back</button></div>
+</main>
+
+<main id="practice" class="plate" hidden>
+  <h2>Practice</h2>
+  <div class="seg quad" data-p="mission"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, 2 against 2</button><button value="attack">Attack the base</button><button value="defend">Defend the base</button></div>
+  <div class="opt"><span>Computer</span><div class="seg" data-p="diff"><button value="easy">Easy</button><button value="normal">Normal</button><button value="hard">Hard</button></div></div>
+  <div class="opt"><span id="oppL">Planes in the sky</span><div class="seg" data-p="size"><button value="2">2</button><button value="4">4</button><button value="6">6</button></div></div>
+  <div data-hangar></div>
+  <div class="foot"><button class="go" id="soloB">Take off</button><div class="small"><button data-go="menu">Back</button></div></div>
+</main>
+
+<main id="lobby" class="plate wide" hidden>
+  <header class="code"><div><span>Room code</span><b id="lbCode"></b></div><button class="go alt" id="lbInvite">Copy invite link</button></header>
+  <div id="lbSeats"></div>
+  <p class="msg" id="lbTip"></p>
+  <div class="cols"><section><h3>Your aircraft</h3><div data-hangar></div></section>
+  <section id="lbCfg"><h3>Match</h3>
+    <div class="opt"><span>Mode</span><div class="seg stack" data-c="kind"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, 2 against 2</button><button value="base">Base Defense</button></div></div>
+    <div class="opt" data-for="dogfight"><span>Kills to win</span><div class="seg" data-c="kills"><button value="5">5</button><button value="10">10</button><button value="15">15</button><button value="25">25</button></div></div>
+    <div class="opt" data-for="base"><span>Aircraft each</span><div class="seg" data-c="planes"><button value="auto">Fair</button><button value="3">3</button><button value="5">5</button><button value="10">10</button></div></div>
+    <div class="opt"><span>Minutes</span><div class="seg" data-c="minutes"><button value="5">5</button><button value="10">10</button><button value="15">15</button><button value="20">20</button></div></div>
+    <div class="opt"><span>Open spots</span><div class="seg" data-c="fill"><button value="1">Computer</button><button value="0">Leave open</button></div></div>
+    <div class="opt"><span>Computer</span><div class="seg" data-c="diff"><button value="easy">Easy</button><button value="normal">Normal</button><button value="hard">Hard</button></div></div>
+    <div class="opt"><span>Friendly fire</span><div class="seg" data-c="ff"><button value="0">Off</button><button value="1">On</button></div></div>
+  </section></div>
+  <div class="two"><button class="go" id="lbGo">Start the match</button><button class="go alt" id="lbReady">I'm ready</button></div>
+  <div class="small"><button id="lbLeave">Leave the room</button></div>
+</main>
+
+<main id="controls" class="plate wide" hidden><h2>Controls</h2><p>Click a key to change it.</p><div class="cols" id="keys"></div><div class="small"><button id="keysReset">Put them back to normal</button><button data-back>Done</button></div></main>
+
+<main id="settings" class="plate" hidden><h2>Settings</h2>
+  <div class="opt"><span>Graphics</span><div class="seg" data-o="quality"><button value="low">Low</button><button value="medium">Medium</button><button value="high">High</button></div></div>
+  <label class="opt"><span>Mouse speed</span><input type="range" min=".3" max="2.5" step=".05" data-r="sens"></label>
+  <div class="opt"><span>Up and down</span><div class="seg" data-o="invert"><button value="0">Normal</button><button value="1">Flipped</button></div></div>
+  <label class="opt"><span>View width</span><input type="range" min="50" max="85" step="1" data-r="fov"></label>
+  <label class="opt"><span>Camera shake</span><input type="range" min="0" max="1.5" step=".05" data-r="shake"></label>
+  <div class="opt"><span>Aim-ahead mark</span><div class="seg" data-o="lead"><button value="1">On</button><button value="0">Off</button></div></div>
+  <div class="opt"><span>Damage numbers</span><div class="seg" data-o="numbers"><button value="1">On</button><button value="0">Off</button></div></div>
+  <div class="opt"><span>Steady bomb runs</span><div class="seg" data-o="level"><button value="1">On</button><button value="0">Off</button></div></div>
+  <label class="opt"><span>All sound</span><input type="range" min="0" max="1" step=".02" data-v="all"></label>
+  <label class="opt"><span>Engines</span><input type="range" min="0" max="1" step=".02" data-v="engine"></label>
+  <label class="opt"><span>Weapons</span><input type="range" min="0" max="1" step=".02" data-v="guns"></label>
+  <label class="opt"><span>Explosions, hits</span><input type="range" min="0" max="1" step=".02" data-v="fx"></label>
+  <label class="opt"><span>Menus, hit clicks</span><input type="range" min="0" max="1" step=".02" data-v="ui"></label>
+  <div class="small"><button data-back>Done</button></div></main>
+
+<main id="pause" class="plate" hidden><h2 id="paT">Paused</h2><p id="paP"></p><button class="go" id="resume">Back to the fight</button>
+  <nav class="list"><button data-go="controls"><b>Controls</b></button><button data-go="settings"><b>Settings</b></button><button id="bail"><b>Bail out</b><span id="bailP">Give up this plane and start again</span></button><button id="quit"><b>Leave the match</b></button></nav></main>
+
+<div id="down" hidden><p id="dnWho"></p><p id="dnT"></p><div class="picks" id="dnPick"></div></div>
+<div id="score" hidden></div>
+<main id="end" class="plate wide" hidden><h1 id="endT"></h1><p id="endP"></p><div id="endS"></div><div class="two"><button class="go" id="again">Rematch</button><button class="go alt" id="endRoom">Change the setup</button></div><p class="msg" id="endW"></p><div class="small"><button id="endQuit">Main menu</button></div></main>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

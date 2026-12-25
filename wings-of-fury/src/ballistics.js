@@ -17,10 +17,10 @@ function segBox(ax, ay, az, dx, dy, dz, b, pad) {
 /* does the path a→b hit this plane or soldier? returns share of the path (0 to 1) or -1. `last.crit` says if it hit an engine */
 export const last = { crit: 0 };
 export function hitEnt(e, ax, ay, az, bx, by, bz, pad = 0) {
-  const p = e.rp || e.p; last.crit = 0;
+  const p = e.p; last.crit = 0;
   if (e.kind === 'plane') {
     const s = FLIGHT.scale * e.P.size, R = 7.5 * s + pad, dx = bx - ax, dy = by - ay, dz = bz - az, L2 = dx * dx + dy * dy + dz * dz || 1, t = clamp(((p.x - ax) * dx + (p.y - ay) * dy + (p.z - az) * dz) / L2, 0, 1), qx = ax + dx * t - p.x, qy = ay + dy * t - p.y, qz = az + dz * t - p.z;
-    if (qx * qx + qy * qy + qz * qz > R * R) return -1; _iq.copy(e.rq || e.q).invert(); _a.set(ax - p.x, ay - p.y, az - p.z).applyQuaternion(_iq).divideScalar(s); _b.set(dx, dy, dz).applyQuaternion(_iq).divideScalar(s);
+    if (qx * qx + qy * qy + qz * qz > R * R) return -1; _iq.copy(e.q).invert(); _a.set(ax - p.x, ay - p.y, az - p.z).applyQuaternion(_iq).divideScalar(s); _b.set(dx, dy, dz).applyQuaternion(_iq).divideScalar(s);
     let best = 2; for (const b of HULL[e.P.type]) { const h = segBox(_a.x, _a.y, _a.z, _b.x, _b.y, _b.z, b, pad / s); if (h >= 0 && h < best) { best = h; last.crit = b[6]; } } return best > 1 ? -1 : best;
   }
   const h = (e.crouch > .5 ? 1.25 : 1.8), dx = bx - ax, dy = by - ay, dz = bz - az; const t = segBox(ax - p.x, ay - p.y - h / 2, az - p.z, dx, dy, dz, [0, 0, 0, .38, h / 2, .38], pad); if (t >= 0) last.crit = ay + dy * t - p.y > h - .32 ? 1 : 0; return t;
@@ -62,7 +62,7 @@ export class Shells {
       if (s.k === 'bomb') bombStep(s.p, s.v, dt); else if (s.k === 'rocket') { s.v.addScaledVector(s.d, W.accel * Math.max(0, 1 - s.t / 1.6) * dt); s.v.y -= 1.5 * dt; s.p.addScaledVector(s.v, dt); } else { s.v.y -= 5 * dt; s.p.addScaledVector(s.v, dt); }
       const a = s.pp, b = s.p; let tt = 2;
       if (s.k !== 'bomb') for (const e of w.ents) if (e && e.alive && e.kind === 'plane' && e !== s.by && !w.friends(e, s.by)) {
-        if (s.k === 'flak') { const p = e.rp || e.p, d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (d < W.fuse) { const nx = b.x + s.v.x * dt, ny = b.y + s.v.y * dt, nz = b.z + s.v.z * dt; if (d < 9 || Math.hypot(p.x + e.v.x * dt - nx, p.y + e.v.y * dt - ny, p.z + e.v.z * dt - nz) > d) { boom = b.clone(); direct = e; } } if (boom) break; }
+        if (s.k === 'flak') { const p = e.p, d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (d < W.fuse) { const nx = b.x + s.v.x * dt, ny = b.y + s.v.y * dt, nz = b.z + s.v.z * dt; if (d < 9 || Math.hypot(p.x + e.v.x * dt - nx, p.y + e.v.y * dt - ny, p.z + e.v.z * dt - nz) > d) { boom = b.clone(); direct = e; } } if (boom) break; }
         const t = hitEnt(e, a.x, a.y, a.z, b.x, b.y, b.z, 1.4); if (t >= 0 && t < tt) { tt = t; direct = e; }
       }
       if (!boom && tt <= 1) boom = a.clone().lerp(b, tt);
@@ -75,4 +75,6 @@ export class Shells {
 }
 /* where a bomb dropped right now would land: the very same steps the real bomb takes */
 const _p = new V3(), _v = new V3();
-export function predictBomb(p, v, map, out, dt = 1 / 60) { _p.copy(p); _v.copy(v); let t = 0; for (let i = 0; i < 2400; i++) { bombStep(_p, _v, dt); t += dt; if (_p.y < map.h(_p.x, _p.z)) break; } out.copy(_p); return t; }
+export function predictBomb(p, v, map, out, dt = 1 / 60) {
+  _p.copy(p); _v.copy(v); let t = 0; for (let i = 0; i < 2400; i++) { const x = _p.x, y = _p.y, z = _p.z; bombStep(_p, _v, dt); t += dt; if (_p.y < 80) { const h = map.col.ray(x, y, z, _p.x, _p.y, _p.z, 'air', .1); if (h) { _p.set(x + (_p.x - x) * h.t, y + (_p.y - y) * h.t, z + (_p.z - z) * h.t); break; } } if (_p.y < map.h(_p.x, _p.z)) break; } out.copy(_p); return t;
+}
