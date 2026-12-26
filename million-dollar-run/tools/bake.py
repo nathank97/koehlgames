@@ -38,13 +38,22 @@ def natural(X,Z,extra=False):
 def local(X,Z):
     d,i=tree.query(np.c_[X,Z]);dx,dz=X-x[i],Z-z[i];sd=dx*nx[i]+dz*nz[i];return d,i,np.where(sd<0,-d,d)
 def ss(t): t=np.clip(t,0,1);return t*t*(3-2*t)
+# far country: peaks stand about a third taller than life and get rougher ridges, so they show over the near hills
+_rg=np.random.default_rng(91).random((4,64,64));_oz=np.argsort(z);_zb=np.arange(z.min()-200,z.max()+200,20.);YB=g1(np.interp(_zb,z[_oz],g1(y[_oz],60)),8,mode='nearest')
+def _vn(X,Z,sc,q): return map_coordinates(_rg[q],[(Z/sc)%63,(X/sc)%63],order=1,mode='wrap')
+def ridges(X,Z): return sum(w*(1-np.abs(2*_vn(X+31*q,Z-17*q,sc,q)-1)) for q,(sc,w) in enumerate(((230,.5),(104,.27),(47,.15),(23,.08))))-.62
+def taller(X,Z,H,a):
+    m=a>150
+    if m.any():
+        b=np.interp(Z[m],_zb,YB);r_=H[m]-b;w=ss((a[m]-180)/620);H[m]=b+r_*(1+.34*w*(r_>0))+ridges(X[m],Z[m])*78*ss((a[m]-260)/420)*np.clip((r_-40)/260,0,1)
+    return H
 def ground(X,Z,extra=False):
     X=np.asarray(X,float).ravel();Z=np.asarray(Z,float).ravel()
     q=natural(X,Z,True);H=q[0];d,i,sd=local(X,Z);E=HW+sh[i];a=np.abs(sd)
     yr=y[i]+bank[i]*np.clip(sd,-E,E)
     # the cut and the drop both start right past the shoulder, as on the real road
     wd=np.where(H>yr,2.4,1.6);t=ss((a-E)/wd);far=np.where(a<60,ss((a-E)/wd),1)
-    out=yr*(1-far)+H*far
+    out=taller(X,Z,yr*(1-far)+H*far,a)
     return (out,)+q[1:]+(d,i,sd) if extra else out
 say('road',s[-1],'finish',fin)
 # ---- edges: rock wall or drop, on each side, every 2 m
@@ -96,6 +105,29 @@ for o,step in rows:
         if o>4: j=rng.normal(0,o*.05,(2,len(ii)));X=X+j[0];Z=Z+j[1]
         d,_=tree.query(np.c_[X,Z]);m=d>w*.93-.05;add(np.c_[X,Z][m],step*.42 if o>1 else 1.1)
 say('corridor points',len(pts))
+# ---- creeks and rivers from the map, each moved along with the stretch of road it runs beside
+def way(i,n): return np.array([[(nodes[q]['lon']-LON0)*KX,-(nodes[q]['lat']-LAT0)*KY] for q in ways[i]['nodes'] if q in nodes])+np.array(off[n][1:3])
+RIV=[]                                      # (kind, half width, points x z, water height)
+def river(wid,n,kind,hw_,keep=18,step=5.):
+    p,u_=resample(way(wid,n),step);d=np.array([t.query(p)[0] for t in segtrees]);own=(d.argmin(0)==n)&(d[n]<520);dr=tree.query(p)[0];ok=own&(dr>keep)
+    H=g1(natural(p[:,0],p[:,1]),1.5)
+    if H[0]<H[-1]: p,H,ok=p[::-1],H[::-1],ok[::-1]
+    H=np.minimum.accumulate(H);q=0
+    while q<len(ok):
+        if not ok[q]: q+=1;continue
+        e=q
+        while e<len(ok) and ok[e]: e+=1
+        if e-q>5: RIV.append((kind,hw_,p[q:e],H[q:e]))
+        q=e
+[river(w_,n_,0,4.5) for w_ in (46011668,45943399) for n_ in (1,2,3)];river(1047291575,4,1,3.);river(1047291575,5,1,3.);river(45940414,5,1,3.);river(45940414,6,1,3.);river(45940414,7,1,3.);river(46073903,3,2,2.6,keep=9)
+CEN=[];nr=0
+for kind,w_,p,H in RIV:
+    t_=np.gradient(p,axis=0);t_/=np.hypot(*t_.T)[:,None]+1e-9;n_=np.c_[-t_[:,1],t_[:,0]];n0_=len(pts);add(p[::2],1.5);CEN+=list(range(n0_,len(pts)))
+    for sg in (-1,1): add((p+n_*sg*(w_+1.6))[::2],1.5)
+# Crystal Lake: a sunken bed with a clean shoreline
+from matplotlib.path import Path
+LK=way(45885013,5);LKp=Path(LK);n0_=len(pts);gx_,gz_=np.meshgrid(np.arange(LK[:,0].min(),LK[:,0].max(),9),np.arange(LK[:,1].min(),LK[:,1].max(),9));q_=np.c_[gx_.ravel(),gz_.ravel()];lin=LKp.contains_points(q_,radius=-3)|LKp.contains_points(q_,radius=3)&LKp.contains_points(q_);add(q_[lin],4.);BED=list(range(n0_,len(pts)));add(resample(np.vstack([LK,LK[:1]]),5.)[0],1.5);LKY=float(np.median(natural(LK[:,0],LK[:,1])))
+say('creek pieces',len(RIV),'points',len(pts))
 B=(-3600.,3300.,-2900.,7000.)
 def grid(st,lo,hi):
     a,b=np.meshgrid(np.arange(B[0],B[1],st),np.arange(B[2],B[3],st));p=np.c_[a.ravel(),b.ravel()]+rng.uniform(-.3,.3,(a.size,2))*st
@@ -103,7 +135,7 @@ def grid(st,lo,hi):
 pts=np.vstack([np.array(pts),grid(38,75,200),grid(80,200,600),grid(170,600,1500),grid(330,1500,9000)])
 c=np.array([[B[0],B[2]],[B[0],B[3]],[B[1],B[2]],[B[1],B[3]]]);pts=np.vstack([pts,c]);say('start points',len(pts))
 # add points where the shape is most wrong as seen from the road
-cand=np.vstack([grid(9,14,120),grid(16,120,400),grid(32,400,1200),grid(64,1200,2600),grid(120,2600,9000)]);cz=ground(*cand.T);cd=tree.query(cand)[0]
+cand=np.vstack([grid(9,14,120),grid(16,120,400),grid(28,400,1200),grid(50,1200,2600),grid(110,2600,9000)]);cz=ground(*cand.T);cd=tree.query(cand)[0]
 from scipy.interpolate import LinearNDInterpolator
 pz=ground(*pts.T)
 for r in range(7):
@@ -113,7 +145,7 @@ for r in range(7):
     say('round',r,'added',len(pick),'total',len(pts),'worst',round(float(e.max()),3))
     if len(pick)<200: break
 G=ground(*pts.T,extra=True);Y,realh,lon,lat,D,I,SD=G
-inside=np.abs(SD)<HW+sh[I]-.3; Y=Y.copy();Y[inside]-=.45
+inside=np.abs(SD)<HW+sh[I]-.3; Y=Y.copy();Y[inside]-=.45;Y[np.array(CEN,int)]-=.8;Y[np.array(BED,int)]=LKY-1.6
 tri=Delaunay(pts).simplices;p=pts[tri];ar=(p[:,1,0]-p[:,0,0])*(p[:,2,1]-p[:,0,1])-(p[:,1,1]-p[:,0,1])*(p[:,2,0]-p[:,0,0]);tri[ar>0]=tri[ar>0][:,[0,2,1]]
 rim=(pts[:,0]<B[0]+130)|(pts[:,0]>B[1]-130)|(pts[:,1]<B[2]+130)|(pts[:,1]>B[3]-130);tri=tri[~rim[tri].all(1)]   # no slivers standing on edge around the rim
 say('triangles',len(tri))
