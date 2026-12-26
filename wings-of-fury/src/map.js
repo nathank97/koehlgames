@@ -173,10 +173,11 @@ function ironValley(m, step) {
   objective(m, 'ammo', 238, -190, [{ x: -24, z: 0, w: 15, l: 24, h: 6.5 }, { x: 0, z: -4, w: 15, l: 24, h: 6.5 }, { x: 24, z: 0, w: 15, l: 24, h: 6.5 }]);
   objective(m, 'radar', 245, 45, [{ x: 0, z: 0, w: 9, l: 9, h: 7 }, { x: 0, z: 0, y: 7, r: 5.5, h: 11, low: .1 }, { x: 11, z: 5, w: 6, l: 9, h: 3.6 }]);
   objective(m, 'hq', 5, -60, [{ x: 0, z: 0, w: 34, l: 20, h: 10, low: 3 }, { x: -11, z: 2, y: 10, w: 10, l: 12, h: 5, low: .1 }, { x: 21, z: 3, w: 9, l: 13, h: 5, low: 2 }]);
-  /* thirteen guns. The two 88s reach the high bombers, everything else covers the low ones */
+  /* seventeen guns. Six 88s, spread around the edge, reach the high bombers. Everything else covers the low ones */
   station(m, 'light', -120, -92, 0); station(m, 'light', 112, 100, Math.PI); station(m, 'light', 118, -222, H * .4); station(m, 'light', -205, 86, H);
   station(m, 'medium', -300, -52, H); station(m, 'medium', 312, -62, -H); station(m, 'medium', 58, 44, 0); station(m, 'heavy', -36, -226, 0);
   station(m, 'heavy', 92, 298, Math.PI); station(m, 'light', -96, 298, Math.PI); station(m, 'medium', 352, 186, -H); station(m, 'medium', -352, -160, H); station(m, 'light', 286, -256, -H);
+  for (const [x, z] of [[-345, -252], [185, -291], [-200, 291], [293, 97]]) station(m, 'heavy', x, z, Math.atan2(-x, -z));
   /* living and working buildings */
   for (const [x, z, r] of [[-86, -158, 0], [-54, -158, 0], [-22, -158, 0], [36, -158, 0], [68, -158, 0], [100, -158, 0]]) P('barracks', x, z, r, { w: 11, l: 28, h: 3.8, rh: 2.9 });
   P('barracks', -112, 34, H, { w: 13, l: 34, h: 4.2, rh: 3.2 }); P('barracks', -262, 40, 0, { w: 11, l: 28, h: 3.8, rh: 2.9 }); P('barracks', -286, 40, 0, { w: 11, l: 28, h: 3.8, rh: 2.9 });
