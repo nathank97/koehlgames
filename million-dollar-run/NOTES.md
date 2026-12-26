@@ -1,0 +1,17 @@
+# Million Dollar Run notes
+
+3D time trial on US 550, Ouray to Red Mountain Pass, by Andrew. One HTML file (`index.html`), the 3D engine (`three.module.min.js`, three.js 0.170, MIT, same copy as Propwash) and the road and land (`road.js`). No build step, no accounts, no keys.
+
+**Where it stands:** stage 1 of 3 (road and driving feel). Still to come: 2 = full scenery, sound, split times and ghost; 3 = shared leaderboard (needs Nathan's OK, see the plan).
+
+- Road: 3.62 miles, start line to summit. Real stretches of the highway at full size, moved closer together but never turned or bent, joined by short made-up connectors. In order: Ouray switchbacks, tunnel, Bear Creek Falls, gorge cliffs, snowshed, Ironton straight, first Red Mountain hairpins, Idarado hairpins, summit. The list with exact spots is `SEG` in `tools/layout.py`.
+- Grades are the real ones. The altitude on screen is the survey height of that spot on the real road, so it jumps ahead at each connector. The survey puts the pass at about 11,086 ft; the summit sign says 11,018 ft, like the real sign.
+- Every edge is worked out from the real land: rock wall, drop-off or open ground (`edgeAt` in the game). A drop only counts as a cliff if it keeps falling, and the Ironton flats have none.
+- `road.js` is made by the scripts in `tools/`. Only needed to change the route or the land. In an empty folder: `sh fetch.sh`, `python3 fetch1m.py`, then `python3 paint.py ../road.js` (needs numpy, scipy, tifffile, matplotlib).
+- Driving numbers are in `CAR` near "5 driving". Physics runs in fixed steps of 1/120 s and only needs steer, gas and brake, so ghosts or other cars can reuse `Car`. Paint colors only change the paint.
+- Test-driver times: careful 3:07, average 2:55, near perfect 2:34. Top speed 159 mph. Re-check these after changing the road or `CAR`; any change makes old times unfair.
+- Trees are not solid yet: a car that runs off onto open ground drives through them (fix in stage 2).
+- Turning sideways works like Propwash (`size`, `rot`, `pt`).
+- Speed: sunlight and shadows are baked into the land, trees far away use simple shapes, and `watchSpeed` lowers the picture detail by itself (`LEVELS`).
+- Open the page with `#test` to get `window.mdr` for automated testing.
+- Credits that must stay on screen: road map © OpenStreetMap contributors (ODbL), elevation USGS 3DEP (public domain).
