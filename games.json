@@ -58,5 +58,15 @@
     "joinHash": "#room-",
     "by": "Nathan",
     "added": "2026-12-25"
+  },
+  {
+    "id": "million-dollar-run",
+    "name": "Million Dollar Run",
+    "description": "3D time trial for one driver on Colorado's Million Dollar Highway. Built from real stretches of the road, with four vehicles and no guardrail in the gorge. Race your own ghost and post your best time.",
+    "players": "",
+    "online": false,
+    "joinHash": "#room-",
+    "by": "Andrew",
+    "added": "2026-12-26"
   }
 ]
