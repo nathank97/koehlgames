@@ -56,3 +56,23 @@ test('the all-games board keeps each game apart, and every number adds up', asyn
   const [w, p] = me.games; assert.deepEqual([w.kills, w.downed, w.crashed, w.bombs, w.bombHits, w.drones], [8, 5, 3, 30, 9, null]); assert.deepEqual([p.kills, p.drones, p.droneHits, p.bombs], [5, 12, 3, null]);
   const one = (await a.board('game=wings-of-fury')).find(r => r.me); assert.equal(one.bombHits, 9); assert.equal(one.games, undefined); assert.equal(one.game, undefined);
 });
+test('a time faster than the game allows is refused', async () => {
+  const a = device(), run = time => a.call('', { match: { id: crypto.randomUUID(), game: 'million-dollar-run', result: 'done', stats: { time } } }).then(r => r.status);
+  assert.equal(await run(1000), 400); assert.equal(await run(139999), 400); assert.equal(await run(140000), 200); assert.equal((await a.board('game=million-dollar-run'))[0].time, 140000);
+  const b = device(); assert.equal((await b.win('tic-tac-toe', { result: 'done', stats: { time: 5000 } })).status, 200); // games without a limit are not affected
+});
+test('one recording per game: the fastest run, from the device that drove it', async () => {
+  const game = 'frontier-skirmish', a = device(), b = device(), c = device(), get = d => d.call('?replay=' + game).then(r => r.replay), put = (d, time, data) => d.call('', { replay: { game, time, data } });
+  const run = (d, time, id = crypto.randomUUID()) => d.win(game, { id, result: 'done', stats: { time } }); await a.name('Ann'); await b.name('Bo');
+  assert.equal(await get(a), null); assert.equal((await put(c, 90000, 'x')).ok, false); // never seen this device
+  await run(a, 90000); assert.equal((await put(a, 80000, 'made up')).ok, false); assert.equal((await put(b, 90000, 'not mine')).ok, false); assert.equal(await get(a), null);
+  assert.equal((await put(a, 90000, 'ann 90')).ok, true); assert.deepEqual(await get(b), { name: 'Ann', me: false, time: 90000, data: 'ann 90' });
+  await run(b, 95000); assert.equal((await put(b, 95000, 'slower')).ok, false); assert.equal((await get(a)).me, true);
+  const id = crypto.randomUUID(); await run(b, 85000, id); assert.equal((await get(a)).time, 90000); // the old one stays until the new one arrives
+  assert.equal((await put(b, 85000, 'bo 85')).ok, true); assert.equal((await get(a)).name, 'Bo'); assert.equal((await put(a, 90000, 'ann 90')).ok, false);
+  await S.query('delete from test.results where id = $1', [id]); assert.equal(await get(a), null); assert.equal((await put(a, 90000, 'ann 90')).ok, true); assert.equal((await get(b)).name, 'Ann'); // a bad time taken off the board
+  for (const bad of [{ data: '' }, { data: 'x'.repeat(65537) }, { data: 5 }, { time: 1.5 }, { game: 'nope' }]) assert.equal((await a.call('', { replay: { game, time: 90000, data: 'ok', ...bad } })).status, 400);
+});
+test('a site that was set up before recordings existed makes the new table by itself', async () => {
+  await S.query('drop table test.replays', []); assert.equal((await device().call('?replay=million-dollar-run')).replay, null);
+});

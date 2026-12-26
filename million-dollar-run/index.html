@@ -34,13 +34,13 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .sign a{color:inherit}
 .row{display:grid;grid-template-columns:84px minmax(0,1fr);gap:4px 10px;align-items:center;font-weight:800}
 .seg{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);border:3px solid var(--k);border-radius:9px;overflow:hidden}
-.seg button{min-height:40px;font-weight:800;padding-top:3px}.seg button[aria-pressed=true]{background:var(--k);color:var(--y)}
+.seg button:disabled{opacity:.4}.seg button{min-height:40px;font-weight:800;padding-top:3px}.seg button[aria-pressed=true]{background:var(--k);color:var(--y)}
 .paint{display:flex;gap:7px}.paint button{width:36px;height:36px;border-radius:50%;border:3px solid var(--k);background:var(--c)}.paint button[aria-pressed=true]{box-shadow:0 0 0 3px var(--y),0 0 0 6px var(--k)}
 .veh{display:flex;justify-content:space-between;align-items:center;min-height:44px;border:3px solid var(--k);border-radius:9px;padding:3px 13px 0;font-weight:900;font-size:19px}.veh u{font-size:15px;font-weight:800;text-underline-offset:3px}
 .pick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center}.pick button{height:44px;border-radius:9px;background:var(--k);color:var(--y);font:900 32px/1 var(--f)}.pick h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em}
 #gLine{min-height:2.56em}#gStats{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:4px 8px;align-items:center;font-weight:800;font-size:15px;line-height:1.2}#gStats i{height:10px;border-radius:5px;background:rgba(21,19,15,.2);overflow:hidden}#gStats b{display:block;height:100%;background:var(--k);border-radius:5px}
 #hub{position:absolute;right:12px;top:10px;color:#fff;font-weight:800;min-height:44px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
-.sign.wide{width:min(700px,calc(100% - 24px));bottom:12px;gap:8px}.hd{display:flex;align-items:center;gap:12px}.hd h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em;flex:1}.hd .go{width:92px;min-height:44px;font-size:20px;padding:3px 0 0}
+.sign.wide{width:min(700px,calc(100% - 24px));bottom:12px;gap:8px}.hd,.ft{display:flex;align-items:center;gap:12px}.ft{font-weight:800}.ft .seg{width:208px}.ft .lk{margin-left:auto}.hd h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em;flex:1}.hd .go{width:92px;min-height:44px;font-size:20px;padding:3px 0 0}
 .sign .scr{flex:1 1 0;min-height:90px;overflow-y:auto;border-top:3px solid var(--k);border-bottom:3px solid var(--k);overscroll-behavior:contain}#bRows{width:100%;border-collapse:collapse;font-weight:800;font-variant-numeric:tabular-nums}#bRows td,#bRows th{text-align:left;padding:5px 8px 2px;white-space:nowrap}#bRows th{position:sticky;top:0;background:var(--y);font-size:14px}#bRows tr:nth-child(odd) td{background:rgba(21,19,15,.07)}#bRows tr.me td{background:var(--k);color:var(--y)}#bRows td:only-child{white-space:normal;background:none;padding:14px 8px}#bNote{font-size:14px;line-height:1.25}
 .one{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #bRows .nm{max-width:300px;overflow:hidden;text-overflow:ellipsis}
@@ -98,8 +98,9 @@ body:not(.touch) .tc{display:none!important}.touch .kb{display:none!important}
   <a id="hub" href="/" hidden>← All Koehl Games</a>
   <p id="cr" hidden>Road map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: USGS 3DEP.</p>
   <section class="sign wide" id="board" hidden>
-    <div class="hd"><h2>Leaderboard</h2><button class="lk" id="bWho">Change name</button><button class="go" id="bBoardOk">Done</button></div>
+    <div class="hd"><h2>Leaderboard</h2><button class="go" id="bBoardOk">Done</button></div>
     <div class="scr"><table id="bRows"></table></div>
+    <div class="ft"><span>Ghost to race</span><div class="seg" data-k="ghost"><button data-v="mine">My best</button><button data-v="record" id="gRec">Record</button></div><button class="lk" id="bWho">Change name</button></div>
   </section>
   <section class="sign" id="gar" hidden>
     <div class="pick"><button id="gPrev" aria-label="Previous vehicle">‹</button><h2 id="gName" aria-live="polite"></h2><button id="gNext" aria-label="Next vehicle">›</button></div>
@@ -686,8 +687,8 @@ const packRun = a => { const u = new Uint8Array(Int16Array.from(a).buffer); let 
 function loadBest() { try { const b = JSON.parse(localStorage.getItem(BEST_KEY)); if (b && b.t > 60 && VEH[b.veh] && b.g) { b.run = unpackRun(b.g); BEST = b; } } catch { BEST = null; } }
 function saveBest(b) { BEST = b; try { localStorage.setItem(BEST_KEY, JSON.stringify({ ...b, run: undefined })); } catch { } }
 function record() { const R = S.rec, n = S.t * 10; while (R.length / 4 <= n && R.length < 24000) R.push(Math.round(me.x * 8), Math.round(me.y * 64), Math.round(me.z * 8), Math.round(wrap(me.h) * 10000)); }
-const ghostMat = mat({ t: 1, u: { op: { value: 0 } }, v: 'varying vec3 n, wp; void main(){ n=mat3(modelMatrix)*normal; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', f: 'varying vec3 n, wp; uniform float op; void main(){ vec3 v=normalize(cam-wp); float r=pow(1.-abs(dot(normalize(n),v)),1.6); gl_FragColor=vec4(mix(vec3(.45,.80,1.),vec3(.95,1.,1.),r),op*(.46+.5*r)); }' }), ghostDepth = ghostMat.clone(); ghostDepth.colorWrite = false; ghostDepth.depthWrite = true; ghostDepth.transparent = true;
-function makeGhost() { const r = BEST; if (ghost) scene.remove(ghost.car); ghost = null; if (!r) return; const m = makeCar(r.veh, true); m.car.renderOrder = 6; scene.add(m.car); ghost = { car: m.car, veh: r.veh, s: 0, of: r }; }
+const ghostMat = mat({ t: 1, u: { op: { value: 0 }, tint: { value: new V3(.45, .80, 1) } }, v: 'varying vec3 n, wp; void main(){ n=mat3(modelMatrix)*normal; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', f: 'varying vec3 n, wp; uniform float op; uniform vec3 tint; void main(){ vec3 v=normalize(cam-wp); float r=pow(1.-abs(dot(normalize(n),v)),1.6); gl_FragColor=vec4(mix(tint,mix(tint,vec3(1.),.85),r),op*(.46+.5*r)); }' }), ghostDepth = ghostMat.clone(); ghostDepth.colorWrite = false; ghostDepth.depthWrite = true; ghostDepth.transparent = true;
+function makeGhost() { const r = rival(); if (ghost) scene.remove(ghost.car); ghost = null; if (!r) return; const m = makeCar(r.veh, true); m.car.renderOrder = 6; scene.add(m.car); ghost = { car: m.car, veh: r.veh, s: 0, of: r, rec: r === REC }; ghostMat.uniforms.tint.value.set(...(r === REC ? [1, .28, .72] : [.45, .80, 1])); }
 function showGhost() {
   if (!ghost) return; const R = ghost.of.run, f = S.t * 10, i = Math.floor(f), n = R.length / 4, on = /drive|count/.test(S.mode) && i < n - 1; ghost.car.visible = on; if (!on) return; const a = i * 4, b = a + 4, dx = R[b] - R[a], dz = R[b + 2] - R[a + 2], jump = Math.hypot(dx, dz) > 12 * 8, k = jump ? 0 : f - i, x = (R[a] + dx * k) / 8, y = (R[a + 1] + (R[b + 1] - R[a + 1]) * k) / 64, z = (R[a + 2] + dz * k) / 8, h = R[a + 3] / 1e4 + wrap((R[b + 3] - R[a + 3]) / 1e4) * k;
   const near = locate(x, z, ghost.i || 0, ghost.l ||= {}); if (Math.abs(near.d) > 24) for (let q = 0; q < N; q += 60) { const w = locate(x, z, q, {}); if (Math.abs(w.d) < Math.abs(near.d)) Object.assign(near, w); } ghost.i = near.i; ghost.s = near.s; const o = at(near.s, tmp2), rel = h - o.h, g = ghost.car; g.position.set(x, y, z); g.rotation.set(0, 0, 0); g.rotateY(-h); g.rotateZ(Math.atan(o.gr * Math.cos(rel) + o.bank * Math.sin(rel))); g.rotateX(-Math.atan(-o.gr * Math.sin(rel) + o.bank * Math.cos(rel)));
@@ -700,10 +701,28 @@ const NET = { board: null, state: '', at: -1e9, last: null, turn: 0 }, esc = s =
 const stats = async q => { const r = await fetch('/api/stats?' + q, { signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw 0; return r.json(); };
 async function refresh(force) {
   if (!force && performance.now() - NET.at < 45000) return showNet(); const t = ++NET.turn; let l = null;
-  try { l = (await stats('game=million-dollar-run')).board.filter(q => q.time != null); } catch { } if (t !== NET.turn) return; if (l) { NET.board = l; NET.at = performance.now(); } NET.state = l ? '' : 'offline'; showNet();
+  try { l = (await stats('game=' + GAME)).board.filter(q => q.time != null); } catch { } if (t !== NET.turn) return; if (l) { NET.board = l; NET.at = performance.now(); } NET.state = l ? '' : 'offline'; showNet(); if (l) syncRecord();
 }
 async function submit(ms) {
   NET.last = ms; NET.state = 'sending'; showNet(); await Promise.race([window.KoehlStats?.match({ result: 'done', mode: OPT.veh, stats: { time: ms } }), new Promise(r => setTimeout(r, 12000))]); if (NET.last === ms) refresh(true);
+}
+/* the fastest run anyone has recorded, to race against. The scorekeeper holds one per game; this device sends its own when it takes first place. */
+const GAME = 'million-dollar-run', REC_KEY = BEST_KEY.replace('best', 'record'); let REC = null;
+const rival = () => OPT.ghost === 'record' && REC ? REC : BEST, rivalName = () => rival() !== REC || !REC ? 'your best' : REC.me ? 'your record' : REC.name;
+function setRec(p) {       // from another player's phone, so check it before using it
+  try {
+    const d = JSON.parse(p.data), run = unpackRun(d.g), n = run.length / 4, a = at(M.start), z = at(M.finish), by = (i, q) => Math.hypot(run[i * 4] / 8 - q.x, run[i * 4 + 2] / 8 - q.z);
+    if (!VEH[d.v] || !Number.isInteger(n) || Math.abs(n * 100 - p.time) > 400 || by(0, a) > 30 || by(n - 1, z) > 60 || d.sp.length !== SPLITS.length || !d.sp.every((t, i) => t > (d.sp[i - 1] || 0) && t * 1000 < p.time)) return;
+    REC = { ms: p.time, t: p.time / 1000, veh: d.v, sp: d.sp, run, name: String(p.name), me: !!p.me }; try { localStorage.setItem(REC_KEY, JSON.stringify(p)); } catch { } if (OPT.ghost === 'record') S.newGhost = true;
+  } catch { }
+}
+async function syncRecord() {
+  const top = NET.board?.[0]; if (!top) return; if (REC?.ms === top.time) { REC.name = top.name; REC.me = top.me; return; }
+  const mine = top.me && BEST && Math.round(BEST.t * 1000) === top.time;
+  try {
+    if (mine) { const data = JSON.stringify({ v: BEST.veh, sp: BEST.sp.map(t => +t.toFixed(3)), g: BEST.g }), r = await fetch('/api/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ replay: { game: GAME, time: top.time, data } }) }); if (r.ok && (await r.json()).ok) setRec({ name: top.name, me: true, time: top.time, data }); }
+    else { const p = (await stats('replay=' + GAME)).replay; if (!p) { if (REC) { REC = null; localStorage.removeItem(REC_KEY); S.newGhost = true; } } else if (p.time !== REC?.ms) setRec(p); }
+  } catch { } drawBoard();
 }
 /* the box beside the finish time */
 function showNet() {
@@ -720,7 +739,7 @@ function menuLine() {
 /* the top 20, and this device's own row when it is further down */
 function drawBoard() {
   if ($('board').hidden) return; const l = NET.board || [], rows = l.map((q, k) => k < 20 || q.me ? `<tr${q.me ? ' class="me"' : ''}><td>${k + 1}</td><td class="nm">${esc(q.name)}</td><td>${fmtMs(q.time)}</td><td>${q.runs}</td></tr>` : '').join('');
-  $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Best time</th><th>Runs</th></tr>' + rows : `<tr><td>${NET.board ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.board;
+  $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Best time</th><th>Runs</th></tr>' + rows : `<tr><td>${NET.board ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.board; $('gRec').disabled = !REC;
 }
 let boardFrom = 'menu'; function openBoard(f) { boardFrom = f; panel('board'); refresh(); drawBoard(); }
 /* the site's own name box, not one of ours */
@@ -735,11 +754,11 @@ function drawStrip() {
   if (!STRIP.base) { const p = new Path2D(); p.moveTo(6, h - 3); for (let s = M.start; s <= M.finish; s += 20) p.lineTo(X(s), Y(s)); p.lineTo(w - 6, h - 3); p.closePath(); STRIP.base = p; }
   g.clearRect(0, 0, w, h); g.fillStyle = 'rgba(21,19,15,.5)'; g.fill(STRIP.base); g.save(); g.beginPath(); g.rect(0, 0, X(me.s), h); g.clip(); g.fillStyle = '#f7b718'; g.fill(STRIP.base); g.restore(); g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 2; g.stroke(STRIP.base);
   CPS.forEach((q, i) => { const big = SPLITS.includes(i); g.fillStyle = i < S.cp ? '#15130f' : '#fff'; g.fillRect(X(q.s) - (big ? 2 : 1), h - (big ? 22 : 13), big ? 4 : 2, big ? 19 : 10); });
-  const dot = (s, r, a) => { g.beginPath(); g.arc(X(s), Y(s), r, 0, 7); g.fillStyle = a; g.fill(); g.lineWidth = 3; g.strokeStyle = '#15130f'; g.stroke(); }; if (ghost && ghost.car.visible) dot(ghost.s, 7, '#bfe6ff'); dot(me.s, 9, '#fff');
+  const dot = (s, r, a) => { g.beginPath(); g.arc(X(s), Y(s), r, 0, 7); g.fillStyle = a; g.fill(); g.lineWidth = 3; g.strokeStyle = '#15130f'; g.stroke(); }; if (ghost && ghost.car.visible) dot(ghost.s, 7, ghost.rec ? '#ff6cc4' : '#bfe6ff'); dot(me.s, 9, '#fff');
 }
 
 /* ---------- 8 controls ---------- */
-const OPT = { steer: 'slide', auto: '0', swap: '0', paint: 0, veh: 'coupe', mute: '0', ...(() => { try { return JSON.parse(localStorage.getItem('mdr-opt')) || {}; } catch { return {}; } })() }; const saveOpt = () => { try { localStorage.setItem('mdr-opt', JSON.stringify(OPT)); } catch { } };
+const OPT = { steer: 'slide', auto: '0', swap: '0', paint: 0, veh: 'coupe', mute: '0', ghost: 'mine', ...(() => { try { return JSON.parse(localStorage.getItem('mdr-opt')) || {}; } catch { return {}; } })() }; const saveOpt = () => { try { localStorage.setItem('mdr-opt', JSON.stringify(OPT)); } catch { } };
 const calm = matchMedia('(prefers-reduced-motion:reduce)').matches;
 /* phones held upright get the picture turned sideways, same as Propwash, so rotation lock does not matter */
 let rot = false; const viewW = () => rot ? innerHeight : innerWidth, viewH = () => rot ? innerWidth : innerHeight, pt = t => rot ? { x: t.clientY, y: innerWidth - t.clientX } : { x: t.clientX, y: t.clientY };
@@ -783,13 +802,13 @@ const diff = d => (d < 0 ? '−' : '+') + (Math.abs(d) >= 60 ? fmt(Math.abs(d)) 
 const PANELS = ['load', 'menu', 'board', 'gar', 'ctl', 'pause', 'end']; function panel(id) { for (const p of PANELS) $(p).hidden = p !== id; $('hud').hidden = !!id && id !== 'end' || S.mode === 'menu'; $('cr').hidden = $('hub').hidden = id !== 'menu'; $('side').hidden = id !== 'end'; $('app').classList.toggle('done', id === 'end'); }
 function say(t, sm, hold = .7, gap) { const q = $('gap'); q.style.opacity = gap === undefined ? 0 : 1; if (gap !== undefined) { q.textContent = diff(gap); q.className = gap <= 0 ? 'up' : 'dn'; } const e = $('say'); e.textContent = t; e.className = sm ? 'sm' : ''; e.style.opacity = 1; sayT = hold; }
 function menu() { S.mode = 'menu'; me.fresh(); straighten(); panel('menu'); menuLine(); refresh(); }
-function begin() { me.fresh(); straighten(); me.ev = {}; S.cp = 0; S.wrecks = 0; S.dead = 0; S.stuck = 0; S.off = 0; S.rec = []; S.sp = []; startAudio(); AU.gear = 1; if (S.newGhost || ghost?.of !== BEST && BEST) { S.newGhost = false; makeGhost(); } $('say').textContent = ''; S.mode = 'count'; S.count = 1.85; S.t = 0; S.top = 0; S.falls = 0; acc = 0; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); $('clock').textContent = '0:00.0'; $('black').style.opacity = 0; for (const m of marks) { m.p.fill(0); m.g.attributes.position.needsUpdate = true; } dust.a.fill(0); chase({ x: me.x, y: me.y, z: me.z, h: me.h }, 0, true); }
+function begin() { me.fresh(); straighten(); me.ev = {}; S.cp = 0; S.wrecks = 0; S.dead = 0; S.stuck = 0; S.off = 0; S.rec = []; S.sp = []; startAudio(); AU.gear = 1; if (S.newGhost || ghost?.of !== rival() && rival()) { S.newGhost = false; makeGhost(); } S.vs = rival(); S.vsName = rivalName(); $('say').textContent = ''; S.mode = 'count'; S.count = 1.85; S.t = 0; S.top = 0; S.falls = 0; acc = 0; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); $('clock').textContent = '0:00.0'; $('black').style.opacity = 0; for (const m of marks) { m.p.fill(0); m.g.attributes.position.needsUpdate = true; } dust.a.fill(0); chase({ x: me.x, y: me.y, z: me.z, h: me.h }, 0, true); }
 let from = 'drive'; function pause() { if (!/drive|count/.test(S.mode)) return; from = S.mode; S.mode = 'pause'; panel('pause'); } function resume() { S.mode = from; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); }
-function finish(over) { S.mode = 'end'; S.t -= over; record(); const old = BEST, won = !old || S.t < old.t, vs = BEST, rows = SPLITS.map((q, i) => [CPS[q].name, S.sp[i], vs?.sp[i]]).concat([['Summit', S.t, vs?.t]]), g = packRun(S.rec);
-  $('splits').innerHTML = (vs ? `<tr><th colspan="3">Against your best</th></tr>` : '') + rows.map(([n, t, b]) => `<tr><td>${n}</td><td>${t ? fmt(t) : '–'}</td>` + (b && t ? `<td class="${t <= b ? 'up' : 'dn'}">${diff((cs(t) - cs(b)) / 100)}</td>` : '') + '</tr>').join(''); won ? chime(523, 659, 784, 1047) : chime(659, 784);
+function finish(over) { S.mode = 'end'; S.t -= over; record(); const old = BEST, won = !old || S.t < old.t, vs = S.vs, rows = SPLITS.map((q, i) => [CPS[q].name, S.sp[i], vs?.sp[i]]).concat([['Summit', S.t, vs?.t]]), g = packRun(S.rec);
+  $('splits').innerHTML = (vs ? `<tr><th colspan="3">Against ${esc(S.vsName)}</th></tr>` : '') + rows.map(([n, t, b]) => `<tr><td>${n}</td><td>${t ? fmt(t) : '–'}</td>` + (b && t ? `<td class="${t <= b ? 'up' : 'dn'}">${diff((cs(t) - cs(b)) / 100)}</td>` : '') + '</tr>').join(''); won ? chime(523, 659, 784, 1047) : chime(659, 784);
   if (won) { saveBest({ t: S.t, veh: OPT.veh, sp: S.sp.slice(), top: S.top, date: new Date().toISOString().slice(0, 10), g, run: Int16Array.from(S.rec) }); S.newGhost = true; } $('eV').textContent = won ? `New best run, ${me.v.name}` : `Red Mountain Pass, ${me.v.name}`; $('eT').textContent = fmt(S.t); $('eF').innerHTML = `<b>${Math.round(S.top * 2.23694)} mph</b><span>top speed</span><b>${S.falls || 'None'}</b><span>${S.falls === 1 ? 'trip' : 'trips'} off the cliff</span><b>${me.dmg < .005 ? 'None' : Math.round(me.dmg * 100) + '%'}</b><span>damage</span>` + (S.wrecks ? `<b>${S.wrecks}</b><span>${S.wrecks === 1 ? 'car' : 'cars'} wrecked, +${S.wrecks * WRECK} seconds</span>` : ''); panel('end'); submit(Math.round(S.t * 1000)); }
 let lastHud = '';
-function hud() { const c = me, mph = Math.round(c.speed * 2.23694); $('mph').textContent = mph; $('clock').textContent = fmt1(S.t); const i = clamp(c.s / 2 | 0, 0, N - 1), a = (Math.round(ALT[i] / 10) * 10).toLocaleString('en-US') + ' ft'; if (a !== lastHud) $('alt').textContent = lastHud = a; if (clock - (S.st || 0) > .09 || clock < S.st) { S.st = clock; drawStrip(); } const u = input.gas, on = S.mode === 'drive' && !c.fall && !c.wreck; $('gas').firstElementChild.style.transform = `scaleY(${on ? u * .94 : 0})`; const hs = S.mode === 'count' && ghost ? `Ghost: your best, ${fmt(ghost.of.t)}` : on && u > .04 && u < FULL ? 'Set to ' + Math.round(holdSpeed(u) * 2.23694) + ' mph' : ''; if (S.hs !== hs) $('hold').textContent = S.hs = hs; const dm = Math.round(c.dmg * 100); if (S.dm !== dm) { S.dm = dm; $('dmg').textContent = dm ? `Damage ${dm}%` : ''; $('dmg').className = dm >= 70 ? 'c' : dm >= 40 ? 'b' : ''; } $('brake').classList.toggle('on', c.brk > .3); if (Math.abs(c.s - RADAR.s + 210) < 210 && S.mode === 'drive') { if (!S.rt || clock - S.rt > .12) { S.rt = clock; RADAR.draw(mph); } } }
+function hud() { const c = me, mph = Math.round(c.speed * 2.23694); $('mph').textContent = mph; $('clock').textContent = fmt1(S.t); const i = clamp(c.s / 2 | 0, 0, N - 1), a = (Math.round(ALT[i] / 10) * 10).toLocaleString('en-US') + ' ft'; if (a !== lastHud) $('alt').textContent = lastHud = a; if (clock - (S.st || 0) > .09 || clock < S.st) { S.st = clock; drawStrip(); } const u = input.gas, on = S.mode === 'drive' && !c.fall && !c.wreck; $('gas').firstElementChild.style.transform = `scaleY(${on ? u * .94 : 0})`; const hs = S.mode === 'count' && ghost ? `Ghost: ${S.vsName}, ${fmt(ghost.of.t)}` : on && u > .04 && u < FULL ? 'Set to ' + Math.round(holdSpeed(u) * 2.23694) + ' mph' : ''; if (S.hs !== hs) $('hold').textContent = S.hs = hs; const dm = Math.round(c.dmg * 100); if (S.dm !== dm) { S.dm = dm; $('dmg').textContent = dm ? `Damage ${dm}%` : ''; $('dmg').className = dm >= 70 ? 'c' : dm >= 40 ? 'b' : ''; } $('brake').classList.toggle('on', c.brk > .3); if (Math.abs(c.s - RADAR.s + 210) < 210 && S.mode === 'drive') { if (!S.rt || clock - S.rt > .12) { S.rt = clock; RADAR.draw(mph); } } }
 function tick(inp) {              // one physics step plus the rules of the run
   const before = me.s; me.step(inp); const e = me.ev;
   if (S.mode === 'drive') { record(); S.t += DT; S.top = Math.max(S.top, me.speed); if (me.s >= M.finish && before < M.finish && !me.fall) finish((me.s - M.finish) / Math.max(me.s - before, 1e-6) * DT); }
@@ -800,7 +819,7 @@ function tick(inp) {              // one physics step plus the rules of the run
   if (e.back) { e.back = 0; cam.snap = true; S.dead = 0; for (const m of marks) m.last = null; const w = S.cp ? CPS[S.cp - 1].name : 'the start'; if (e.newcar) { e.newcar = 0; straighten(); dust.a.fill(0); if (S.mode === 'drive') { S.wrecks++; S.t += WRECK; } say(`New car from ${w}, +${WRECK} seconds`, 1, 2); } else say('Back to ' + w, 1, 1.5); }
   S.stuck = S.mode === 'drive' && !me.fall && !me.wreck && inp.gas > .3 && !inp.brake && me.speed < 1.5 ? (S.stuck || 0) + DT : 0; if (S.stuck > 1.4) { S.stuck = -1.5; say(isTouch ? 'Hold the brake to back up' : 'Hold the down arrow to back up', 1, 1.8); }
   const slow = S.mode === 'drive' && !me.fall && !me.wreck && Math.abs(me.d) > HW + 1; if (!slow || me.speed > 7) S.off = 0; else if (me.speed < 3 && (S.off = (S.off || 0) + DT) > 6) { S.off = 0; me.back(); $('black').style.opacity = 1; }      // stuck in the trees: towed out
-  if (S.mode === 'drive' && !me.fall && !me.wreck && S.cp < CPS.length && me.s >= CPS[S.cp].s) { me.cp = CPS[S.cp].s; const k = SPLITS.indexOf(S.cp), nm = CPS[S.cp].name; if (k >= 0) { S.sp[k] = S.t; say(`${nm}  ${fmt(S.t)}`, 1, 2.4, BEST ? (cs(S.t) - cs(BEST.sp[k])) / 100 : undefined); chime(784, 1047); } else { say(`Checkpoint ${S.cp + 1}: ${nm}`, 1, 1.4); chime(784); } S.cp++; }
+  if (S.mode === 'drive' && !me.fall && !me.wreck && S.cp < CPS.length && me.s >= CPS[S.cp].s) { me.cp = CPS[S.cp].s; const k = SPLITS.indexOf(S.cp), nm = CPS[S.cp].name; if (k >= 0) { S.sp[k] = S.t; say(`${nm}  ${fmt(S.t)}`, 1, 2.4, S.vs ? (cs(S.t) - cs(S.vs.sp[k])) / 100 : undefined); chime(784, 1047); } else { say(`Checkpoint ${S.cp + 1}: ${nm}`, 1, 1.4); chime(784); } S.cp++; }
 }
 const STILL = { steer: 0, gas: 0, brake: 1 }, HOLD = { steer: 0, gas: 0, brake: 0 };
 function frame(now) {
@@ -819,7 +838,7 @@ function advance(dt) {
 }
 $('gas').insertAdjacentHTML('beforeend', [[holdSpot(30), 30], [holdSpot(60), 60], [holdSpot(90), 90], [holdSpot(120), 120], [FULL, 'Full']].map(([u, t]) => `<u class="${t === 'Full' ? 'f' : ''}" style="bottom:${(u * 94).toFixed(1)}%"><b>${t}</b></u>`).join(''));
 $('paint').innerHTML = PAINTS.map(([n, c]) => `<button style="--c:${c}" aria-label="${n}"></button>`).join(''); [...$('paint').children].forEach((b, i) => b.onclick = () => { OPT.paint = i; saveOpt(); showOpt(); });
-for (const s of document.querySelectorAll('.seg')) for (const b of s.children) b.onclick = () => { OPT[s.dataset.k] = b.dataset.v; if (s.dataset.k === 'steer') { if (b.dataset.v === 'tilt') startTilt(); else { tiltOn = false; $('ctlmsg').textContent = HOWTO; } } saveOpt(); showOpt(); if (s.dataset.k === 'tab') { $('board').querySelector('.scr').scrollTop = 0; drawBoard(); } if (s.dataset.k === 'ghost') S.newGhost = true; };
+for (const s of document.querySelectorAll('.seg')) for (const b of s.children) b.onclick = () => { OPT[s.dataset.k] = b.dataset.v; if (s.dataset.k === 'steer') { if (b.dataset.v === 'tilt') startTilt(); else { tiltOn = false; $('ctlmsg').textContent = HOWTO; } } saveOpt(); showOpt(); if (s.dataset.k === 'ghost') S.newGhost = true; };
 let ctlFrom = 'menu'; const openCtl = f => () => { ctlFrom = f; panel('ctl'); };
 $('bDrive').onclick = $('bAgain').onclick = $('bAgain2').onclick = $('bAgain3').onclick = async () => { if (OPT.steer === 'tilt' && !tiltOn) await startTilt(); begin(); };
 const IDS = Object.keys(VEH), turnCar = n => () => { setVehicle(IDS[(IDS.indexOf(OPT.veh) + n + IDS.length) % IDS.length]); saveOpt(); }; $('gPrev').onclick = turnCar(-1); $('gNext').onclick = turnCar(1);
@@ -828,9 +847,9 @@ $('bBoard').onclick = () => openBoard('menu'); $('bBoard2').onclick = () => open
 $('bPause').onclick = pause; $('bMute').onclick = () => { startAudio(); muteTo(OPT.mute !== '1'); }; $('bRes').onclick = resume; $('bMenu').onclick = $('bMenu2').onclick = menu; $('bCtl').onclick = openCtl('menu'); $('bCtl2').onclick = openCtl('pause'); $('bCtlOk').onclick = () => panel(ctlFrom);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); AU.ctx?.suspend?.(); } else if (AU.ctx) AU.ctx.resume?.(); last = performance.now(); }); addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
 if (!/koehlgames|localhost|127\./.test(location.hostname)) for (const a of document.querySelectorAll('a[href="/"]')) { a.href = 'https://koehlgames.vercel.app/'; a.target = '_blank'; a.rel = 'noopener'; }
-document.body.classList.toggle('touch', isTouch); size(); loadBest(); setVehicle(OPT.veh); muteTo(OPT.mute === '1'); menu(); window.__up = true;
+document.body.classList.toggle('touch', isTouch); size(); loadBest(); try { const p = JSON.parse(localStorage.getItem(REC_KEY)); if (p) setRec(p); } catch { } setVehicle(OPT.veh); muteTo(OPT.mute === '1'); menu(); window.__up = true;
 document.fonts?.ready.then(() => { RADAR.last = -1; RADAR.draw(0); });
-if (TEST) window.mdr = { NET, openBoard, refresh, AU, ENG, buildAudio, setEngine, hear, engineLoop, crash, chime, tone, get BEST() { return BEST; }, get ghost() { return ghost; }, showTrees, VEH, setVehicle, get model() { return model; }, get CAR() { return me.v; }, CPS, TRUNK, dent, straighten, holdSpeed, me, S, M, Road, at, edgeAt, groundY, BENDS, THREE, scene, camera, renderer, begin, tick, advance, size, OPT, showOpt, cam, input, T, get level() { return level; }, set level(v) { level = v; size(); }, draw() { renderer.render(scene, camera); return renderer.info.render; } };
+if (TEST) window.mdr = { NET, openBoard, refresh, setRec, rivalName, get REC() { return REC; }, AU, ENG, buildAudio, setEngine, hear, engineLoop, crash, chime, tone, get BEST() { return BEST; }, get ghost() { return ghost; }, showTrees, VEH, setVehicle, get model() { return model; }, get CAR() { return me.v; }, CPS, TRUNK, dent, straighten, holdSpeed, me, S, M, Road, at, edgeAt, groundY, BENDS, THREE, scene, camera, renderer, begin, tick, advance, size, OPT, showOpt, cam, input, T, get level() { return level; }, set level(v) { level = v; size(); }, draw() { renderer.render(scene, camera); return renderer.info.render; } };
 requestAnimationFrame(t => { last = t; frame(t); });
 </script>
 </body>

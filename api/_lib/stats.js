@@ -11,6 +11,9 @@
  *                                            the totals plus games: [one such row per game]
  * POST /api/stats { name }                -> name this device (an empty name means "skipped, do not ask again")
  * POST /api/stats { match: {...} }        -> save one finished match for this device
+ * GET  /api/stats?replay=<id>             -> { replay: { name, me, time, data } or null }   the recorded run to race in that game
+ * POST /api/stats { replay: { game, time, data } } -> keep the recording of the fastest run in a game, one per game. { ok: false } unless this
+ *                                            device already has that time and nobody is faster. data is any text up to 64 KB; only the game reads it
  */
 const crypto = require('crypto');
 const GAMES = require('../../games.json');
@@ -20,6 +23,7 @@ const RESULTS = ['win', 'loss', 'draw', 'done']; // done = finished a run with n
 // Every number a game may send, with the most one match can add. Anything else is dropped.
 // Pairs that make a percentage: shots + hits, bombs + bombHits, drones + droneHits. level keeps the highest, time (milliseconds) the lowest, the rest add up.
 const LIMITS = { kills: 1e4, deaths: 1e4, shots: 1e5, hits: 1e5, downed: 1e4, crashed: 1e4, bombs: 1e4, bombHits: 1e4, drones: 1e4, droneHits: 1e4, level: 1e5, time: 864e5 };
+const REPLAY = 65536; // longest recording, in characters
 const COOKIE = 'kg_device', YEAR = 60 * 60 * 24 * 365;
 
 const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
@@ -28,9 +32,15 @@ const whole = (v, max) => { const n = Math.round(Number(v)); return Number.isFin
 
 function cleanMatch(m) {
   if (!m || typeof m !== 'object' || !UUID.test(m.id) || !RESULTS.includes(m.result)) return null;
-  if (!GAMES.some(g => g.id === m.game)) return null;
+  const g = GAMES.find(g => g.id === m.game); if (!g) return null;
   const stats = {}; for (const k in LIMITS) { const n = m.stats && m.stats[k] != null ? whole(m.stats[k], LIMITS[k]) : null; if (n !== null && (n || k !== 'time')) stats[k] = n; }
+  if (stats.time != null && stats.time < (g.minTime || 0)) return null; // faster than anyone could really drive it
   return { id: m.id, game: m.game, result: m.result, mode: String(m.mode || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), rivals: whole(m.rivals, 20) || 0, stats };
+}
+
+function cleanReplay(p) {
+  if (!p || typeof p !== 'object' || !GAMES.some(g => g.id === p.game) || !Number.isInteger(p.time) || p.time < 1 || p.time > LIMITS.time) return null;
+  return typeof p.data === 'string' && p.data && p.data.length <= REPLAY && !p.data.includes('\u0000') ? { game: p.game, time: p.time, data: p.data } : null;
 }
 
 // rows per device and game -> one row per device, with its games inside
@@ -44,13 +54,14 @@ function byDevice(rows) {
 }
 
 function makeHandler(query, schema) {
-  const D = schema + '.devices', R = schema + '.results';
+  const D = schema + '.devices', R = schema + '.results', P = schema + '.replays';
   const SETUP = [
     `create schema if not exists ${schema}`,
     `create table if not exists ${D} (id serial primary key, key uuid unique not null, name text, created_at timestamptz not null default now())`,
     `create table if not exists ${R} (id uuid primary key, device_id int not null references ${D}(id) on delete cascade, game text not null, mode text not null default '',
       result text not null, rivals int not null default 0, stats jsonb not null default '{}', played_at timestamptz not null default now())`,
-    `create index if not exists results_game on ${R} (game, device_id)`
+    `create index if not exists results_game on ${R} (game, device_id)`,
+    `create table if not exists ${P} (game text primary key, device_id int not null references ${D}(id) on delete cascade, time int not null, data text not null)`
   ];
   // The tables make themselves the first time they are missing.
   async function db(text, params) {
@@ -72,6 +83,11 @@ function makeHandler(query, schema) {
           const [d] = key ? await db(`select name from ${D} where key = $1`, [key]) : [];
           return res.status(200).json({ known: !!d && d.name !== null, name: (d && d.name) || '' });
         }
+        if (q.replay) { // only while the run it came from is still on the board, so deleting a result takes its recording away too
+          const [p] = await db(`select d.id, d.name, (d.key = $2::uuid) is true as me, p.time, p.data from ${P} p join ${D} d on d.id = p.device_id
+            where p.game = $1 and exists (select 1 from ${R} r where r.device_id = p.device_id and r.game = p.game and (r.stats->>'time')::int = p.time)`, [String(q.replay), key]);
+          return res.status(200).json({ replay: p ? { name: p.name || 'Device ' + p.id, me: p.me, time: p.time, data: p.data } : null });
+        }
         const game = String(q.game || ''), pull = k => `${k === 'level' ? 'max' : k === 'time' ? 'min' : 'sum'}((r.stats->>'${k}')::int)::int as "${k}"`;
         const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, r.game, count(*)::int as played,
             ${['done', 'win', 'draw'].map((x, i) => `count(*) filter (where r.result = '${x}')::int as ${['runs', 'wins', 'draws'][i]}`).join(', ')}, ${Object.keys(LIMITS).map(pull).join(', ')}
@@ -87,6 +103,14 @@ function makeHandler(query, schema) {
       const from = req.headers.origin; // only this site may write
       if (from) { let host = ''; try { host = new URL(from).host; } catch (e) { } if (host !== req.headers.host) return res.status(403).json({ error: 'origin' }); }
       const b = req.body; if (!b || typeof b !== 'object') return res.status(400).json({ error: 'body' });
+      if (b.replay !== undefined) {
+        const p = cleanReplay(b.replay); if (!p) return res.status(400).json({ error: 'replay' });
+        const kept = key ? await db(`insert into ${P} (game, device_id, time, data) select $1, d.id, $2::int, $3 from ${D} d where d.key = $4::uuid
+            and exists (select 1 from ${R} r where r.device_id = d.id and r.game = $1 and (r.stats->>'time')::int = $2::int)
+            and not exists (select 1 from ${R} r where r.game = $1 and (r.stats->>'time')::int < $2::int)
+          on conflict (game) do update set device_id = excluded.device_id, time = excluded.time, data = excluded.data returning time`, [p.game, p.time, p.data, key]) : [];
+        return res.status(200).json({ ok: kept.length > 0 });
+      }
       const naming = typeof b.name === 'string', match = b.match === undefined ? null : cleanMatch(b.match);
       if (!naming && !match) return res.status(400).json({ error: 'match' });
 

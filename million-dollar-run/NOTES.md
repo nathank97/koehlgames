@@ -23,8 +23,10 @@
 - Sound is all made in code (section 7). Each vehicle has its own firing order in `ENG`. The tunnel echo is a generated room, faded in by road position. Andrew has approved how it sounds.
 - Time trial: splits are at Bear Creek Falls, Ironton and Idarado Mine (`SPLITS`). One best run is kept per device, whichever vehicle set it, with its ghost, under `BEST_KEY`. Change that key whenever the road or `VEH` changes.
 - Leaderboard: uses the site's shared scorekeeper (see Stats in `CLAUDE.md`). `submit` sends each finished run with result `done`, its time in milliseconds, and the vehicle as `mode`. `refresh` reads the board. The game side is "shared leaderboard" in section 7.
-- The scorekeeper keeps one best time and a run count per device. It has no weekly board, top speed, vehicle or date on a row, no ghost of the record run, and does not check that a time is possible.
-- An earlier version with its own database had those things, including racing the record holder's ghost and a check of each run's path against the road. It was dropped on 2026-12-26 when the shared scorekeeper arrived.
+- Ghost to race: My best (blue) or Record (pink, because gold gets lost among the aspens), set on the leaderboard screen. Split gaps follow whichever ghost the run started with (`S.vs`).
+- Record ghost: the scorekeeper holds one recording per game. `syncRecord` runs each time the board loads: a phone in first place sends its own best run if the recording there is not that one, everyone else fetches it. `setRec` checks a recording before using it. The last one is kept on the phone (`REC_KEY`), so it can be raced with no connection.
+- Times under 2:20 are refused (`minTime` in `games.json`). The fastest simulated run is 2:34.5. Nothing checks how a slower time was driven, so a made-up time of 2:20 or more would be accepted. If Nathan deletes a bad result from the database, its recording goes with it.
+- No weekly board, top speed, vehicle or date on a row.
 - If the road or `VEH` changes enough to change run times, old times on the board stop being fair. Tell Nathan, because clearing them is a scorekeeper job.
 - Turning sideways works like Propwash (`size`, `rot`, `pt`).
 - Speed: sunlight and shadows are baked into the land, trees far away use simple shapes, and `watchSpeed` lowers the picture detail by itself (`LEVELS`).

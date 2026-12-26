@@ -46,6 +46,8 @@ window.KoehlStats?.match({ result: 'win', rivals: 2, mode: 'ffa', stats: { kills
 - `mode` and `stats` are optional. The numbers kept are `kills`, `deaths`, `shots` + `hits`, `downed`, `crashed`, `bombs` + `bombHits`, `drones` + `droneHits`, `level` (highest wins) and `time` (lowest wins). Send only the ones that fit your game. Pairs show as a percentage.
 - To give them your game's own words on the stats page, add `"stats": {"kills":"players painted","hit":"shots on target"}` to its `games.json` entry (`hit`, `bombHit` and `droneHit` name the percentages).
 - **Time trials and leaderboards**: call `await window.KoehlStats?.match({ result: 'done', stats: { time: ms } })` once per finished run, with `time` in milliseconds. To show the board inside the game, read `(await (await fetch('/api/stats?game=<id>')).json()).board`: best time first, one row per device with `name`, `time`, `runs` and `me`. The game must still work when that fails.
+- **Impossible times**: add `"minTime": 140000` (milliseconds) to the game's `games.json` entry and anything faster is refused.
+- **Racing the record**: the service keeps one recording per game, for its fastest run. When the board shows this device in first place, send `{ replay: { game, time, data } }` to `/api/stats` with that same time; `data` is text of the game's own making, up to 64 KB. Read it with `/api/stats?replay=<id>` → `{ replay: { name, me, time, data } }` or `null`. Check `data` before using it, because it comes from another player's device. See Million Dollar Run.
 - Keep the `?.` so the game still works as a Claude artifact.
 - Skip it when several people share one screen.
 - The game must be in `games.json` or its matches are refused.

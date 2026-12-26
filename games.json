@@ -70,6 +70,7 @@
     "online": false,
     "joinHash": "#room-",
     "by": "Andrew",
-    "added": "2026-12-26"
+    "added": "2026-12-26",
+    "minTime": 140000
   }
 ]
