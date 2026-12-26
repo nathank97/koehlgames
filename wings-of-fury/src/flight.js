@@ -31,19 +31,21 @@ const cmd = { x: 0, y: 0, z: 0 };
 /* rolling on wheels: steer toward where you look, and lift off once it is fast enough */
 export function rollPlane(e, dt, map) {
   const P = e.P, c = e.ctl, stall = P.stall / SHOW_KMH; e.pp.copy(e.p); e.pq.copy(e.q); e.nudge = null; e.stalled = false; e.thr = clamp(e.thr + c.thr * dt * 1.1, 0, 1); const b = c.boost && e.boost > (e.boosting ? 0 : .12) && e.thr > .2; e.boosting = b; e.boost = clamp(e.boost + (b ? -dt / F.boostTime : dt / F.boostRefill), 0, 1);
-  let v = e.gv; v += (P.accel * PADS.roll * e.thr * (b ? 1.35 : 1) - v * .05 - (e.thr < .05 ? 9 : .3)) * dt; v = Math.max(0, v); fwd(e.q, _f); let yaw = Math.atan2(-_f.x, -_f.z); const off = wrapPi(Math.atan2(-c.aim.x, -c.aim.z) - yaw - c.yaw * .4), rate = 60 * DEG * clamp(v / 7, 0, 1) * (1 - .55 * clamp(v / stall, 0, 1)), turn = clamp(off * 2.5, -rate, rate); yaw += turn * dt; e.gv = v;
-  const tail = 8 * DEG * (1 - smooth(stall * .35, stall * .75, v)); e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), tail)); e.w.set(0, turn, 0); e.v.set(-Math.sin(yaw) * v, 0, -Math.cos(yaw) * v); e.p.addScaledVector(e.v, dt); e.p.y = map.h(e.p.x, e.p.z) + PADS.gear; e.cs.a = lerp(e.cs.a, 0, .1); e.cs.e = lerp(e.cs.e, 0, .1); e.cs.r = lerp(e.cs.r, clamp(-turn * 2, -1, 1), .2);
+  let v = e.gv; v += (P.accel * PADS.roll * e.thr * (b ? 1.35 : 1) - v * .05 - (e.thr < .05 ? 9 : .3)) * dt; /* caught a landing wire */ if (e.hook) { v -= PADS.wire * dt; if (v < 2) { e.hook = false; e.thr = 0; } } v = Math.max(0, v); fwd(e.q, _f); let yaw = Math.atan2(-_f.x, -_f.z); const off = wrapPi(Math.atan2(-c.aim.x, -c.aim.z) - yaw - c.yaw * .4), rate = 60 * DEG * clamp(v / 7, 0, 1) * (1 - .55 * clamp(v / stall, 0, 1)), turn = clamp(off * 2.5, -rate, rate); yaw += turn * dt; e.gv = v;
+  const tail = 8 * DEG * (1 - smooth(stall * .35, stall * .75, v)); e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), tail)); e.w.set(0, turn, 0); e.v.set(-Math.sin(yaw) * v, 0, -Math.cos(yaw) * v); e.p.addScaledVector(e.v, dt); const g = map.h(e.p.x, e.p.z);
+  if (map.sea && e.p.y - PADS.gear - g > 3) { /* off the end of the deck: flying now, ready or not */ e.gnd = false; e.hook = false; e.upT = 4; e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), 3 * DEG)); return; }
+  e.p.y = g + PADS.gear; e.cs.a = lerp(e.cs.a, 0, .1); e.cs.e = lerp(e.cs.e, 0, .1); e.cs.r = lerp(e.cs.r, clamp(-turn * 2, -1, 1), .2);
   if (v > stall * 1.12 && e.thr > .4 && (c.aim.y > .05 || v > stall * 1.4)) { e.gnd = false; e.upT = 4; e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), 5 * DEG)); e.w.set(.15, 0, 0); fwd(e.q, e.v).multiplyScalar(v * 1.04); e.p.y += .25; }
 }
 /* gentle enough, level enough and slow enough to put the wheels down? Only on the base's own flat ground */
-export function canLand(e) { _f.set(0, 1, 0).applyQuaternion(e.q); const up = _f.y; fwd(e.q, _f); const v = e.v.length(), st = e.P.stall / SHOW_KMH; return Math.abs(e.p.x) < 640 && Math.abs(e.p.z) < 380 && up > .86 && _f.y > -.2 && e.v.y > -10 && v < st * 2.3; }
-export function touchDown(e) { e.gnd = true; e.gv = Math.hypot(e.v.x, e.v.z) * .96; e.thr = Math.min(e.thr, e.upT > 0 ? 1 : .35); }
+export function canLand(e, map) { _f.set(0, 1, 0).applyQuaternion(e.q); const up = _f.y; fwd(e.q, _f); const v = e.v.length(), st = e.P.stall / SHOW_KMH; return (map.sea ? map.deckAt(e.p.x, e.p.z) && e.p.y > map.sea.deck : Math.abs(e.p.x) < 640 && Math.abs(e.p.z) < 380) && up > .86 && _f.y > -.2 && e.v.y > -10 && v < st * 2.3; }
+export function touchDown(e, map) { e.gnd = true; e.hook = !!map.sea; if (map.sea) e.p.y = e.pp.y = map.h(e.p.x, e.p.z) + PADS.gear; e.gv = Math.hypot(e.v.x, e.v.z) * .96; e.thr = Math.min(e.thr, e.upT > 0 ? 1 : .35); }
 export function stepPlane(e, dt, map) {
   if (e.gnd) return rollPlane(e, dt, map); if (e.upT > 0) e.upT -= dt;
   const P = e.P, c = e.ctl, top = P.top / SHOW_KMH, stall = P.stall / SHOW_KMH, perf = F.perf[stageOf(e.hp / e.max)]; e.pp.copy(e.p); e.pq.copy(e.q); e.rollHold = Math.max(0, e.rollHold - dt); e.nudge = null;
   let v = e.v.length();
   /* running low on speed: the nose drops by itself until the wings bite again */
-  if (v < stall) e.stalled = true; else if (v > stall * 1.28) e.stalled = false;
+  if (v < stall && !(map && map.sea && e.upT > 1 && v > stall * .72)) e.stalled = true; else if (v > stall * 1.28) e.stalled = false;
   if (e.stalled) { _a.copy(e.v).setY(0); if (_a.lengthSq() < 4) fwd(e.q, _a).setY(0); _a.normalize().setY(-.75).normalize(); c.aim.lerp(_a, damp(2.6, dt)).normalize(); e.nudge = [_a.x, _a.y, _a.z, 2.6]; }
   instructor(e, c, cmd);
   const auth = clamp(smooth(stall * .55, stall * 1.55, v), .3, 1) * (1 - .32 * smooth(top * 1.02, top * 1.5, v)) * perf, bomber = P.type === 'bomber', rp = bomber ? 3.4 : 5.6, rr = bomber ? 4 : 7.5;
@@ -67,7 +69,7 @@ export function planeTouch(e, map) {
   if (e.gnd) { const h = map.col.ray(e.pp.x, e.pp.y - .6, e.pp.z, e.p.x + e.v.x * .03, e.p.y - .6, e.p.z + e.v.z * .03, 'air', 1.1); if (!h) return map.water(e.p.x, e.p.z) ? 'water' : ''; if (e.gv > 16) { e.touch = e.p.clone(); return 'wall'; } e.p.copy(e.pp); e.gv = 0; e.v.set(0, 0, 0); return ''; }
   const p = e.p, s = F.scale * e.P.size, g = map.h(p.x, p.z);
   if (p.y - g > 40 * s && p.y > 95) return '';
-  for (const t of PTS) { _a.set(t[0] * s, t[1] * s, t[2] * s).applyQuaternion(e.q).add(p); if (_a.y < map.h(_a.x, _a.z) + .15) { e.touch = _a.clone(); return map.water(_a.x, _a.z) ? 'water' : 'ground'; } }
+  for (const t of PTS) { _a.set(t[0] * s, t[1] * s, t[2] * s).applyQuaternion(e.q).add(p); const gh = map.h(_a.x, _a.z); if (_a.y < gh + .15) { e.touch = _a.clone(); if (map.sea && gh > 0 && _a.y < gh - 1.6) return 'wall'; return map.water(_a.x, _a.z) ? 'water' : 'ground'; } }
   for (const [a, b] of [[0, 2], [3, 4]]) { const A = PTS[a], B = PTS[b]; _a.set(A[0] * s, A[1] * s, A[2] * s).applyQuaternion(e.q).add(p); _l.set(B[0] * s, B[1] * s, B[2] * s).applyQuaternion(e.q).add(p); const h = map.col.ray(_a.x, _a.y, _a.z, _l.x, _l.y, _l.z, 'air', .2); if (h) { e.touch = _a.clone(); return 'wall'; } }
   _a.copy(e.pp); const h = map.col.ray(_a.x, _a.y, _a.z, p.x, p.y, p.z, 'air', .8); if (h) { e.touch = p.clone(); return 'wall'; }
   if (p.y - g < 34) { const t = treeHit(map, p.x, p.y - 1, p.z); if (t >= 0) { e.tree = t; return 'tree'; } }

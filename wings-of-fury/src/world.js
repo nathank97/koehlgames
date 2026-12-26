@@ -2,7 +2,7 @@
  * "Owned" means this computer moves it (your own player, plus the computer players when you host). Everyone else is drawn from
  * what arrives online. Works with no graphics at all, which is how the tests play whole matches. */
 import { V3, Q4, DEG, clamp, lerp, damp, wrapPi, rand, fwd, dirYP, yawOf, pitchOf, leadPoint } from './util.js';
-import { PLANES, WEAPONS, FLIGHT, STATIONS, SOLDIER, NATIONS, NET, LOADOUT, planeFor, OBJECTIVES, TURRET, PADS, QUAD } from './config.js';
+import { PLANES, WEAPONS, FLIGHT, STATIONS, SOLDIER, NATIONS, NET, LOADOUT, loadOf, planeFor, OBJECTIVES, TURRET, PADS, QUAD } from './config.js';
 import { stepPlane, planeTouch, stepSoldier, newPlane, newSoldier, canLand, touchDown } from './flight.js';
 import { Bullets, Shells, solve } from './ballistics.js';
 import { wreckObjective } from './map.js';
@@ -12,7 +12,7 @@ export const FIRE = 1, BOOST = 2, STALL = 4, GROUND = 8, AIM = 16, SPRINT = 32, 
 
 export function makeEnt(o) {
   return { kind: '', alive: false, hp: 0, max: 1, p: new V3(0, 500, 0), q: new Q4(), v: new V3(), w: new V3(), pp: new V3(), pq: new Q4(), ctl: { aim: new V3(0, 0, -1), at: new V3(), roll: 0, yaw: 0, thr: 0, boost: false, fire: false, rocket: false, bomb: false, mx: 0, mz: 0, jump: false, crouch: false, sprint: false, aimDown: false, reload: false },
-    sta: -1, quad: -1, qs: 0, qh: 0, ride: -1, tur: 0, gnd: false, gv: 0, gy: 0, gp: 0, yaw: 0, pitch: 0, thr: 1, boost: 1, heat: 0, hot: false, mag: 0, reload: 0, rk: 0, bm: 0, left: 0, k: 0, d: 0, a: 0, streak: 0, best: 0, dmg: 0, obj: 0, shots: 0, hits: 0, downN: 0, crashN: 0, bombN: 0, bombHitN: 0, from: null, crouch: 0, step: 0, cs: { a: 0, e: 0, r: 0 }, gunT: 0, side: 0, buf: [], hist: [], flags: 0, back: 0, prot: 0, out: false, gone: false, type: 'fighter', ...o };
+    sta: -1, quad: -1, qs: 0, qh: 0, ride: -1, tur: 0, gnd: false, gv: 0, gy: 0, gp: 0, yaw: 0, pitch: 0, thr: 1, boost: 1, heat: 0, hot: false, mag: 0, reload: 0, rk: 0, bm: 0, left: 0, k: 0, d: 0, a: 0, streak: 0, best: 0, dmg: 0, obj: 0, shots: 0, hits: 0, downN: 0, crashN: 0, bombN: 0, bombHitN: 0, from: null, crouch: 0, step: 0, cs: { a: 0, e: 0, r: 0 }, gunT: 0, side: 0, buf: [], hist: [], flags: 0, back: 0, prot: 0, ld: 0, hook: false, out: false, gone: false, type: 'fighter', ...o };
 }
 const NOFX = () => {};
 export class World {
@@ -38,7 +38,7 @@ export class World {
       if (!e || !e.alive || e.kind === 'gunner') continue;
       if (this.owns(e)) {
         if (e.bot && this.bots) this.bots.think(e, dt);
-        if (e.kind === 'plane') { stepPlane(e, dt, m); this.planeGuns(e, dt); let hit = planeTouch(e, m); if (hit === 'ground' && e.team === 1 && this.cfg.mode === 'base' && canLand(e)) { touchDown(e); hit = ''; this.fx('land', { e }); } if (hit === 'tree') { if (e.tree !== e.lastTree) { e.lastTree = e.tree; this.claim(e, { c: 'tree' }); this.fx('tree', { p: e.p, i: e.tree }); } } else if (hit && !e.crashed) { e.crashed = true; this.claim(e, { c: 'crash', w: hit, p: arr(e.touch || e.p) }); } }
+        if (e.kind === 'plane') { stepPlane(e, dt, m); this.planeGuns(e, dt); let hit = planeTouch(e, m); if (hit === 'ground' && e.team === 1 && this.cfg.mode === 'base' && canLand(e, m)) { touchDown(e, m); hit = ''; this.fx('land', { e }); } if (hit === 'tree') { if (e.tree !== e.lastTree) { e.lastTree = e.tree; this.claim(e, { c: 'tree' }); this.fx('tree', { p: e.p, i: e.tree }); } } else if (hit && !e.crashed) { e.crashed = true; this.claim(e, { c: 'crash', w: hit, p: arr(e.touch || e.p) }); } }
         else { if (e.sta >= 0) this.manGun(e, dt); stepSoldier(e, dt, m); if (e.sta < 0) { if (e.quad < 0) this.handGun(e, dt); else e.firing = false; } }
         this.setFlags(e);
       } else { this.follow(e, dt); this.showFire(e, dt); }
@@ -59,7 +59,7 @@ export class World {
     if (e.firing) { if (e.prot > 0) e.prot = 0; this.wingFire(e, wk, W, dt, true); } else e.gunT = Math.min(0, e.gunT + dt);
     e.rkT = Math.max(0, (e.rkT || 0) - dt); e.bmT = Math.max(0, (e.bmT || 0) - dt); if (this.over) return;
     if (c.rocket && e.rkT <= 0 && e.rk > 0) { e.rkT = WEAPONS.rocket.gap; e.rk--; e.side ^= 1; const s = FLIGHT.scale * e.P.size, i = (e.rk >> 1) % 3; _a.set((e.side ? 1 : -1) * (2.9 + i * .45) * s, -.55 * s, -.6 * s).applyQuaternion(e.q).add(e.p); this.aimFrom(e, _a, 420, _f); this.launch(e, 'rocket', _a, _b.copy(_f).multiplyScalar(WEAPONS.rocket.speed).add(e.v)); }
-    if (c.bomb && e.bmT <= 0 && e.bm > 0) { e.bmT = WEAPONS.bomb.gap; e.bm--; const s = FLIGHT.scale * e.P.size; _a.set((e.bm & 1 ? .35 : -.35) * s, -1.15 * s, .2 * s).applyQuaternion(e.q).add(e.p); this.launch(e, 'bomb', _a, e.v); }
+    if ((c.bomb || e.ld && c.rocket) && e.bmT <= 0 && e.bm > 0) { const k = e.ld ? 'torp' : 'bomb'; e.bmT = WEAPONS[k].gap; e.bm--; const s = FLIGHT.scale * e.P.size; _a.set((e.bm & 1 ? .35 : -.35) * s, -1.15 * s, .2 * s).applyQuaternion(e.q).add(e.p); this.launch(e, k, _a, e.v); }
   }
   /* guns sit in the wings and all point at one spot ahead of the nose */
   aimFrom(e, p, dist, out) { return out.set(0, 0, -1).applyQuaternion(e.q).multiplyScalar(dist).add(e.p).sub(p).normalize(); }
@@ -80,7 +80,7 @@ export class World {
   }
   muzzleAt(e, o) { const h = lerp(1.42, 1.0, e.crouch); o.set(.17, 0, -.72).applyAxisAngle(_b.set(1, 0, 0), e.pitch).applyAxisAngle(_b.set(0, 1, 0), e.yaw); o.x += e.p.x; o.y += e.p.y + h; o.z += e.p.z; return o; }
   /* where a big gun's barrel ends */
-  gunTip(i, yaw, pitch, o, side = 0) { const s = this.map.stations[i], H = s.type === 'heavy' ? 2.35 : 1.75, L = s.type === 'heavy' ? 5.4 : s.type === 'medium' ? 2.6 : 1.9; dirYP(yaw, pitch, o).multiplyScalar(L); o.x += s.x + Math.cos(yaw) * side; o.y += s.y + H; o.z += s.z - Math.sin(yaw) * side; return o; }
+  gunTip(i, yaw, pitch, o, side = 0) { const s = this.map.stations[i], H = s.type === 'heavy' ? 2.35 : 1.75, L = s.type === 'heavy' ? 5.4 : s.type === 'bofors' ? 3.4 : s.type === 'medium' ? 2.6 : 1.9; dirYP(yaw, pitch, o).multiplyScalar(L); o.x += s.x + Math.cos(yaw) * side; o.y += s.y + H; o.z += s.z - Math.sin(yaw) * side; return o; }
   manGun(e, dt) {
     const S = this.map.stations[e.sta], st = this.sta[e.sta], W = WEAPONS[S.weapon], c = e.ctl, max = S.slew * DEG * dt, ty = yawOf(c.aim), tp = clamp(pitchOf(c.aim), S.minEl * DEG, S.maxEl * DEG);
     e.gy = st.yaw = wrapPi(st.yaw + clamp(wrapPi(ty - st.yaw), -max, max)); e.gp = st.pitch = clamp(st.pitch + clamp(tp - st.pitch, -max, max), S.minEl * DEG, S.maxEl * DEG); e.yaw = e.gy; e.pitch = e.gp;
@@ -91,7 +91,7 @@ export class World {
     if (S.weapon === 'flak') { st.reload = W.gap; st.mag = 0; this.gunTip(e.sta, st.yaw, st.pitch, _a); dirYP(st.yaw, st.pitch, _f); this.launch(e, 'flak', _a, _b.copy(_f).multiplyScalar(W.speed), st.fy); e.shots++; return; }
     while (e.gunT >= 0) { e.gunT -= 1 / W.rate; if (W.mag) { if (st.mag <= 0) { st.reload = W.reload; this.fx('reload', { e }); break; } st.mag--; } this.stationShot(e, S, st, W, true); }
   }
-  stationShot(e, S, st, W, live) { e.side ^= 1; this.gunTip(e.sta, st.yaw, st.pitch, _a, (e.side ? 1 : -1) * (S.type === 'light' ? .3 : .22)); dirYP(st.yaw, st.pitch, _f); _f.x += rand(-1, 1) * W.spread; _f.y += rand(-1, 1) * W.spread; _f.z += rand(-1, 1) * W.spread; const b = this.bullets.add(e, S.weapon, _a, _b.copy(_f).multiplyScalar(W.speed), live, S.type === 'medium' || e.side); if (b) b.size = S.type === 'medium' ? 2 : 1.2; if (live) e.shots++; this.fx('muzzle', { p: _a, v: e.v, d: _f, s: S.type === 'medium' ? 1.5 : 1 }); this.fx('shot', { e, wk: S.weapon }); }
+  stationShot(e, S, st, W, live) { e.side ^= 1; this.gunTip(e.sta, st.yaw, st.pitch, _a, (e.side ? 1 : -1) * (S.type === 'light' ? .3 : S.type === 'bofors' ? .34 : .22)); const big = S.type === 'medium' ? 1 : S.type === 'bofors' ? 1.5 : 0; dirYP(st.yaw, st.pitch, _f); _f.x += rand(-1, 1) * W.spread; _f.y += rand(-1, 1) * W.spread; _f.z += rand(-1, 1) * W.spread; const b = this.bullets.add(e, S.weapon, _a, _b.copy(_f).multiplyScalar(W.speed), live, big || e.side); if (b) b.size = big ? 1.4 + big * .6 : 1.2; if (live) e.shots++; this.fx('muzzle', { p: _a, v: e.v, d: _f, s: big ? 1 + big * .5 : 1 }); this.fx('shot', { e, wk: S.weapon }); }
   /* the 88's crew reads the height of the plane you are aiming at and sets the shell to burst there */
   setFuse(e, S, st) {
     const W = WEAPONS.flak; st.fy = null; st.low = false; let ba = W.cone * DEG; this.gunTip(e.sta, st.yaw, st.pitch, _a); const dir = dirYP(st.yaw, st.pitch, _f), at = new V3();
@@ -157,7 +157,7 @@ export class World {
     switch (v.e) {
       case 'spawn': {
         if (!e) return; e.nation = v.n; e.type = v.y; e.max = e.hp = v.hp; e.alive = true; e.left = v.left; e.prot = v.prot; e.crashed = false; e.buf.length = 0; e.hist.length = 0; e.flags = 0; e.firing = false; e.sta = -1; e.ride = -1; if (e.quad >= 0 && this.quads[e.quad].by === e.id) this.quads[e.quad].by = -1; e.quad = -1; e.gnd = false; e.back = 0; e.tree = e.lastTree = -1; e.lf = v.lf || 0; e.raw = null; e.ai = null;
-        _a.fromArray(v.p); if (v.k === 'p') { newPlane(e, planeFor(v.n, v.y), _a, v.yaw); e.rk = v.rk; e.bm = v.bm; e.tvs = null; if (v.g) { e.gnd = true; e.gv = 0; e.thr = 0; e.v.set(0, 0, 0); e.p.y = this.map.h(e.p.x, e.p.z) + PADS.gear; e.pp.copy(e.p); } } else if (v.k === 'g') { e.kind = 'gunner'; e.plane = ''; e.ride = v.r; e.tur = v.t; e.heat = 0; e.hot = false; e.yaw = 0; e.pitch = 0; e.gunT = 0; const r = this.ents[v.r]; if (r) { this.aboard(e); fwd(r.q, e.ctl.aim); } } else { newSoldier(e, _a, v.yaw); e.cr = 0; e.mag = WEAPONS[NATIONS[e.nation].gun].mag; } this.fx('spawn', { e }); break;
+        _a.fromArray(v.p); if (v.k === 'p') { newPlane(e, planeFor(v.n, v.y), _a, v.yaw); e.rk = v.rk; e.bm = v.bm; e.ld = v.ld | 0; e.hook = false; e.tvs = null; if (v.g) { e.gnd = true; e.gv = 0; e.thr = 0; e.v.set(0, 0, 0); e.p.y = this.map.h(e.p.x, e.p.z) + PADS.gear; e.pp.copy(e.p); } } else if (v.k === 'g') { e.kind = 'gunner'; e.plane = ''; e.ride = v.r; e.tur = v.t; e.heat = 0; e.hot = false; e.yaw = 0; e.pitch = 0; e.gunT = 0; const r = this.ents[v.r]; if (r) { this.aboard(e); fwd(r.q, e.ctl.aim); } } else { newSoldier(e, _a, v.yaw); e.cr = 0; e.mag = WEAPONS[NATIONS[e.nation].gun].mag; } this.fx('spawn', { e }); break;
       }
       case 'fire': { const o = this.ents[v.id]; if (this.owns(o)) return; this.shells.add({ k: v.k, by: o, p: _a.fromArray(v.p), v: _b.fromArray(v.v), i: v.i, mine: false, fy: v.y }); if (v.k === 'flak' && o.sta >= 0) this.sta[o.sta].kick = 1; this.fx('launch', { k: v.k, e: o, p: _a.fromArray(v.p) }); break; }
       case 'boom': { const L = this.shells.list, i = L.findIndex(s => s.i === v.i); if (i >= 0) { this.fx('gone', L[i]); L.splice(i, 1); } const o = this.ents[v.id]; if (!o || !this.owns(o)) this.fx('boom', { k: v.k, p: new V3().fromArray(v.p), by: o, air: v.a }); break; }
@@ -176,7 +176,7 @@ export class World {
       }
       case 'pad': this.pads[v.i].back = v.b; this.fx('pad', { i: v.i, on: !v.b }); break;
       case 'tur': if (e && e.kind === 'gunner') { e.tur = v.t; e.gunT = 0; this.fx('turret', { e }); } break;
-      case 'sup': if (e) { e.rk = v.rk; e.bm = v.bm; this.fx('supply', { e, air: v.a }); } break;
+      case 'sup': if (e) { e.rk = v.rk; e.bm = v.bm; e.ld = v.ld | 0; this.fx('supply', { e, air: v.a }); } break;
       case 'fix': if (e && e.id === this.me && e.alive) { e.p.fromArray(v.p); e.pp.copy(e.p); e.v.fromArray(v.v); } break;
       case 'who': Object.assign(e, v.o); this.fx('who', { e, say: v.say }); break;
       case 'over': this.over = v; this.scores(v.sc); this.fx('over', v); break;

@@ -3,16 +3,17 @@ import { V3, Q4, fwd, upv, leadPoint } from '../src/util.js';
 import { makeMap } from '../src/map.js';
 import { World, makeEnt } from '../src/world.js';
 import { Match } from '../src/match.js';
-import { stepPlane, newPlane } from '../src/flight.js';
-import { predictBomb, solve, dropAt, flightTime } from '../src/ballistics.js';
+import { stepPlane, newPlane, stepSoldier } from '../src/flight.js';
+import { SHIP } from '../src/ship.js';
+import { predictBomb, predictTorp, solve, dropAt, flightTime } from '../src/ballistics.js';
 import { makeRoster, blankCfg } from '../src/net.js';
 import * as C from '../src/config.js';
 const T = 1 / 60; let good = 0, bad = 0;
 const ok = (n, v, note = '') => { v ? good++ : bad++; console.log((v ? '  ok   ' : '  FAIL ') + n + (note !== '' ? '  (' + note + ')' : '')); };
-const maps = { base: makeMap('valley'), dogfight: makeMap('country') };
+const maps = { base: makeMap('valley'), dogfight: makeMap('country'), sea: makeMap('ship') };
 function game(mode, teams, o = {}) {
   const cfg = { mode, ffa: false, kills: 10, minutes: 15, planes: 5, ff: false, ...o }; let m;
-  const w = new World(maps[mode], cfg, { host: true, claim: (e, c) => m.handle(e.id, c) });
+  const w = new World(maps[cfg.sea ? 'sea' : mode], cfg, { host: true, claim: (e, c) => m.handle(e.id, c) });
   w.ents = teams.map((t, id) => makeEnt({ id, name: 'P' + id, team: t, nation: ['us', 'su', 'de'][id % 3], type: 'fighter', bot: true, diff: 'normal', ...(o.each || {}) }));
   m = new Match(w); w.bots = { think: () => { } }; m.start();
   return { w, m, run: (s, f) => { const n = Math.round(s / T); for (let i = 0; i < n; i++) { if (f) f(i * T); w.step(T); } } };
@@ -151,12 +152,40 @@ console.log('Heavy bombers and gunners');
 { const { w, run } = game('base', [0, 1], { minutes: .2 }); run(13); ok('defenders win when time runs out', w.over && w.over.win === 1, w.over && w.over.why); }
 { const { w, m, run } = game('base', [0, 1], { planes: 3, tough: 1 }), p = w.ents[0]; for (let i = 0; i < 4; i++) m.hurt(1, i, 1e6, 0, 'bomb', 1); p.left = 1; m.kill(p, 1, 'flak'); run(2); m.hurt(1, 4, 1e6, 0, 'bomb', 1); run(.2); ok('a last bomb still in the air counts after the last plane falls', w.over && w.over.win === 0); }
 
+console.log('The carrier');
+{
+  const M = maps.sea, n = t => M.stations.filter(s => s.type === t).length; ok('guns on the edge: at least 4 twin guns, 4 of the 20 mm, 40 mm Bofors, and two 88s', n('light') >= 4 && n('medium') >= 4 && n('bofors') >= 2 && n('heavy') === 2, ['light', 'medium', 'bofors', 'heavy'].map(t => n(t) + ' ' + t).join(', '));
+  ok('the 88s sit in the middle, one on each side', M.stations.filter(s => s.type === 'heavy').every(s => Math.abs(s.z) < 12 && Math.abs(s.x) > SHIP.w) && M.stations.filter(s => s.type === 'heavy').reduce((a, s) => a + s.x, 0) === 0); ok('every gun is outside the deck edge', M.stations.every(s => Math.abs(s.x) > SHIP.w && M.h(s.x, s.z) === SHIP.low)); ok('there are five targets', M.objectives.length === 5 && M.objectives.every((o, i) => o.letter === 'ABCDE'[i]));
+  /* walk from the deck to every gun */
+  const { w, m, run } = game('base', [0, 1], { sea: 1 }), s = w.ents[1]; let far = []; for (const g of M.stations) { if (s.sta >= 0) m.off?.(s); s.sta = -1; s.p.set(g.side * 21, SHIP.deck, g.z); s.v.set(0, 0, 0); s.ctl.mz = -1; s.ctl.mx = 0; s.ctl.sprint = false; const y = g.side < 0 ? Math.PI / 2 : -Math.PI / 2; for (let t = 0; t < 2.6; t += T) { s.yaw = y; s.ctl.aim.set(g.side, 0, 0); stepSoldier(s, T, M); } if (Math.hypot(s.p.x - g.x, s.p.z - g.z) > g.reach || s.p.y < SHIP.low - .2) far.push(g.type + g.z + ' ' + s.p.toArray().map(v => v.toFixed(1))); } ok('you can walk up to every gun', !far.length, far.join(' | '));
+  let wet = 0; for (let i = 0; i < 90; i++) { const sd = i & 1 ? 1 : -1; s.p.set(sd * 24, SHIP.deck, -130 + i * 2.9); s.v.set(0, 0, 0); s.ctl.mz = -1; s.ctl.sprint = true; for (let t = 0; t < 3; t += T) { s.ctl.jump = Math.random() < .2; s.yaw = sd < 0 ? Math.PI / 2 : -Math.PI / 2; s.ctl.aim.set(sd, 0, 0); stepSoldier(s, T, M); } if (s.p.y < 15) wet++; } ok('rails keep you from running or hopping off the side', wet === 0, wet + ' of 90 went over'); s.ctl.mz = 0; s.ctl.jump = false;
+  s.p.set(0, 3, -190); run(.2); ok('fall in the water and you are out', !s.alive); run(9); ok('then you are back on deck', s.alive && s.p.y > SHIP.low - .1);
+}
+{ /* torpedoes */
+  const { w, m, run } = game('base', [0, 1], { sea: 1, each: { type: 'bomber', pickL: 'torp' } }), [p, s] = w.ents; ok('a bomber brings two torpedoes and no bombs', p.ld === 1 && p.bm === 2); s.p.set(8, SHIP.deck, 104);
+  const M = maps.sea, drop = (x, y, z, v, dive = 0) => { place(p, new V3(x, y, z), new V3(-Math.sign(x) * Math.cos(dive), -Math.sin(dive), 0), v); p.ld = 1; p.bm = 1; p.bmT = 0; const hp = w.obj.map(o => o.hp), T0 = predictTorp(p.p, p.v, M, {}); p.ctl.bomb = true; w.step(T); p.ctl.bomb = false; const hold = () => { place(p, new V3(x * 3, 900, z), new V3(1, 0, 0), 60); }; run(34, hold); return { hit: w.obj.map((o, i) => hp[i] - o.hp), T0 }; };
+  const a = drop(480, 40, 35, 62); ok('dropped low, it runs to the ship and hits the section you aimed at', a.hit[3] > 2500 && a.T0.hit === 3 && !a.T0.fast, a.hit.map(Math.round).join(' ')); const b = drop(-480, 40, -120, 62); ok('it works from the other side too', b.hit[0] > 2500, b.hit.map(Math.round).join(' ')); const c = drop(480, 160, 35, 62); ok('dropped too high, it breaks up', c.hit.every(v => v === 0) && c.T0.fast); const d = drop(1500, 40, 35, 62); ok('dropped too far out, it runs dry', d.hit.every(v => v === 0)); const f = drop(480, 40, 260, 62); ok('aimed wide, it misses', f.hit.every(v => v === 0) && f.T0.hit < 0); const isl = w.obj[2].hp; ok('torpedoes cannot reach the island', isl === w.obj[2].max);
+  const z = M.supply[0]; p.bm = 0; p.pickL = 'torp'; place(p, new V3(z.x, z.y, z.z), new V3(0, 0, -1), 60); run(.3); ok('supply gives you torpedoes again', p.bm === 2 && p.ld === 1); w.claim(p, { c: 'pick', n: 'us', y: 'bomber', l: 'std' }); m.kill(p, -1, 'x'); run(8.4); ok('next plane can switch back to bombs', p.ld === 0 && p.bm === p.P.bombs);
+}
+{ /* bombs */ const { w, m } = game('base', [0, 1], { sea: 1 }), M = maps.sea; for (const i of [0, 1, 3, 4]) { const o = M.objectives[i], hp = w.obj[i].hp; m.blast(w.ents[0], 'bomb', new V3(-8, SHIP.deck, o.z), -1, 0); ok('a bomb on the deck hurts the ' + o.name, hp - w.obj[i].hp > 500, Math.round(hp - w.obj[i].hp)); } const hp = w.obj[2].hp; m.blast(w.ents[0], 'bomb', new V3(17, SHIP.deck + 9, -40), -1, 0); ok('a bomb on the island hurts the island', hp - w.obj[2].hp > 500); for (let i = 0; i < 5; i++) m.hurt(1, i, 1e6, 0, 'bomb', 1); for (let i = 0; i < 12; i++) w.step(T); ok('all five gone and the carrier is lost', w.over && w.over.win === 0, w.over && w.over.why); }
+{ /* flying off the deck and coming home */
+  const { w, m, run } = game('base', [0, 1], { sea: 1 }), s = w.ents[1], M = maps.sea; let up = 0; for (let i = 0; i < 4; i++) { const P = M.pads[i]; if (s.kind !== 'soldier') { m.kill(s, -1, 'x'); } run(9); s.p.set(P.x + 3.5, P.y, P.z); w.claim(s, { c: 'pad', i }); if (!s.gnd) continue; let t = 0, low = 99; for (; t < 26 && s.alive; t += T) { s.ctl.thr = 1; s.thr = 1; const x = s.gnd ? Math.max(-.7, Math.min(.7, -s.p.x / 26)) : 0; s.ctl.aim.set(x, s.gnd ? 0 : .16, -1).normalize(); w.step(T); if (!s.gnd) low = Math.min(low, s.p.y); } if (s.alive && !s.gnd && s.p.y > 60 && low > 6) up++; } ok('all four parked fighters can take off from the deck', up === 4, up + ' of 4');
+  /* the slow way: roll off the bow without enough speed */ m.kill(s, -1, 'x'); run(60); const P = M.pads[0]; s.p.set(P.x + 3.5, P.y, P.z); w.claim(s, { c: 'pad', i: 0 }); s.p.set(0, SHIP.deck + 1.95, -90); s.q.identity(); s.gv = 14; run(5, () => { s.ctl.thr = 1; s.ctl.aim.set(0, .1, -1).normalize(); }); ok('rolling off the bow slowly, you can still save it', s.alive && !s.gnd, s.alive ? Math.round(s.p.y) + ' m up' : 'crashed');
+  /* landing over the stern */ place(s, new V3(0, SHIP.deck + 14, 235), new V3(0, -.09, -1), 40); let z0 = 0; s.thr = .2; for (let t = 0; t < 16 && s.alive && s.kind === 'plane'; t += T) { const g = s.gnd; s.ctl.thr = -1; s.ctl.aim.set(0, s.gnd ? 0 : -.09, -1).normalize(); w.step(T); if (!g && s.gnd) z0 = s.p.z; } ok('land over the stern and the wires stop you', s.alive && z0 > 60 && s.p.z > -100 && (s.gnd || s.kind === 'soldier'), `down at ${Math.round(z0)}, stopped at ${Math.round(s.p.z)}`);
+}
+{ /* the 40 mm */ const { w, run } = game('base', [0, 1], { sea: 1 }), [p, s] = w.ents, M = maps.sea, i = M.stations.findIndex(q => q.type === 'bofors' && q.side > 0), g = M.stations[i]; s.p.set(g.x - 5, SHIP.deck, g.z); w.claim(s, { c: 'sta', i }); ok('you can take the 40 mm', s.sta === i); let t = 0; const st = w.sta[i], c = new V3(); p.hp = p.max; for (; t < 14 && p.alive; t += T) { place(p, new V3(1100 - 60 * t, 260, g.z + 40), new V3(-1, 0, 0), 60); w.gunTip(i, st.yaw, st.pitch, c); const L = new V3(); leadPoint(c, p.v, p.p, p.v, 860, L); leadPoint(c, new V3(), p.p, p.v, 800, L); L.y += 6; s.ctl.aim.copy(L).sub(c).normalize(); s.ctl.fire = t > 1.2; w.step(T); } ok('and it brings down a fighter', !p.alive, t.toFixed(1) + ' s'); }
+
 console.log('Dogfight');
 { const { w, m, run } = game('dogfight', [0, 1, 2, 3], { kills: 3, ffa: true }); for (let i = 0; i < 3; i++) { m.kill(w.ents[1], 0, 'mg8'); run(5.2, () => { for (const e of w.ents) if (e.alive) place(e, new V3(e.id * 900, 1400, 0), new V3(0, 0, -1)); }); } run(.2); ok('first to the kill limit wins', w.over && w.over.win === 0, w.over && w.over.why); }
 { const { w, run } = game('dogfight', [0, 1], { minutes: .15 }); run(10); ok('a tie at the bell is a tie', w.over && w.over.win === -1, w.over && w.over.why); }
 {
   let close = 0, behind = 0, n = 0; const { w, m, run } = game('dogfight', [0, 1, 2, 3], { kills: 999, minutes: 60 });
   for (let i = 0; i < 60; i++) { const e = w.ents[i % 4]; if (!e.alive) { run(5.1); } m.kill(e, -1, 'x'); m.spawn(e); for (const o of w.ents) if (o !== e && o.alive) { n++; const d = o.p.distanceTo(e.p); if (d < 500) close++; if (d < 1000 && e.p.clone().sub(o.p).normalize().dot(o.v.clone().normalize()) < -.8) behind++; } run(1, () => { for (const o of w.ents) if (o.alive && o.p.y < 700) o.ctl.aim.y = .3; }); } ok('nobody appears close behind somebody else', close + behind <= n * .02, `${close} close and ${behind} behind, of ${n}`);
+}
+console.log('Online');
+{ /* a guest's shots show up on the host's own screen */
+  const { w, m } = game('base', [0, 1], { sea: 1, each: { type: 'bomber', pickL: 'torp' } }), p = w.ents[0]; p.bot = false; p.human = true; const seen = []; w.fx = k => seen.push(k); m.handle(0, { c: 'fire', k: 'torp', i: 7, p: [500, 30, 30], v: [-60, 0, 0] }); ok('the host sees a guest drop a torpedo', w.shells.list.length === 1 && !w.shells.list[0].mine && seen.includes('launch')); const hp = w.obj[3].hp; m.handle(0, { c: 'imp', i: 7, k: 'torp', p: [19, -1.4, 30], d: -1, t: w.t }); ok('and sees and scores it when it hits', seen.includes('boom') && w.shells.list.length === 0 && w.obj[3].hp < hp);
+  m.handle(0, { c: 'fire', k: 'torp', i: 8, p: [500, 30, 30], v: [-60, 0, 0] }); m.handle(0, { c: 'fire', k: 'torp', i: 9, p: [500, 30, 30], v: [-60, 0, 0] }); ok('nobody can drop more than they carry', w.shells.list.length === 1);
 }
 console.log('Counting for the stats page');
 {

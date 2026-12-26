@@ -5,13 +5,13 @@ import { makeMap } from '../src/map.js';
 import { World, makeEnt } from '../src/world.js';
 import { Match } from '../src/match.js';
 import { Bots } from '../src/ai.js';
-import { targetScale } from '../src/config.js';
+import { targetScale, mapFor } from '../src/config.js';
 const TICK = 1 / 60;
 export function play(cfg, roster, maps, log) {
-  const map = maps[cfg.mode] || (maps[cfg.mode] = makeMap(cfg.mode === 'base' ? 'valley' : 'country'));
+  const id = mapFor(cfg), map = maps[id] || (maps[id] = makeMap(id));
   if (cfg.mode === 'base') cfg = { ...cfg, tough: targetScale(roster.filter(r => r.team === 0).length, roster.filter(r => r.team === 1).length) };
   let m; const count = {}; const w = new World(map, cfg, { host: true, claim: (e, c) => m.handle(e.id, c), fx: (k, d) => { count[k] = (count[k] || 0) + 1; if (log && k === 'die') log(w.t, d); } });
-  w.ents = roster.map((r, id) => makeEnt({ id, bot: true, diff: 'normal', ...r })); m = new Match(w); new Bots(w); m.start(); let peak = 0;
+  w.ents = roster.map((r, id) => makeEnt({ id, bot: true, diff: 'normal', pickL: r.load || 'std', ...r })); m = new Match(w); new Bots(w); m.start(); let peak = 0;
   while (!w.over && w.t < cfg.minutes * 60 + 5) { w.step(TICK); for (const e of w.ents) { if (!isFinite(e.p.x + e.p.y + e.v.x)) throw new Error('bad position ' + e.id); if (e.alive && e.kind === 'plane') peak = Math.max(peak, e.v.length()); } }
   return { w, m, count, peak };
 }

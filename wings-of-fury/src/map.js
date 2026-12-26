@@ -3,6 +3,7 @@
  * To add a map: add an entry to MAPS and a layout function like `ironValley`. */
 import { V3, clamp, lerp, smooth, fbm, perlin, hash2, rng, TAU } from './util.js';
 import { OBJECTIVES, STATIONS } from './config.js';
+import { makeShip } from './ship.js';
 
 const IN = 256, IS = 16, IH = IN * IS / 2, ON = 256, OS = 64, OH = ON * OS / 2, FS = 220;
 export const GRID = { IN, IS, IH, ON, OS, OH, FS };
@@ -59,6 +60,7 @@ export const MAPS = {
 };
 
 export function makeMap(id) {
+  if (id === 'ship') return makeShip();
   const D = MAPS[id], S = D.seed, R = D.river, m = { id, name: D.name, seed: S, river: R, zones: [], roads: [], paved: [], items: [], villages: [], objectives: [], stations: [], spawns: [], supply: [], quads: [], pads: [], col: new Colliders(), sky: 0 };
   const rz = x => R.z + R.a * Math.sin(x * R.f + R.p) + R.b * Math.sin(x * R.g + R.q), rs = x => R.a * R.f * Math.cos(x * R.f + R.p) + R.b * R.g * Math.cos(x * R.g + R.q);
   m.riverZ = rz; m.riverDist = (x, z) => { const s = rs(x); return Math.abs(z - rz(x)) / Math.sqrt(1 + s * s); };

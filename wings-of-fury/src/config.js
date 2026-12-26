@@ -5,7 +5,7 @@
  * Speeds are written the way the pilot sees them (km/h). The world runs slower than real life so fights stay close:
  * SHOW_KMH is how many "shown" km/h make 1 meter per second in the world.
  */
-export const VERSION = 3;              // bump when online messages change, so old and new copies don't mix
+export const VERSION = 4;              // bump when online messages change, so old and new copies don't mix
 export const SHOW_KMH = 5.6;
 export const TICK = 1 / 60;            // rules step
 export const SEATS = 6;                // most people in one room
@@ -75,6 +75,8 @@ export const WEAPONS = {
   mg4: { dmg: 15, rate: 14, speed: 720, life: 1.25, far: 450, floor: .45, spread: .0032, converge: 300, heat: 7.5, cool: 4.2, crit: 1.6, vsObj: .22, vsSta: .5, vsMan: 34, reach: .6 },
   rocket: { dmg: 560, speed: 210, accel: 190, life: 5, radius: 17, gap: .3, vsObj: .95, vsSta: 1.15, vsMan: .5, vsAir: 1.15 },
   bomb: { radius: 34, gap: .14, vsSta: 1.2, vsMan: .4, vsAir: .6 },
+  /* torpedoes, only at sea. speed: through the water. range: how far they run. drop: hits the water faster than this (meters per second, downward) and it breaks up */
+  torp: { dmg: 3200, speed: 34, range: 900, depth: 1.4, drop: 38, high: 70, radius: 26, gap: .7, vsSta: .2, vsMan: .12, vsAir: .3 },
   thompson: { name: 'M1A1 Thompson', dmg: 13, rate: 11.5, mag: 30, reload: 2.1, speed: 560, life: .75, far: 170, floor: .4, spread: .013, aim: .0055, kick: .011, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
   ppsh: { name: 'PPSh-41', dmg: 9.5, rate: 16.5, mag: 71, reload: 3, speed: 540, life: .72, far: 150, floor: .4, spread: .018, aim: .008, kick: .0075, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
   mp40: { name: 'MP40', dmg: 15.5, rate: 9, mag: 32, reload: 1.9, speed: 580, life: .78, far: 190, floor: .4, spread: .0105, aim: .0045, kick: .008, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
@@ -82,6 +84,8 @@ export const WEAPONS = {
   /* 20 mm shells blow up when they hit, or on their own at `burst` meters out (the real ones did it at about 2,000).
    * frag: a shell going off this close to a plane (r, meters) does up to this much damage */
   aaMedium: { dmg: 60, rate: 7, speed: 830, g: 13, k: .00045, life: 4, range: 1000, open: 1040, far: 700, floor: .6, spread: .0035, mag: 56, reload: 2.8, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 1, reach: .9, burst: 1000, frag: { r: 34, dmg: 55 } },
+  /* the big ship gun: four 40 mm barrels. Farther and harder than the 20 mm, but slower to turn. Its shells burst at 1,700 m */
+  aaBofors: { dmg: 120, rate: 5, speed: 860, g: 13, k: .00028, life: 6, range: 1700, open: 1500, far: 1100, floor: .6, spread: .0042, mag: 32, reload: 3.6, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1, burst: 1700, frag: { r: 42, dmg: 95 } },
   /* the 88. The gun crew sets each shell to burst at the height of the plane you are aiming at. arm: it will not burst lower than this above the ground */
   flak: { dmg: 1900, speed: 820, g: 13, k: .00012, life: 8, range: 4800, open: 3600, radius: 78, fuse: 30, gap: 6, arm: 110, cone: 11, vsObj: 0, vsSta: 0, vsMan: 0, vsAir: 1 },
   /* the two turrets on a heavy bomber: with a player on them, and with the plane's own crew when nobody is */
@@ -92,17 +96,22 @@ export const WEAPONS = {
 export const rangeOf = W => W.range || W.speed * (W.life || 1.2);
 export const TURRET = { slew: 150, zoom: 1.7, names: ['top turret', 'belly gun'] };
 
-export const LOADOUT = { fighterRockets: 6, dogfightRocketRefill: 24, dogfightBombRefill: 28 };
+export const LOADOUT = { fighterRockets: 6, torps: { fighter: 1, bomber: 2, heavy: 4 }, dogfightRocketRefill: 24, dogfightBombRefill: 28 };
+
+/* what a plane carries. ld: 1 means torpedoes instead of its usual rockets or bombs */
+export const loadOf = (P, ld) => ld ? { rk: 0, bm: LOADOUT.torps[classOf(P)] } : { rk: P.type === 'fighter' ? LOADOUT.fighterRockets : 0, bm: P.bombs || 0 };
 
 export const STATIONS = {
   light: { name: 'Twin machine gun', weapon: 'aaLight', hp: 750, reach: 5.9, slew: 120, minEl: -8, maxEl: 86, zoom: 1.8 },
   medium: { name: '20 mm cannon', weapon: 'aaMedium', hp: 1000, reach: 5.9, slew: 68, minEl: -5, maxEl: 84, zoom: 2.4 },
+  bofors: { name: '40 mm Bofors', weapon: 'aaBofors', hp: 1300, reach: 6.6, slew: 52, minEl: -8, maxEl: 85, zoom: 2.8 },
   heavy: { name: '88 mm flak', weapon: 'flak', hp: 1700, reach: 8.2, slew: 26, minEl: 3, maxEl: 82, zoom: 3.4 }
 };
 /* four-wheelers. Speeds in meters per second. home: seconds left alone before one goes back to its parking spot */
 export const QUAD = { top: 17.5, back: 5, acc: 10, brake: 24, turn: 120, reach: 3.2, home: 45, radius: .8 };
+/* wire: how hard the carrier's landing wires slow you down */
 /* the base's own fighters. ready: seconds until a new one is rolled out. roll: engine pull on the ground compared with in the air */
-export const PADS = { ready: 45, reach: 10, roll: .6, gear: 1.95, shield: 4 };
+export const PADS = { ready: 45, reach: 10, roll: .6, gear: 1.95, shield: 4, wire: 24 };
 export const STATION_REPAIR = 45;
 export const STATION_COVER = .4;       // share of damage a gunner takes while manning a gun
 
@@ -111,8 +120,17 @@ export const OBJECTIVES = {
   hangar: { letter: 'B', name: 'Aircraft Hangar', hp: 7600 },
   ammo: { letter: 'C', name: 'Ammunition Storage', hp: 7000 },
   radar: { letter: 'D', name: 'Radar Station', hp: 5200 },
-  hq: { letter: 'E', name: 'Command Headquarters', hp: 9000 }
+  hq: { letter: 'E', name: 'Command Headquarters', hp: 9000 },
+  /* the carrier, bow to stern. Bombs and torpedoes both count, but the island can only be hit from the air */
+  bow: { letter: 'A', name: 'Bow', hp: 9400 },
+  fwd: { letter: 'B', name: 'Forward Hangar', hp: 10800 },
+  island: { letter: 'C', name: 'Island', hp: 6900 },
+  engine: { letter: 'D', name: 'Engine Room', hp: 11800 },
+  stern: { letter: 'E', name: 'Stern', hp: 9900 }
 };
+/* the airbase and the carrier play by the same rules (mode 'base'). sea: 1 puts the match on the ship */
+export const modeName = c => c.mode !== 'base' ? 'Dogfight' : c.sea ? 'Carrier Battle' : 'Base Defense';
+export const mapFor = c => c.mode !== 'base' ? 'country' : c.sea ? 'ship' : 'valley';
 export const CRASH_INTO_OBJECTIVE = 180; // damage a crashing plane does to a building. Kept low on purpose.
 
 export const SOLDIER = { hp: 100, respawn: 5, walk: 4.8, sprint: 8.8, crouch: 2.6, aimWalk: 3.2, jump: 5.4, gravity: 14, radius: .36, height: 1.82, low: 1.25, regenDelay: 6, regen: 9, leash: 950 };

@@ -1,7 +1,7 @@
 /* The referee. Runs only on the host's computer and is the one source of truth for health, damage, kills, planes left,
  * guns, buildings, the clock and who won. Players send claims ("I hit him with 6 rounds"); the referee checks and applies them. */
 import { V3, clamp, lerp, rand, yawOf } from './util.js';
-import { PLANES, WEAPONS, FLIGHT, OBJECTIVES, STATIONS, STATION_REPAIR, STATION_COVER, SOLDIER, DOGFIGHT, BASE, LOADOUT, CRASH_INTO_OBJECTIVE, planeFor, classOf, flyable, hasClass, rangeOf, PADS, QUAD, TICK } from './config.js';
+import { PLANES, WEAPONS, FLIGHT, OBJECTIVES, STATIONS, STATION_REPAIR, STATION_COVER, SOLDIER, DOGFIGHT, BASE, LOADOUT, CRASH_INTO_OBJECTIVE, loadOf, planeFor, classOf, flyable, hasClass, rangeOf, PADS, QUAD, TICK } from './config.js';
 import { hitEnt } from './ballistics.js';
 import { arr } from './world.js';
 
@@ -9,6 +9,8 @@ const _a = new V3(), _b = new V3();
 export class Match {
   constructor(w, send) { this.w = w; w.match = this; this.send = send || (() => {}); this.dm = new Map(); this.dmT = 0; this.fullT = 0; this.dn = 1; this.shells = new Map(); this.done = false; this.outT = 0; this.ramT = new Map(); this.last = new Map(); this.stats = {}; }
   get base() { return this.w.cfg.mode === 'base'; }
+  /* the same rules, but on the aircraft carrier */
+  get sea() { return this.base && !!this.w.cfg.sea; }
   /* the planes the host lets the attackers have */
   get air() { return this.base ? this.w.cfg.air : null; }
   emit(v) { this.w.apply(v); this.send(v); }
@@ -22,8 +24,8 @@ export class Match {
       const r = this.w.heavyFor(e); if (r) return this.ride(e, r); if (!first && hasClass(this.air, 'heavy') && this.w.ents.some(o => o && o !== e && o.team === e.team && !o.out && !o.gone && (o.pickY || o.type) === 'heavy') && this.w.t - (e.deadT || 0) < 20) { e.back = this.w.t + .4; return; } y = 'fighter'; if (first) e.pickY = y;
     }
     if (this.pilot(e)) {
-      const P = PLANES[flyable(this.air, n, y)], s = this.base ? this.baseSpawn(e, P.heavy) : this.airSpawn(e);
-      const v = { e: 'spawn', id: e.id, k: 'p', n: P.nation, y: classOf(P), p: arr(s.p), yaw: s.yaw, left: e.left, hp: P.hp, prot: FLIGHT.spawnShield, rk: P.type === 'fighter' ? LOADOUT.fighterRockets : 0, bm: P.bombs || 0, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v);
+      const P = PLANES[flyable(this.air, n, y)], ld = this.sea && e.pickL === 'torp' ? 1 : 0, L = loadOf(P, ld), s = this.base ? this.baseSpawn(e, P.heavy && !ld) : this.airSpawn(e);
+      const v = { e: 'spawn', id: e.id, k: 'p', n: P.nation, y: classOf(P), p: arr(s.p), yaw: s.yaw, left: e.left, hp: P.hp, prot: FLIGHT.spawnShield, rk: L.rk, bm: L.bm, ld, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v);
     } else {
       let best = null, bs = -1e9; for (const q of m.spawns) { let s = rand(0, 60); this.w.obj.forEach((o, i) => { if (!o.dead) s = Math.max(s, 260 - Math.hypot(m.objectives[i].x - q[0], m.objectives[i].z - q[1]) + rand(0, 90)); }); for (const o of this.w.ents) if (o && o.alive && this.w.foes(o, e) && Math.hypot(o.p.x - q[0], o.p.z - q[1]) < 220) s -= 120; if (s > bs) { bs = s; best = q; } }
       const x = best[0] + rand(-2, 2), z = best[1] + rand(-2, 2), v = { e: 'spawn', id: e.id, k: 's', n, y: 'fighter', p: arr({ x, y: m.h(x, z), z }), yaw: best[2], left: 0, hp: SOLDIER.hp, prot: 2.5, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v);
@@ -41,7 +43,7 @@ export class Match {
   }
   /* back on the ground and slow enough: climb out. The ground crew puts the plane back on the line */
   climbOut(e) {
-    const w = this.w; if (e.kind !== 'plane' || e.team !== 1 || !this.base || !e.alive || !e.gnd || Math.hypot(e.v.x, e.v.z) > 5) return; const c = Math.cos(yawOf(_a.set(0, 0, -1).applyQuaternion(e.q))), s = Math.sin(yawOf(_a)), x = e.p.x - c * 3.4, z = e.p.z + s * 3.4, i = w.pads.map((q, k) => [q.back, k]).filter(q => q[0] > 0).sort((a, b) => a[0] - b[0])[0]; if (i) this.emit({ e: 'pad', i: i[1], b: 0 });
+    const w = this.w; if (e.kind !== 'plane' || e.team !== 1 || !this.base || !e.alive || !e.gnd || Math.hypot(e.v.x, e.v.z) > 5) return; const c = Math.cos(yawOf(_a.set(0, 0, -1).applyQuaternion(e.q))), s = Math.sin(yawOf(_a)), sd = w.map.h(e.p.x - c * 3.4, e.p.z + s * 3.4) < w.map.h(e.p.x, e.p.z) - 2 ? -3.4 : 3.4, x = e.p.x - c * sd, z = e.p.z + s * sd, i = w.pads.map((q, k) => [q.back, k]).filter(q => q[0] > 0).sort((a, b) => a[0] - b[0])[0]; if (i) this.emit({ e: 'pad', i: i[1], b: 0 });
     const v = { e: 'spawn', id: e.id, k: 's', n: e.pickN || e.nation, y: 'fighter', p: arr({ x, y: w.map.h(x, z), z }), yaw: yawOf(_a), left: 0, hp: SOLDIER.hp, prot: 1, lf: (e.lf || 0) + 1 }; e.sp = v; this.emit(v); this.fresh(e);
   }
   quad(e, i) {
@@ -66,7 +68,7 @@ export class Match {
       if (!e || e.gone) continue; e.prot = Math.max(0, e.prot - dt); if (e.bud) for (const k in e.bud) e.bud[k] = Math.min(e.bud[k] + WEAPONS[k].rate * 1.35 * dt, WEAPONS[k].rate * 1.8 + 6);
       if (!e.alive) { if (!e.out && e.back > 0 && w.t >= e.back) this.spawn(e); else if (e.pickY === 'gunner' && this.pilot(e) && w.t - (e.deadT || 0) > BASE.gunnerWait) { const r = w.heavyFor(e); if (r) this.ride(e, r); } continue; }
       if (e.kind === 'gunner') { const r = w.ents[e.ride]; if (!r || !r.alive || r.kind !== 'plane') this.offGuns(e, 'ride'); continue; }
-      if (e.kind === 'plane') { if (this.pilot(e)) this.supply(e, dt); this.ram(e); } else { if (w.t - (e.hurtAt || 0) > SOLDIER.regenDelay && e.hp < e.max) e.hp = Math.min(e.max, e.hp + SOLDIER.regen * dt); if (Math.hypot(e.p.x, e.p.z) > SOLDIER.leash) this.kill(e, -1, 'lost'); }
+      if (e.kind === 'plane') { if (this.pilot(e)) this.supply(e, dt); this.ram(e); } else { if (w.t - (e.hurtAt || 0) > SOLDIER.regenDelay && e.hp < e.max) e.hp = Math.min(e.max, e.hp + SOLDIER.regen * dt); if (Math.hypot(e.p.x, e.p.z) > SOLDIER.leash) this.kill(e, -1, 'lost'); else if (w.map.sea && e.p.y < 5) this.kill(e, -1, 'sea'); }
     }
     w.sta.forEach((s, i) => { if (s.back > 0 && w.t >= s.back) this.emit({ e: 'st', i, hp: s.max, o: -1, b: 0 }); });
     w.pads.forEach((q, i) => { if (q.back > 0 && w.t >= q.back) this.emit({ e: 'pad', i, b: 0 }); });
@@ -83,8 +85,8 @@ export class Match {
 
   /* the airborne supply zone, and slow rocket refills in a dogfight */
   supply(e, dt) {
-    const P = e.P, rk = P.type === 'fighter' ? LOADOUT.fighterRockets : 0, bm = P.bombs || 0; e.supT = Math.max(0, (e.supT || 0) - dt); if (e.rk >= rk && e.bm >= bm) return;
-    if (this.base) { if (e.supT <= 0) for (const s of this.w.map.supply) if (Math.hypot(e.p.x - s.x, e.p.y - s.y, e.p.z - s.z) < BASE.supplyRadius) { e.supT = BASE.supplyWait; this.emit({ e: 'sup', id: e.id, rk, bm, a: 1 }); } }
+    const P = e.P, ld = e.bot && this.sea ? (e.pickL === 'torp' ? 1 : 0) : e.ld | 0, { rk, bm } = loadOf(P, ld); e.supT = Math.max(0, (e.supT || 0) - dt); if (e.rk >= rk && e.bm >= bm && ld === (e.ld | 0)) return;
+    if (this.base) { if (e.supT <= 0) for (const s of this.w.map.supply) if (Math.hypot(e.p.x - s.x, e.p.y - s.y, e.p.z - s.z) < BASE.supplyRadius) { e.supT = BASE.supplyWait; this.emit({ e: 'sup', id: e.id, rk, bm, ld, a: 1 }); } }
     else { const wait = rk ? LOADOUT.dogfightRocketRefill : LOADOUT.dogfightBombRefill; if (e.seenRk !== e.rk + e.bm) { e.seenRk = e.rk + e.bm; e.rkAt = this.w.t; } if (this.w.t - e.rkAt > wait) this.emit({ e: 'sup', id: e.id, rk, bm }); }
   }
   ram(e) { const w = this.w; if (e.gnd) return; for (const o of w.ents) if (o && o.id > e.id && o.alive && o.kind === 'plane' && !o.gnd && (w.foes(e, o) || w.cfg.ff)) { const r = 4.6 * FLIGHT.scale * (e.P.size + o.P.size) * .5; if (e.p.distanceToSquared(o.p) < r * r) { const k = e.id * 100 + o.id; if ((this.ramT.get(k) || -9) < w.t - 1.5) { this.ramT.set(k, w.t); this.hurt(0, e.id, FLIGHT.ram, o.id, 'ram', 1); this.hurt(0, o.id, FLIGHT.ram, e.id, 'ram', 1); } } } }
@@ -92,7 +94,7 @@ export class Match {
   /* ------------------------------ claims from players ------------------------------ */
   handle(id, c) {
     const w = this.w, e = w.ents[id]; if (!e || e.gone || !c) return;
-    if (c.c === 'pick') { if (['us', 'su', 'de'].includes(c.n)) e.pickN = c.n; e.pickY = ['bomber', 'heavy', 'gunner'].includes(c.y) ? c.y : 'fighter'; return; }
+    if (c.c === 'pick') { if (['us', 'su', 'de'].includes(c.n)) e.pickN = c.n; e.pickY = ['bomber', 'heavy', 'gunner'].includes(c.y) ? c.y : 'fighter'; e.pickL = c.l === 'torp' ? 'torp' : 'std'; return; }
     if (this.done) return;
     switch (c.c) {
       case 'hit': {
@@ -107,11 +109,12 @@ export class Match {
       case 'fire': {
         const W = WEAPONS[c.k]; if (!W || !e.alive || !Array.isArray(c.p) || !Array.isArray(c.v)) return;
         if (c.k === 'flak') { if (e.sta < 0 || w.map.stations[e.sta].type !== 'heavy' || w.t - (e.flakT || -9) < W.gap * .8) return; e.flakT = w.t; }
+        else if (c.k === 'torp' && !e.ld) return;
         else if (!w.owns(e)) { if (c.k === 'rocket') { if (e.rk <= 0) return; e.rk--; } else { if (e.bm <= 0) return; e.bm--; } }
-        if (c.k === 'bomb') e.bombN++;
-        e.prot = 0; this.shells.set(c.i, { by: id, k: c.k, t: w.t }); this.send({ e: 'fire', id, k: c.k, i: c.i, p: c.p, v: c.v, y: c.y }); if (this.shells.size > 200) for (const [k, s] of this.shells) if (w.t - s.t > 60) this.shells.delete(k); break;
+        if (c.k === 'bomb' || c.k === 'torp') e.bombN++;
+        e.prot = 0; this.shells.set(c.i, { by: id, k: c.k, t: w.t }); /* the host shows it too, not just the guests */ this.emit({ e: 'fire', id, k: c.k, i: c.i, p: c.p, v: c.v, y: c.y }); if (this.shells.size > 200) for (const [k, s] of this.shells) if (w.t - s.t > 60) this.shells.delete(k); break;
       }
-      case 'imp': { const s = this.shells.get(c.i); if (!s || s.by !== id || !Array.isArray(c.p)) return; this.shells.delete(c.i); _a.fromArray(c.p); this.send({ e: 'boom', i: c.i, id, k: s.k, p: c.p, a: s.k === 'flak' || c.d >= 0 ? 1 : 0 }); this.blast(e, s.k, _a.clone(), c.d, clamp(w.t - (c.t || w.t), 0, .5)); break; }
+      case 'imp': { const s = this.shells.get(c.i); if (!s || s.by !== id || !Array.isArray(c.p)) return; this.shells.delete(c.i); _a.fromArray(c.p); this.emit({ e: 'boom', i: c.i, id, k: s.k, p: c.p, a: s.k === 'flak' || c.d >= 0 ? 1 : 0 }); this.blast(e, s.k, _a.clone(), c.d, clamp(w.t - (c.t || w.t), 0, .5)); break; }
       case 'crash': { if (!e.alive || e.kind !== 'plane') return; if (Array.isArray(c.p)) { _a.fromArray(c.p); if (this.base) w.map.objectives.forEach((o, i) => { if (!w.obj[i].dead && Math.hypot(o.x - _a.x, o.z - _a.z) < o.r + 6 && _a.y < o.top + 6) this.hurt(1, i, CRASH_INTO_OBJECTIVE, id, 'crash', 0); }); } this.kill(e, -1, c.w === 'water' ? 'water' : 'crash', 1); break; }
       case 'tree': if (e.alive) this.hurt(0, id, 150, -1, 'tree', 0); break;
       case 'quit': if (e.alive) this.kill(e, -1, 'quit', 1); break;
@@ -131,7 +134,7 @@ export class Match {
   }
 
   /* ------------------------------ damage ------------------------------ */
-  blast(by, k, p, direct, ago) { if (this.strike(by, k, p, direct, ago) && k === 'bomb') by.bombHitN++; }
+  blast(by, k, p, direct, ago) { if (this.strike(by, k, p, direct, ago) && (k === 'bomb' || k === 'torp')) by.bombHitN++; }
   /* returns whether it hurt anything on the other side */
   strike(by, k, p, direct, ago) {
     let got = false; const w = this.w, W = WEAPONS[k], dmg = k === 'bomb' ? (by.P && by.P.bombDmg || 1000) : W.dmg, fall = (d, r = W.radius) => d >= r ? 0 : 1 - Math.pow(d / r, 1.4) * .85;
@@ -172,8 +175,8 @@ export class Match {
   judge(dt) {
     const w = this.w, left = w.limit - w.t; let win = null, why = '';
     if (this.base) {
-      if (w.obj.every(o => o.dead)) { win = 0; why = 'All five targets destroyed'; }
-      else { const at = w.ents.filter(e => e && e.team === 0 && !e.gone); if (!at.length || at.every(e => e.out && !e.alive)) { this.outT += dt; if (this.outT > 5 || !at.length) { win = 1; why = at.length ? 'Every attacking aircraft was shot down' : 'The attackers left'; } } else if (left <= 0) { win = 1; why = 'The base held until time ran out'; } else if (!w.ents.some(e => e && e.team === 1 && !e.gone)) { win = 0; why = 'The defenders left'; } }
+      if (w.obj.every(o => o.dead)) { win = 0; why = this.sea ? 'The carrier went down' : 'All five targets destroyed'; }
+      else { const at = w.ents.filter(e => e && e.team === 0 && !e.gone); if (!at.length || at.every(e => e.out && !e.alive)) { this.outT += dt; if (this.outT > 5 || !at.length) { win = 1; why = at.length ? 'Every attacking aircraft was shot down' : 'The attackers left'; } } else if (left <= 0) { win = 1; why = this.sea ? 'The carrier held until time ran out' : 'The base held until time ran out'; } else if (!w.ents.some(e => e && e.team === 1 && !e.gone)) { win = 0; why = 'The defenders left'; } }
     } else {
       const s = this.teamKills(), l = Object.entries(s).sort((a, b) => b[1] - a[1]); if (l.length && l[0][1] >= w.cfg.kills) { win = +l[0][0]; why = 'First to ' + w.cfg.kills; }
       else if (left <= 0) { win = l.length > 1 && l[0][1] === l[1][1] ? -1 : +l[0][0]; why = win < 0 ? 'Time ran out, dead even' : 'Most kills when time ran out'; }
