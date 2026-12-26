@@ -2,14 +2,17 @@
 
 3D time trial on US 550, Ouray to Red Mountain Pass, by Andrew. One HTML file (`index.html`), the 3D engine (`three.module.min.js`, three.js 0.170, MIT, same copy as Propwash) and the road and land (`road.js`). No build step, no accounts, no keys.
 
-**Where it stands:** stage 1 of 3 (road and driving feel), revised after Andrew's first drive: gas slide, damage, checkpoints. Still to come: 2 = full scenery, sound, split times and ghost; 3 = shared leaderboard (needs Nathan's OK, see the plan).
+**Where it stands:** stage 1 of 3 (road and driving feel), revised after Andrew's test drives: gas slide, damage, checkpoints, four vehicles. Still to come: 2 = full scenery, sound, split times and ghost; 3 = shared leaderboard (needs Nathan's OK, see the plan).
 
 - Road: 3.62 miles, start line to summit. Real stretches of the highway at full size, moved closer together but never turned or bent, joined by short made-up connectors. In order: Ouray switchbacks, tunnel, Bear Creek Falls, gorge cliffs, snowshed, Ironton straight, first Red Mountain hairpins, Idarado hairpins, summit. The list with exact spots is `SEG` in `tools/layout.py`.
 - Grades are the real ones. The altitude on screen is the survey height of that spot on the real road, so it jumps ahead at each connector. The survey puts the pass at about 11,086 ft; the summit sign says 11,018 ft, like the real sign.
 - Every edge is worked out from the real land: rock wall, drop-off or open ground (`edgeAt` in the game). A drop only counts as a cliff if it keeps falling, and the Ironton flats have none.
 - `road.js` is made by the scripts in `tools/`. Only needed to change the route or the land. In an empty folder: `sh fetch.sh`, `python3 fetch1m.py`, then `python3 paint.py ../road.js` (needs numpy, scipy, tifffile, matplotlib).
-- Driving numbers are in `CAR` near "5 driving". Physics runs in fixed steps of 1/120 s and only needs steer, gas and brake, so ghosts or other cars can reuse `Car`. Paint colors only change the paint.
-- Test-driver times with no falls: careful 3:07, average 2:56, near perfect 2:34. Top speed 159 mph. Re-check these after changing the road or `CAR`; any change makes old times unfair.
+- Four vehicles: `VEH` holds how each one drives, `SHAPES` how it looks (all original, no real makes). The coupe is the one whose steering Andrew approved, so leave its numbers alone. The bars in the garage are worked out from `VEH` (`STATS`), so they cannot disagree with how it drives.
+- Balance, clean fast test runs: coupe, rally hatch and muscle car within a second of each other, pickup about 6 seconds slower. Driven roughly, the pickup comes out ahead. Re-run after any change to `VEH`.
+- For stage 3: save the vehicle with each time (`OPT.veh`), since vehicles change the driving and paint does not.
+- Physics runs in fixed steps of 1/120 s and only needs steer, gas and brake, so ghosts or other cars can reuse `Car`. Paint colors only change the paint.
+- Test-driver times with no falls: careful 3:07, average 2:56, near perfect 2:34 (coupe). Coupe top speed 159 mph. Re-check these after changing the road or `VEH`; any change makes old times unfair.
 - Gas is a slide. Below `FULL` its height sets a speed the car holds, uphill or down (`holdSpeed`); above that it is flat out. Lifting the thumb coasts. Keyboard and automatic gas are always flat out.
 - Damage runs 0 to 100% (`harm`, `HURT`). Rock walls, trees and going over the edge add to it, by how hard the hit is. It takes away power and a little grip, bends the steering, dents the bodywork (`dent`) and smokes past 45%. At 100% the car is wrecked: new car at the last checkpoint, 10 seconds added (`WRECK`).
 - Nine checkpoints (`CPS`), just past the hard parts. Going over the edge goes back to the last one passed, standing still, clock running, damage kept.
