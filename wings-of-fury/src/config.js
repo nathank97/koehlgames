@@ -26,7 +26,7 @@ export const PLANES = {
   bf109: { name: 'Bf 109 G', nation: 'de', type: 'fighter', hp: 970, top: 625, accel: 15.4, turn: 53, roll: 160, yaw: 17, climb: .84, dive: 1.2, stall: 182, boost: 1.22, size: .95, engine: 'daimler',
     blurb: 'Climbs like a rocket and dives well. Fight from above.', bars: { speed: 9, turn: 7, tough: 6, guns: 8, bombs: 0 } },
   b25: { name: 'B-25 Mitchell', nation: 'us', type: 'bomber', hp: 3200, top: 405, accel: 8.6, turn: 27, roll: 78, yaw: 12, climb: 1.2, dive: 1, stall: 150, boost: 1.16, size: 1.6, engine: 'cyclone', bombs: 10, bombDmg: 1000,
-    blurb: 'Soaks up damage and carries the most bombs. Slow to turn, so line up early.', bars: { speed: 4, turn: 3, tough: 10, guns: 5, bombs: 10 } },
+    blurb: 'Soaks up damage and carries ten bombs. Slow to turn, so line up early.', bars: { speed: 4, turn: 3, tough: 10, guns: 5, bombs: 10 } },
   pe2: { name: 'Pe-2', nation: 'su', type: 'bomber', hp: 2500, top: 480, accel: 10.4, turn: 36, roll: 112, yaw: 14, climb: 1.05, dive: 1.18, stall: 160, boost: 1.2, size: 1.35, engine: 'klimov', bombs: 6, bombDmg: 1320,
     blurb: 'The quick one. Six heavy bombs and the best dive of the bombers.', bars: { speed: 6, turn: 5, tough: 7, guns: 5, bombs: 7 } },
   ju88: { name: 'Ju 88 A', nation: 'de', type: 'bomber', hp: 2850, top: 440, accel: 9.5, turn: 31, roll: 92, yaw: 13, climb: 1.12, dive: 1.1, stall: 155, boost: 1.18, size: 1.5, engine: 'jumo', bombs: 8, bombDmg: 1120,
