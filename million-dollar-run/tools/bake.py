@@ -115,6 +115,7 @@ for r in range(7):
 G=ground(*pts.T,extra=True);Y,realh,lon,lat,D,I,SD=G
 inside=np.abs(SD)<HW+sh[I]-.3; Y=Y.copy();Y[inside]-=.45
 tri=Delaunay(pts).simplices;p=pts[tri];ar=(p[:,1,0]-p[:,0,0])*(p[:,2,1]-p[:,0,1])-(p[:,1,1]-p[:,0,1])*(p[:,2,0]-p[:,0,0]);tri[ar>0]=tri[ar>0][:,[0,2,1]]
+rim=(pts[:,0]<B[0]+130)|(pts[:,0]>B[1]-130)|(pts[:,1]<B[2]+130)|(pts[:,1]>B[3]-130);tri=tri[~rim[tri].all(1)]   # no slivers standing on edge around the rim
 say('triangles',len(tri))
 np.savez('tin.npz',pts=pts,Y=Y,tri=tri,realh=realh,lon=lon,lat=lat,D=D,I=I,SD=SD)
 import pickle;pickle.dump(dict(edge=edge,prof=prof,TUN=TUN,SHED=SHED,BRIDGE=BRIDGE,fin=fin,bank=bank,sh=sh,HW=HW,START=START),open('edge.pkl','wb'))
