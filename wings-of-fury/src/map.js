@@ -59,7 +59,7 @@ export const MAPS = {
 };
 
 export function makeMap(id) {
-  const D = MAPS[id], S = D.seed, R = D.river, m = { id, name: D.name, seed: S, river: R, zones: [], roads: [], paved: [], items: [], villages: [], objectives: [], stations: [], spawns: [], supply: [], col: new Colliders(), sky: 0 };
+  const D = MAPS[id], S = D.seed, R = D.river, m = { id, name: D.name, seed: S, river: R, zones: [], roads: [], paved: [], items: [], villages: [], objectives: [], stations: [], spawns: [], supply: [], quads: [], pads: [], col: new Colliders(), sky: 0 };
   const rz = x => R.z + R.a * Math.sin(x * R.f + R.p) + R.b * Math.sin(x * R.g + R.q), rs = x => R.a * R.f * Math.cos(x * R.f + R.p) + R.b * R.g * Math.cos(x * R.g + R.q);
   m.riverZ = rz; m.riverDist = (x, z) => { const s = rs(x); return Math.abs(z - rz(x)) / Math.sqrt(1 + s * s); };
   D.layout(m, 0);
@@ -173,9 +173,10 @@ function ironValley(m, step) {
   objective(m, 'ammo', 238, -190, [{ x: -24, z: 0, w: 15, l: 24, h: 6.5 }, { x: 0, z: -4, w: 15, l: 24, h: 6.5 }, { x: 24, z: 0, w: 15, l: 24, h: 6.5 }]);
   objective(m, 'radar', 245, 45, [{ x: 0, z: 0, w: 9, l: 9, h: 7 }, { x: 0, z: 0, y: 7, r: 5.5, h: 11, low: .1 }, { x: 11, z: 5, w: 6, l: 9, h: 3.6 }]);
   objective(m, 'hq', 5, -60, [{ x: 0, z: 0, w: 34, l: 20, h: 10, low: 3 }, { x: -11, z: 2, y: 10, w: 10, l: 12, h: 5, low: .1 }, { x: 21, z: 3, w: 9, l: 13, h: 5, low: 2 }]);
-  /* eight guns */
+  /* thirteen guns. The two 88s reach the high bombers, everything else covers the low ones */
   station(m, 'light', -120, -92, 0); station(m, 'light', 112, 100, Math.PI); station(m, 'light', 118, -222, H * .4); station(m, 'light', -205, 86, H);
   station(m, 'medium', -300, -52, H); station(m, 'medium', 312, -62, -H); station(m, 'medium', 58, 44, 0); station(m, 'heavy', -36, -226, 0);
+  station(m, 'heavy', 92, 298, Math.PI); station(m, 'light', -96, 298, Math.PI); station(m, 'medium', 352, 186, -H); station(m, 'medium', -352, -160, H); station(m, 'light', 286, -256, -H);
   /* living and working buildings */
   for (const [x, z, r] of [[-86, -158, 0], [-54, -158, 0], [-22, -158, 0], [36, -158, 0], [68, -158, 0], [100, -158, 0]]) P('barracks', x, z, r, { w: 11, l: 28, h: 3.8, rh: 2.9 });
   P('barracks', -112, 34, H, { w: 13, l: 34, h: 4.2, rh: 3.2 }); P('barracks', -262, 40, 0, { w: 11, l: 28, h: 3.8, rh: 2.9 }); P('barracks', -286, 40, 0, { w: 11, l: 28, h: 3.8, rh: 2.9 });
@@ -211,6 +212,10 @@ function ironValley(m, step) {
   for (const [x, z, v, s] of [[-140, -140, 0, .8], [-140, -170, 0, .7], [130, -150, 0, .8], [-130, 4, 2, .7], [-90, 4, 2, .7], [-40, -84, 0, .7], [50, -72, 0, .6], [-300, -10, 0, .9], [-310, -290, 0, 1], [-280, -298, 1, .9], [-240, -300, 0, .9], [280, -295, 1, .9], [320, -290, 0, 1], [0, -290, 0, .9], [60, -300, 1, .8], [-100, -296, 0, 1], [350, 60, 0, .9], [360, 90, 0, .8], [-370, 130, 0, .9], [20, 20, 2, .6], [-250, 90, 0, .8], [340, -200, 0, .9], [-360, -120, 0, .9]]) P('tree', x, z, 0, { v, s });
   { const x = 330, z = m.riverZ(330); P('bridge', x, z, .18, { l: 96, y: m.river.y + 3.2 }); }
   village(m); m.trails = []; { const N = [...m.stations.map(q => [q.x, q.z]), ...m.objectives.map(q => [q.x, q.z + q.r * .7]), [-128, 14], [128, -52], [-190, -80], [60, 76], [190, -140], [-340, 78], [-20, -280], [340, -170], [240, 140], [-290, 140]]; N.forEach((a, i) => N.map((b, j) => [Math.hypot(a[0] - b[0], a[1] - b[1]), j]).sort((p, q) => p[0] - q[0]).slice(1, 4).forEach(([d, j]) => { if (j > i || d > 150) m.trails.push([...a, ...N[j]]); })); }
+  /* fighters the base can scramble: parked on the grass beside the runway, nose toward it */
+  for (const [x, plane] of [[-262, 'yak9'], [-168, 'p51'], [168, 'bf109'], [262, 'p51']]) m.pads.push({ i: m.pads.length, x, z: 206, y: m.h(x, 206), yaw: Math.PI, plane });
+  /* four-wheelers, near where people come in and near the far guns */
+  for (const [x, z, yaw] of [[10, -14, H], [-121, 7, 0], [121, -57, 0], [-183, -86, H], [67, 82, 0], [184, -147, H], [-60, 186, H], [210, 192, -H], [-214, 192, H], [330, -40, 0]]) m.quads.push({ i: m.quads.length, x, z, y: m.h(x, z), yaw });
   m.spawns = [[4, -22, Math.PI], [-128, 14, H], [128, -52, -H], [-190, -80, 0], [60, 76, Math.PI], [190, -140, 0]];
   m.supply = [{ x: -2350, y: 430, z: -350 }, { x: 2350, y: 430, z: -200 }]; m.center = { x: 0, y: 42, z: 0 };
 }

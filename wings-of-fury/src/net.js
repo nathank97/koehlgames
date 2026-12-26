@@ -12,6 +12,8 @@ export function makeRoster(cfg, seats) {
   const N = ['us', 'su', 'de'], out = seats.map(s => ({ name: s.name, nation: s.nation, type: s.type, team: s.team | 0, human: true, pid: s.pid, tok: s.tok })); let b = 0; const bot = team => out.push({ name: BOTN[b++ % BOTN.length], nation: N[(b + out.length) % 3], type: cfg.mode === 'base' && team === 0 ? (b % 3 === 2 ? 'fighter' : 'bomber') : 'fighter', team, human: false, bot: true, diff: cfg.diff });
   if (cfg.mode === 'dogfight' && cfg.ffa) { while (cfg.fill && out.length < cfg.size || out.length < 2) bot(0); out.forEach((o, i) => { o.team = i; }); }
   else for (const t of [0, 1]) { const per = Math.max(1, Math.min(3, cfg.fill ? Math.ceil(cfg.size / 2) : 1)); while (out.filter(o => o.team === t).length < per) bot(t); }
+  /* somebody wants to be a gunner: make sure a teammate brings a big bomber */
+  if (!(cfg.mode === 'dogfight' && cfg.ffa)) for (const t of cfg.mode === 'base' ? [0] : [0, 1]) if (out.some(o => o.team === t && o.type === 'gunner') && !out.some(o => o.team === t && o.type === 'heavy')) { const b = out.find(o => o.team === t && o.bot); if (b) b.type = 'heavy'; }
   return out;
 }
 /* fill in the numbers that depend on who is playing */
@@ -29,8 +31,8 @@ export function unpack(D, o) {
 }
 /* a position arrived for somebody else. Returns false if it makes no sense. */
 export function feed(w, e, s, check) {
-  if (!e || !e.alive || (e.kind === 'plane') !== s.pl || (e.lf & 63) !== s.lf || !isFinite(s.p.x + s.p.y + s.p.z)) return true; const B = e.buf, l = B[B.length - 1]; if (l && s.t <= l.t) return true; if (check && l && s.t - l.t < 2) { const far = l.p.distanceTo(s.p), ok = (s.pl ? 260 : 26) * (s.t - l.t) + (s.pl ? 90 : 14); if (far > ok) return false; }
-  B.push(s); if (B.length > 24) B.shift(); if (B.length === 1) { e.p.copy(s.p); e.v.copy(s.v); if (s.pl) e.q.copy(s.q); } if (!s.pl) e.cr = s.cr; else if (!w.isHost) { e.rk = s.rk; e.bm = s.bm; } e.raw = s; if (w.isHost) { e.hist.push({ t: s.t, p: s.p }); if (e.hist.length > 40) e.hist.shift(); } return true;
+  if (!e || !e.alive || (e.kind === 'plane') !== s.pl || (e.lf & 63) !== s.lf || !isFinite(s.p.x + s.p.y + s.p.z)) return true; const B = e.buf, l = B[B.length - 1]; if (l && s.t <= l.t) return true; if (check && l && s.t - l.t < 2 && e.kind !== 'gunner') { const far = l.p.distanceTo(s.p), ok = (s.pl ? 260 : 26) * (s.t - l.t) + (s.pl ? 90 : 14); if (far > ok) return false; }
+  B.push(s); if (B.length > 24) B.shift(); if (B.length === 1 && e.kind !== 'gunner') { e.p.copy(s.p); e.v.copy(s.v); if (s.pl) e.q.copy(s.q); } if (!s.pl) e.cr = s.cr; else if (!w.isHost) { e.rk = s.rk; e.bm = s.bm; } e.raw = s; if (w.isHost) { e.hist.push({ t: s.t, p: s.p }); if (e.hist.length > 40) e.hist.shift(); } return true;
 }
 
 export class Net {

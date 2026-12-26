@@ -5,7 +5,7 @@
  * Speeds are written the way the pilot sees them (km/h). The world runs slower than real life so fights stay close:
  * SHOW_KMH is how many "shown" km/h make 1 meter per second in the world.
  */
-export const VERSION = 1;              // bump when online messages change, so old and new copies don't mix
+export const VERSION = 2;              // bump when online messages change, so old and new copies don't mix
 export const SHOW_KMH = 5.6;
 export const TICK = 1 / 60;            // rules step
 
@@ -16,6 +16,7 @@ export const NATIONS = {
 };
 
 /* top: level top speed. accel: engine pull. turn/roll/yaw: degrees per second at best speed. climb: under 1 climbs better.
+ * heavy: a big four-engine type. turrets: where its two gun turrets sit on the model (meters), and how far down and up they reach (degrees).
  * dive: over 1 gains more speed in a dive. bars: the 1 to 10 bars on the aircraft screen. */
 export const PLANES = {
   p51: { name: 'P-51D Mustang', nation: 'us', type: 'fighter', hp: 1000, top: 650, accel: 13.5, turn: 50, roll: 165, yaw: 17, climb: 1.08, dive: 1.12, stall: 190, boost: 1.2, size: 1, engine: 'merlin',
@@ -29,9 +30,20 @@ export const PLANES = {
   pe2: { name: 'Pe-2', nation: 'su', type: 'bomber', hp: 2500, top: 480, accel: 10.4, turn: 36, roll: 112, yaw: 14, climb: 1.05, dive: 1.18, stall: 160, boost: 1.2, size: 1.35, engine: 'klimov', bombs: 6, bombDmg: 1320,
     blurb: 'The quick one. Six heavy bombs and the best dive of the bombers.', bars: { speed: 6, turn: 5, tough: 7, guns: 5, bombs: 7 } },
   ju88: { name: 'Ju 88 A', nation: 'de', type: 'bomber', hp: 2850, top: 440, accel: 9.5, turn: 31, roll: 92, yaw: 13, climb: 1.12, dive: 1.1, stall: 155, boost: 1.18, size: 1.5, engine: 'jumo', bombs: 8, bombDmg: 1120,
-    blurb: 'A bit of everything: good speed, eight bombs, solid armor.', bars: { speed: 5, turn: 4, tough: 8, guns: 5, bombs: 8 } }
+    blurb: 'A bit of everything: good speed, eight bombs, solid armor.', bars: { speed: 5, turn: 4, tough: 8, guns: 5, bombs: 8 } },
+  b17: { name: 'B-17 Flying Fortress', short: 'B-17', nation: 'us', type: 'bomber', heavy: true, hp: 5600, top: 325, accel: 5.6, turn: 14, roll: 34, yaw: 7, climb: 1.3, dive: .95, stall: 135, boost: 1.12, size: 2.2, engine: 'cyclone', bombs: 24, bombDmg: 1150,
+    turrets: [{ at: [0, 1.62, -4.5], min: -4, max: 86 }, { at: [0, -1.3, 1.5], min: -88, max: 4 }],
+    blurb: 'Twenty-four bombs, enough for more than one target a run. Slow, so stay high and bring a gunner.', bars: { speed: 2, turn: 1, tough: 10, guns: 4, bombs: 10 } },
+  pe8: { name: 'Pe-8', nation: 'su', type: 'bomber', heavy: true, hp: 5200, top: 340, accel: 6, turn: 15.5, roll: 37, yaw: 7.5, climb: 1.25, dive: 1, stall: 138, boost: 1.13, size: 2.25, engine: 'klimov', bombs: 18, bombDmg: 1500,
+    turrets: [{ at: [0, 1.75, 2.6], min: -4, max: 86 }, { at: [0, -1.35, .2], min: -88, max: 4 }],
+    blurb: 'Fewer bombs than the Fortress, but each one hits harder. Big, slow and hard to miss.', bars: { speed: 3, turn: 2, tough: 9, guns: 4, bombs: 10 } },
+  he177: { name: 'He 177 Greif', short: 'He 177', nation: 'de', type: 'bomber', heavy: true, hp: 4900, top: 360, accel: 6.6, turn: 17, roll: 42, yaw: 8, climb: 1.2, dive: 1.08, stall: 142, boost: 1.15, size: 2.1, engine: 'jumo', bombs: 16, bombDmg: 1600,
+    turrets: [{ at: [0, 1.5, -2.2], min: -4, max: 86 }, { at: [0, -1.25, 1.2], min: -88, max: 4 }],
+    blurb: 'The quickest of the big ones, with sixteen heavy bombs. A little less armor.', bars: { speed: 3, turn: 2, tough: 8, guns: 4, bombs: 9 } }
 };
-export const planeFor = (nation, type) => Object.keys(PLANES).find(k => PLANES[k].nation === nation && PLANES[k].type === (type === 'b' || type === 'bomber' ? 'bomber' : 'fighter'));
+/* 'fighter', 'bomber' or 'heavy' */
+export const classOf = P => P.heavy ? 'heavy' : P.type;
+export const planeFor = (nation, type) => Object.keys(PLANES).find(k => PLANES[k].nation === nation && classOf(PLANES[k]) === (type === 'bomber' || type === 'heavy' ? type : 'fighter'));
 
 export const FLIGHT = {
   gravity: 9.8, idle: .28,             // idle: engine pull left at zero throttle
@@ -56,16 +68,25 @@ export const WEAPONS = {
   mp40: { name: 'MP40', dmg: 15.5, rate: 9, mag: 32, reload: 1.9, speed: 580, life: .78, far: 190, floor: .4, spread: .0105, aim: .0045, kick: .008, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: 1.1 },
   aaLight: { dmg: 22, rate: 15, speed: 820, life: .95, far: 480, floor: .45, spread: .0045, heat: 6.5, cool: 3.6, crit: 1.4, vsObj: 0, vsSta: 0, vsMan: 1, reach: .8 },
   aaMedium: { dmg: 80, rate: 5, speed: 640, life: 1.55, far: 700, floor: .6, spread: .0035, mag: 40, reload: 2.8, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 1, reach: 2.4, burst: 1 },
-  flak: { dmg: 760, speed: 760, life: 3.4, radius: 58, fuse: 26, gap: 3.4, vsObj: 0, vsSta: 0, vsMan: 0, vsAir: 1 }
+  /* the 88. The gun crew sets each shell to burst at the height of the plane you are aiming at. arm: it will not burst lower than this above the ground */
+  flak: { dmg: 1900, speed: 950, life: 5.2, radius: 78, fuse: 30, gap: 6, drop: 2, arm: 110, cone: 11, vsObj: 0, vsSta: 0, vsMan: 0, vsAir: 1 },
+  /* the two turrets on a heavy bomber: with a player on them, and with the plane's own crew when nobody is */
+  turret: { dmg: 19, rate: 17, speed: 760, life: 1.15, far: 420, floor: .5, spread: .0042, heat: 6.5, cool: 3.4, crit: 1.5, vsObj: 0, vsSta: .3, vsMan: 14, reach: .8 },
+  crew: { dmg: 9, rate: 8, speed: 740, life: .95, far: 350, floor: .4, spread: .022, crit: 1.3, vsObj: 0, vsSta: 0, vsMan: 0, reach: .6, see: 620, on: .8, off: 1.1 }
 };
+export const TURRET = { slew: 150, zoom: 1.7, names: ['top turret', 'belly gun'] };
 
 export const LOADOUT = { fighterRockets: 6, dogfightRocketRefill: 24, dogfightBombRefill: 28 };
 
 export const STATIONS = {
   light: { name: 'Twin machine gun', weapon: 'aaLight', hp: 750, reach: 5.9, slew: 120, minEl: -8, maxEl: 86, zoom: 1.8 },
   medium: { name: '20 mm cannon', weapon: 'aaMedium', hp: 1000, reach: 5.9, slew: 68, minEl: -5, maxEl: 84, zoom: 2.4 },
-  heavy: { name: '88 mm flak', weapon: 'flak', hp: 1700, reach: 8.2, slew: 30, minEl: 3, maxEl: 80, zoom: 3 }
+  heavy: { name: '88 mm flak', weapon: 'flak', hp: 1700, reach: 8.2, slew: 26, minEl: 3, maxEl: 82, zoom: 3.4 }
 };
+/* four-wheelers. Speeds in meters per second. home: seconds left alone before one goes back to its parking spot */
+export const QUAD = { top: 17.5, back: 5, acc: 10, brake: 24, turn: 120, reach: 3.2, home: 45, radius: .8 };
+/* the base's own fighters. ready: seconds until a new one is rolled out. roll: engine pull on the ground compared with in the air */
+export const PADS = { ready: 45, reach: 7.5, roll: .6, gear: 1.95, shield: 4 };
 export const STATION_REPAIR = 45;
 export const STATION_COVER = .4;       // share of damage a gunner takes while manning a gun
 
@@ -81,10 +102,10 @@ export const CRASH_INTO_OBJECTIVE = 180; // damage a crashing plane does to a bu
 export const SOLDIER = { hp: 100, respawn: 5, walk: 4.8, sprint: 8.8, crouch: 2.6, aimWalk: 3.2, jump: 5.4, gravity: 14, radius: .36, height: 1.82, low: 1.25, regenDelay: 6, regen: 9, leash: 950 };
 
 export const DOGFIGHT = { kills: 10, minutes: 10, respawn: 5, killOptions: [5, 10, 15, 25], minuteOptions: [5, 10, 15, 20], spawnRing: 1500, spawnLow: 320, spawnHigh: 850, assist: .15, assistTime: 14 };
-export const BASE = { minutes: 15, minuteOptions: [10, 15, 20], planes: 5, planeOptions: [3, 5, 10], respawn: 8, supplyRadius: 230, supplyWait: 4, spawnDist: 2700, spawnLow: 420, spawnHigh: 680 };
+export const BASE = { minutes: 15, minuteOptions: [10, 15, 20], planes: 5, planeOptions: [3, 5, 10], respawn: 8, supplyRadius: 230, supplyWait: 4, spawnDist: 2700, spawnLow: 420, spawnHigh: 680, heavyLow: 1000, heavyHigh: 1200, gunnerWait: 2.5 };
 
 /* Buildings get tougher or weaker so odd-sized teams stay fair: by number of attackers, then by who has more people. */
-export const FAIR = { attackers: [1, .95, 1.45, 1.7, 1.9], moreAttackers: 1.22, fewerAttackers: 1.1 };
+export const FAIR = { attackers: [1, 1.08, 1.45, 1.7, 1.9], moreAttackers: 1.18, fewerAttackers: 1.16 };
 export const targetScale = (attackers, defenders) => FAIR.attackers[Math.min(4, attackers)] * (attackers > defenders ? FAIR.moreAttackers : attackers < defenders ? FAIR.fewerAttackers : 1);
 /* planes per attacker the lobby suggests */
 export const suggestPlanes = (attackers, defenders) => attackers < defenders ? 10 : attackers > defenders ? 3 : 5;

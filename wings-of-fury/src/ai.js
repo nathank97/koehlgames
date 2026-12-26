@@ -1,7 +1,7 @@
 /* Computer pilots and gunners. They use the same controls and the same physics as people, see only so far, notice things late,
  * and their aim wanders, so they can be fooled and they miss. */
 import { V3, DEG, clamp, lerp, damp, rand, pick, smooth, fwd, upv, leadPoint, dirYP, yawOf, pitchOf, wrapPi } from './util.js';
-import { BOTS, WEAPONS, FLIGHT, SHOW_KMH, BASE, NATIONS } from './config.js';
+import { BOTS, WEAPONS, FLIGHT, SHOW_KMH, BASE, NATIONS, PADS } from './config.js';
 import { predictBomb } from './ballistics.js';
 
 const _a = new V3(), _b = new V3(), _c = new V3(), _f = new V3(), Z = new V3();
@@ -10,19 +10,30 @@ export class Bots {
   think(e, dt) {
     const B = BOTS[e.diff] || BOTS.normal; let s = e.ai; if (!s || s.n !== e.dn) { s = e.ai = { n: e.dn, mode: 'look', tgt: null, t: rand(0, .3), err: new V3(), errTo: new V3(), errT: 0, seen: 0, burst: 0, rest: rand(.2, 1), evade: 0, side: Math.random() < .5 ? 1 : -1, wp: null, path: null, stuck: 0, run: null }; if (this.w.cfg.mode === 'base' && e.team === 0) this.choose(e); }
     if ((s.errT -= dt) <= 0) { s.errT = rand(.35, .9); s.errTo.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(B.aim * DEG); } s.err.lerp(s.errTo, damp(3.2, dt));
-    if (e.kind === 'plane') this.fly(e, s, B, dt); else this.guard(e, s, B, dt);
+    if (e.kind === 'plane') this.fly(e, s, B, dt); else if (e.kind === 'gunner') this.gunner(e, s, B, dt); else this.guard(e, s, B, dt);
   }
-  /* bomber or fighter for the next plane */
-  choose(e) { e.pickY = Math.random() < .62 ? 'bomber' : 'fighter'; }
+  /* what to fly next. If a teammate wants to be a gunner, bring a big one. Out of planes: go and gun for somebody */
+  choose(e) {
+    const M = this.w.ents.filter(o => o && o !== e && o.team === e.team && !o.gone); if (M.some(o => o.human && o.pickY === 'gunner')) { e.pickY = 'heavy'; return; }
+    if (e.left <= 1 && M.some(o => (o.pickY || o.type) === 'heavy' && !o.out)) { e.pickY = 'gunner'; return; } const r = Math.random(); e.pickY = r < .34 ? 'fighter' : r < .74 ? 'bomber' : 'heavy';
+  }
+  /* on a heavy bomber's guns: shoot at whoever is closest, and swap guns when he goes over or under */
+  gunner(e, s, B, dt) {
+    const w = this.w, c = e.ctl, r = w.ents[e.ride]; c.fire = false; if (!r || !r.alive || !r.P) return; s.t -= dt; if (s.t <= 0) { s.t = rand(.25, .5); let best = null, bd = 900; for (const o of w.ents) if (o && o.alive && o.kind === 'plane' && w.foes(o, e) && !o.gnd) { const d = o.p.distanceTo(r.p) * (o === s.tgt ? .8 : 1); if (d < bd) { bd = d; best = o; } } if (best !== s.tgt) { s.tgt = best; s.seen = w.t + B.react * rand(.6, 1.3); } }
+    const t = s.tgt; if (!t || !t.alive || w.t < s.seen) { fwd(r.q, _a).negate(); _a.y = e.tur ? -.2 : .2; c.aim.lerp(_a.normalize(), damp(2, dt)).normalize(); return; }
+    w.turretAt(r, e.tur, _a); leadPoint(_a, r.v, t.p, t.v, WEAPONS.turret.speed, _b); _c.copy(_b).sub(_a).normalize().addScaledVector(s.err, 1.3).normalize(); c.aim.lerp(_c, damp(lerp(4, 8, B.turn), dt)).normalize(); if (e.blind && w.t > (s.swT || 0)) { s.swT = w.t + 1.2; w.claim(e, { c: 'tur' }); }
+    const v = w.tv(r)[e.tur]; dirYP(v.yaw, v.pitch, _f).applyQuaternion(r.q); if (_f.angleTo(_c) < B.hold * DEG * 1.3 && t.p.distanceTo(_a) < 720) { s.rest -= dt; if (s.rest <= 0) { c.fire = e.heat < .85; s.burst += dt; if (s.burst > (s.bl || 1)) { s.burst = 0; s.bl = rand(...B.burst) * 1.4; s.rest = rand(...B.rest); } } }
+  }
 
   /* ------------------------------ pilots ------------------------------ */
   fly(e, s, B, dt) {
     const w = this.w, c = e.ctl, m = w.map; c.fire = c.rocket = c.bomb = false; c.roll = c.yaw = 0; c.thr = 1; c.boost = false; s.t -= dt; s.evade -= dt; fwd(e.q, _f);
+    if (e.gnd) { /* full power, straight ahead, and up */ s.off = 5; c.aim.set(_f.x, 0, _f.z).normalize(); c.aim.y = e.gv > e.P.stall / SHOW_KMH * 1.15 ? .22 : 0; c.aim.normalize(); return; } if (s.off > 0) { s.off -= dt; c.aim.set(_f.x, 0, _f.z).normalize(); c.aim.y = .3; c.aim.normalize(); return; }
     if (s.t <= 0) { s.t = rand(.25, .5); this.look(e, s, B); if (e.hurtT && w.t - e.hurtT < .6 && s.evade < -3 && Math.random() < B.evade) { s.evade = rand(1.2, 2.6); s.side *= -1; s.jink = rand(.4, 1.2); } }
     const want = _c; let fast = 1;
     if (s.evade > 0 && !(s.mode === 'run' && e.P.type === 'bomber')) { /* break hard to one side, weaving */
       const k = Math.sin(w.t * 2.2 + s.jink * 9); want.set(-_f.z * s.side, k * .55, _f.x * s.side).multiplyScalar(1.1).add(_f).normalize(); c.boost = true;
-    } else if (w.cfg.mode === 'base') fast = this.strike(e, s, B, dt, want); else fast = this.duel(e, s, B, dt, want);
+    } else if (w.cfg.mode === 'base' && e.team === 0 && !(e.P.type === 'fighter' && s.tgt && s.tgt.alive && s.tgt.p.distanceTo(e.p) < 800)) fast = this.strike(e, s, B, dt, want); else fast = this.duel(e, s, B, dt, want);
     /* never fly into the ground: look a few seconds ahead, and leave room to pull out of a dive */
     const v = e.v.length(), g = m.h(e.p.x, e.p.z), low = s.floor ?? 45, R = v / (e.P.turn * DEG * .72), down = Math.max(0, -e.v.y / v), room = R * (1 - Math.sqrt(1 - down * down)) * 1.25 + down * v * .35; let worst = e.p.y - g - low * .6 - room;
     for (const t of [.6, 1.2, 2, 3, 4.2]) { const y = e.p.y + e.v.y * t * (down > .2 ? .55 : 1); worst = Math.min(worst, y - m.h(e.p.x + e.v.x * t, e.p.z + e.v.z * t) - low * (1 - t * .1)); }
@@ -34,7 +45,7 @@ export class Bots {
   }
   look(e, s, B) {
     const w = this.w; let best = null, bs = 1e9; fwd(e.q, _f);
-    for (const o of w.ents) { if (!o || !o.alive || !w.foes(o, e) || o.kind !== 'plane' && e.team !== 1) continue; if (o.kind !== e.kind && e.kind === 'plane') continue; const d = o.p.distanceTo(e.p); if (d > B.see * (o === s.tgt ? 1.5 : 1)) continue; _a.copy(o.p).sub(e.p).normalize(); const front = _a.dot(_f); if (front < -.35 && d > 420 && o !== s.tgt) continue; const k = d * (1.5 - front * .6) * (o === s.tgt ? .7 : 1) * lerp(.75, 1, o.hp / o.max) * (o.prot > 0 ? 1.6 : 1); if (k < bs) { bs = k; best = o; } }
+    for (const o of w.ents) { if (!o || !o.alive || !w.foes(o, e) || o.kind !== 'plane' && e.team !== 1) continue; if (o.kind !== e.kind && e.kind === 'plane' || o.gnd) continue; const d = o.p.distanceTo(e.p); if (d > B.see * (o === s.tgt ? 1.5 : o.P.heavy ? 1.4 : 1)) continue; _a.copy(o.p).sub(e.p).normalize(); const front = _a.dot(_f); if (front < -.35 && d > 420 && o !== s.tgt) continue; const k = d * (1.5 - front * .6) * (o === s.tgt ? .7 : 1) * lerp(.75, 1, o.hp / o.max) * (o.prot > 0 ? 1.6 : 1); if (k < bs) { bs = k; best = o; } }
     if (best !== s.tgt) { s.tgt = best; s.seen = best ? w.t + B.react * rand(.6, 1.3) : 0; } if (best) { s.lastSeen = best.p.clone(); s.lastT = w.t; }
   }
   duel(e, s, B, dt, want) {
@@ -55,7 +66,7 @@ export class Bots {
     _b.copy(t.v).sub(e.v); _a.copy(t.p).sub(e.p); const ca = -_a.dot(_b) / (_b.lengthSq() || 1); if (ca > 0 && ca < 1.4) { _a.addScaledVector(_b, ca); const miss = _a.length(); if (miss < 26) want.addScaledVector(_a.divideScalar(-(miss || 1)), .8 * (1 - miss / 26) + .15).normalize(); }
     const closing = -_b.copy(t.v).sub(e.v).dot(_a.copy(t.p).sub(e.p).normalize());
     s.rest -= dt; if (off < B.hold * DEG * 1.5 && d < 640) { s.stale = 0; if (s.rest <= 0) { c.fire = !(e.heat > .82); s.burst += dt; if (s.burst > (s.bl || .8)) { s.burst = 0; s.bl = rand(...B.burst); s.rest = rand(...B.rest); } } if (e.rk > 0 && d < 330 && d > 120 && off < 1.6 * DEG && Math.random() < dt * .5) c.rocket = true; }
-    c.boost = d > 420 && off < .5 || off > 1.4 && e.boost > .5; if (e.p.y - m.h(e.p.x, e.p.z) > 750) { want.y -= .35; want.normalize(); } return d < 260 && closing > 12 ? .35 : off > .7 && d < 420 && !(s.limK > .8) ? .3 : 1;
+    c.boost = d > 420 && off < .5 || off > 1.4 && e.boost > .5; if (e.p.y - m.h(e.p.x, e.p.z) > Math.max(750, t.p.y - m.h(t.p.x, t.p.z) + 200)) { want.y -= .35; want.normalize(); } return d < 260 && closing > 12 ? .35 : off > .7 && d < 420 && !(s.limK > .8) ? .3 : 1;
   }
   strike(e, s, B, dt, want) {
     const w = this.w, m = w.map, c = e.ctl, bomber = e.P.type === 'bomber', dry = bomber ? e.bm <= 0 : e.rk <= 0 && s.guns > 2;
@@ -64,16 +75,16 @@ export class Bots {
     if (!s.run) { /* pick what to hit next: a building, or a gun that is shooting back */
       const live = m.objectives.filter((_, i) => !w.obj[i].dead); if (!live.length) { want.copy(_f); return .8; }
       const o = live.map(q => [w.obj[q.i].hp / w.obj[q.i].max * 500 + rand(0, 500) + Math.hypot(q.x - e.p.x, q.z - e.p.z) * .1, q]).sort((a, b) => a[0] - b[0])[0][1]; let g = null; if (!bomber && Math.random() < .5) g = pick(m.stations.filter((_, i) => w.sta[i].occ >= 0 && !(w.sta[i].back > 0))) || null;
-      s.run = { o: g || o, gun: !!g, phase: 'line', off: rand(-14, 14), alt: bomber ? rand(170, 330) : rand(190, 300) }; s.mode = 'run'; const dx = e.p.x - s.run.o.x, dz = e.p.z - s.run.o.z, L = Math.hypot(dx, dz) || 1, far = L > 1100 ? L : 1500, a = Math.atan2(dz, dx) + rand(-.5, .5); s.run.start = new V3(s.run.o.x + Math.cos(a) * far, m.y0 || 42 + s.run.alt, s.run.o.z + Math.sin(a) * far); if (L > 1100) s.run.phase = 'in';
+      s.run = { o: g || o, gun: !!g, phase: 'line', off: rand(-14, 14), alt: e.P.heavy ? rand(820, 1020) : bomber ? rand(170, 330) : rand(190, 300) }; s.mode = 'run'; const dx = e.p.x - s.run.o.x, dz = e.p.z - s.run.o.z, L = Math.hypot(dx, dz) || 1, far = L > 1100 ? L : 1500, a = Math.atan2(dz, dx) + rand(-.5, .5); s.run.start = new V3(s.run.o.x + Math.cos(a) * far, m.y0 || 42 + s.run.alt, s.run.o.z + Math.sin(a) * far); if (L > 1100) s.run.phase = 'in';
     }
     const R = s.run, o = R.o, dx = o.x - e.p.x, dz = o.z - e.p.z, L = Math.hypot(dx, dz), ty = m.h(o.x, o.z);
     if (R.gun ? w.sta[o.i].back > 0 : w.obj[o.i].dead) { s.run = null; want.copy(_f); return 1; }
     if (R.phase === 'line') { want.copy(R.start).sub(e.p).normalize(); if (e.p.distanceTo(R.start) < 380 || L > 1500) R.phase = 'in'; c.boost = true; return 1; }
-    if (R.phase === 'out') { want.set(R.dx, .22, R.dz).normalize(); if (e.p.y - ty > 420) want.y = 0; R.t -= dt; c.boost = true; if (R.t <= 0 || L > 1250) s.run = null; return 1; }
+    if (R.phase === 'out') { want.set(R.dx, .22, R.dz).normalize(); if (e.p.y - ty > (e.P.heavy ? 900 : 420)) want.y = 0; R.t -= dt; c.boost = true; if (R.t <= 0 || L > 1250) s.run = null; return 1; }
     const flee = t => { R.phase = 'out'; R.t = t; const a = Math.atan2(_f.z, _f.x) + rand(-.6, .6); R.dx = Math.cos(a); R.dz = Math.sin(a); };
     if (bomber) {
       s.floor = 60; /* they judge the drop by eye, so every run is a bit off */ if (!R.off2) R.off2 = [rand(-1, 1) * B.bomb * 1.5, rand(-1, 1) * B.bomb * 1.5]; const T = predictBomb(e.p, e.v, m, _a); _a.x += R.off2[0]; _a.z += R.off2[1]; const along = (o.x - _a.x) * _f.x + (o.z - _a.z) * _f.z; want.set(dx + s.err.x * L * .5, 0, dz + s.err.z * L * .5).normalize(); want.y = clamp((ty + R.alt - e.p.y) / 260, -.45, .35); want.normalize();
-      const reach = o.r * .85 + 6, side = Math.abs((o.x - _a.x) * _f.z - (o.z - _a.z) * _f.x); if (side < reach && Math.abs(along) < reach + 12) { c.bomb = true; R.hit = true; } else if (along < -reach - 25 || L < 50) { flee(rand(6, 9)); } return 1;
+      const reach = o.r * .85 + 6, side = Math.abs((o.x - _a.x) * _f.z - (o.z - _a.z) * _f.x); if (side < reach && along < reach + 12 + (e.P.heavy ? 28 : 0) && along > -reach - 12) { c.bomb = true; R.hit = true; } else if (along < -reach - 25 || L < 50 && !e.P.heavy) { flee(rand(6, 9)); } return 1;
     }
     /* fighters dive in with rockets and guns, then pull out */
     s.floor = 26; _b.set(o.x + R.off * .4, ty + (R.gun ? 1.5 : Math.min(6, (o.top || ty + 6) - ty) * .6), o.z + R.off * .4); if (L > 780) { want.set(dx, clamp((ty + R.alt - e.p.y) / 3, -200, 200), dz).normalize(); return 1; }
@@ -90,17 +101,21 @@ export class Bots {
       const S = m.stations[e.sta], st = w.sta[e.sta], W = WEAPONS[S.weapon]; s.idle = t ? 0 : (s.idle || 0) + dt; if (s.idle > 14 && Math.random() < dt * .1) { w.claim(e, { c: 'sta', i: -1 }); s.avoid = e.sta; s.avoidT = w.t + 25; return; }
       if (!ready) { _a.set(Math.sin(w.t * .3 + e.id), .35, Math.cos(w.t * .3 + e.id)).normalize(); c.aim.lerp(_a, damp(1, dt)).normalize(); return; }
       w.gunTip(e.sta, st.yaw, st.pitch, _a); const d = t.p.distanceTo(_a); leadPoint(_a, Z, t.p, t.v, W.speed, _b); if (S.weapon !== 'flak') _b.y += 2 * (d / W.speed) ** 2; _c.copy(_b).sub(_a).normalize().addScaledVector(s.err, S.weapon === 'flak' ? 1.1 : 1.25).normalize(); s.pw = s.pw || _c.clone(); s.pr = s.pr || new V3(); s.pr.lerp(_a.copy(_c).sub(s.pw).divideScalar(dt), damp(5, dt)); s.pw.copy(_c); w.gunTip(e.sta, st.yaw, st.pitch, _a); if (s.pr.length() < 1.6) _b.copy(_c).addScaledVector(s.pr, .24 * (B.ahead / .4)).normalize(); else _b.copy(_c); c.aim.lerp(_b, damp(lerp(3, 7, B.turn), dt)).normalize();
-      dirYP(st.yaw, st.pitch, _f); const off = _f.angleTo(_c), range = S.weapon === 'flak' ? 2200 : W.speed * W.life * .92; if (off < B.hold * DEG * 1.2 && d < range && !m.col.ray(_a.x, _a.y, _a.z, _a.x + _f.x * 60, _a.y + _f.y * 60, _a.z + _f.z * 60, 'air')) { s.rest -= dt; if (s.rest <= 0) { c.fire = !(st.heat > .85); s.burst += dt; if (s.burst > (s.bl || 1)) { s.burst = 0; s.bl = rand(...B.burst) * 1.5; s.rest = rand(...B.rest); } } }
+      dirYP(st.yaw, st.pitch, _f); const off = _f.angleTo(_c), range = S.weapon === 'flak' ? 3600 : W.speed * W.life * .92; if (off < B.hold * DEG * 1.2 && d < range && (S.weapon !== 'flak' || t.p.y - m.h(t.p.x, t.p.z) > W.arm * .8) && !m.col.ray(_a.x, _a.y, _a.z, _a.x + _f.x * 60, _a.y + _f.y * 60, _a.z + _f.z * 60, 'air')) { s.rest -= dt; if (s.rest <= 0) { c.fire = !(st.heat > .85); s.burst += dt; if (s.burst > (s.bl || 1)) { s.burst = 0; s.bl = rand(...B.burst) * 1.5; s.rest = rand(...B.rest); } } }
       return;
     }
     /* head for a good gun, stopping to shoot at anything low and close */
-    if (!s.goal || w.sta[s.goal.i]?.occ >= 0 || w.sta[s.goal.i]?.back > 0 || w.t > s.goalT) this.station(e, s);
-    if (s.goal) { const g = s.goal, d = Math.hypot(g.x - e.p.x, g.z - e.p.z); if (g.i !== undefined && d < 3) { if (w.t > (s.askT || 0)) { s.askT = w.t + .8; w.claim(e, { c: 'sta', i: g.i }); } } this.walk(e, s, g, dt); }
+    if (!s.goal || s.goal.pad === undefined && w.sta[s.goal.i]?.occ >= 0 || w.sta[s.goal.i]?.back > 0 || w.t > s.goalT) this.station(e, s);
+    if (s.goal) { const g = s.goal, d = Math.hypot(g.x - e.p.x, g.z - e.p.z); if (g.pad !== undefined && d < 5) { if (w.pads[g.pad].back > 0) s.goal = null; else if (w.t > (s.askT || 0)) { s.askT = w.t + .8; w.claim(e, { c: 'pad', i: g.pad }); return; } } else if (g.i !== undefined && d < 3) { if (w.t > (s.askT || 0)) { s.askT = w.t + .8; w.claim(e, { c: 'sta', i: g.i }); } } this.walk(e, s, g, dt); }
     if (ready) { const d = t.p.distanceTo(e.p), W = WEAPONS[NATIONS[e.nation].gun]; if (d < 300) { _a.copy(e.p); _a.y += 1.4; leadPoint(_a, Z, t.p, t.v, W.speed, _b); c.at.copy(_b).addScaledVector(s.err, d * 1.3); _c.copy(c.at).sub(_a); const y = yawOf(_c); const mx = c.mx, mz = c.mz, turn = wrapPi(e.yaw - y); e.yaw += wrapPi(y - e.yaw) * damp(9, dt); e.pitch += (pitchOf(_c) - e.pitch) * damp(9, dt); const cs = Math.cos(-turn), sn = Math.sin(-turn); c.mx = mx * cs - mz * sn; c.mz = mx * sn + mz * cs; c.sprint = false; c.aimDown = true; c.fire = Math.abs(turn) < .3; } } else e.pitch *= .95;
   }
-  watch(e, s, B) { const w = this.w; let best = null, bs = 1e9; for (const o of w.ents) { if (!o || !o.alive || !w.foes(o, e) || o.kind !== 'plane') continue; const d = o.p.distanceTo(e.p); if (d > B.see * 1.1) continue; _a.copy(e.p).sub(o.p).normalize(); const toward = _a.dot(_b.copy(o.v).normalize()), k = d * (1.4 - toward * .5) * (o.P.type === 'bomber' ? .8 : 1) * (o === s.tgt ? .75 : 1) * lerp(.7, 1, o.hp / o.max); if (k < bs) { bs = k; best = o; } } if (best !== s.tgt) { s.tgt = best; s.seen = w.t + B.react * rand(.7, 1.4); } }
+  watch(e, s, B) { const w = this.w; let best = null, bs = 1e9; for (const o of w.ents) { if (!o || !o.alive || !w.foes(o, e) || o.kind !== 'plane') continue; const d = o.p.distanceTo(e.p), big = e.sta >= 0 && w.map.stations[e.sta].type === 'heavy'; if (d > B.see * (big ? 1.9 : 1.1) || !big && o.p.y - e.p.y > 950) continue; _a.copy(e.p).sub(o.p).normalize(); const toward = _a.dot(_b.copy(o.v).normalize()), k = d * (1.4 - toward * .5) * (o.P.heavy && big ? .45 : o.P.type === 'bomber' ? .8 : 1) * (o === s.tgt ? .75 : 1) * lerp(.7, 1, o.hp / o.max); if (k < bs) { bs = k; best = o; } } if (best !== s.tgt) { s.tgt = best; s.seen = w.t + B.react * rand(.7, 1.4); } }
   station(e, s) {
-    const w = this.w, m = w.map; let best = null, bs = 1e9; m.stations.forEach((q, i) => { const S = w.sta[i]; if (S.occ >= 0 || S.back > 0 || i === s.avoid && w.t < s.avoidT) return; if (w.ents.some(o => o && o !== e && o.bot && o.alive && o.ai && o.ai.goal && o.ai.goal.i === i)) return; let k = Math.hypot(q.x - e.p.x, q.z - e.p.z) * (q.type === 'medium' ? .75 : q.type === 'heavy' ? 1.1 : 1) + rand(0, 90); m.objectives.forEach((o, j) => { if (!w.obj[j].dead) k -= Math.max(0, 140 - Math.hypot(o.x - q.x, o.z - q.z)) * .4; }); if (k < bs) { bs = k; best = q; } });
+    const w = this.w, m = w.map, high = w.ents.some(o => o && o.alive && o.kind === 'plane' && o.P.heavy && w.foes(o, e)); let best = null, bs = 1e9;
+    /* some of them scramble a fighter, as long as somebody stays on the guns */
+    if (s.wing === undefined) { const D = w.ents.filter(o => o && o !== e && o.team === e.team && !o.gone); s.wing = Math.random() < (high ? .5 : .3) && !D.some(o => o.bot && (o.kind === 'plane' && o.alive || o.ai && o.ai.wing)) && (D.length > 0 || Math.random() < .4); }
+    if (s.wing) { const P = m.pads.filter((_, i) => !(w.pads[i].back > 0)).sort((a, b) => Math.hypot(a.x - e.p.x, a.z - e.p.z) - Math.hypot(b.x - e.p.x, b.z - e.p.z))[0]; if (P) { s.goalT = w.t + 45; s.path = null; s.goal = { pad: P.i, x: P.x + 3.6, z: P.z }; return; } }
+    m.stations.forEach((q, i) => { const S = w.sta[i]; if (S.occ >= 0 || S.back > 0 || i === s.avoid && w.t < s.avoidT) return; if (w.ents.some(o => o && o !== e && o.bot && o.alive && o.ai && o.ai.goal && o.ai.goal.i === i)) return; let k = Math.hypot(q.x - e.p.x, q.z - e.p.z) * (q.type === 'medium' ? .75 : q.type === 'heavy' ? (high ? .5 : 1.3) : 1) + rand(0, 90); m.objectives.forEach((o, j) => { if (!w.obj[j].dead) k -= Math.max(0, 140 - Math.hypot(o.x - q.x, o.z - q.z)) * .4; }); if (k < bs) { bs = k; best = q; } });
     s.goalT = w.t + 25; s.path = null; s.goal = best ? { i: best.i, x: best.x + Math.sin(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * (best.reach - .6), z: best.z + Math.cos(m.items.find(q => q.k === 'station' && q.i === best.i).ry) * (best.reach - .6) } : { x: e.p.x + rand(-40, 40), z: e.p.z + rand(-40, 40) };
   }
   walk(e, s, g, dt) {

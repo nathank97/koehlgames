@@ -1,6 +1,6 @@
 /* How planes fly and how soldiers move. Arcade on purpose: point where you want to go and the plane banks and pulls itself there. */
-import { V3, Q4, DEG, clamp, lerp, smooth, damp, fwd } from './util.js';
-import { PLANES, FLIGHT as F, SHOW_KMH, SOLDIER as SO } from './config.js';
+import { V3, Q4, DEG, clamp, lerp, smooth, damp, fwd, wrapPi } from './util.js';
+import { PLANES, FLIGHT as F, SHOW_KMH, SOLDIER as SO, QUAD, PADS } from './config.js';
 import { treeHit } from './map.js';
 
 const _a = new V3(), _f = new V3(), _q = new Q4(), _iq = new Q4(), _l = new V3(), _r = new V3(), _u = new V3();
@@ -8,7 +8,7 @@ const _a = new V3(), _f = new V3(), _q = new Q4(), _iq = new Q4(), _l = new V3()
 export const stageOf = h => h > F.stage[0] ? 0 : h > F.stage[1] ? 1 : h > F.stage[2] ? 2 : 3;
 export function newPlane(e, key, p, yaw, speedShare = .85) {
   const P = PLANES[key]; e.plane = key; e.P = P; e.kind = 'plane'; e.p.copy(p); e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw); e.pp.copy(p); e.pq.copy(e.q);
-  fwd(e.q, e.v).multiplyScalar(P.top / SHOW_KMH * speedShare); e.w.set(0, 0, 0); e.thr = 1; e.boost = 1; e.boosting = false; e.stalled = false; e.heat = 0; e.hot = false; e.ctl.aim.copy(fwd(e.q)); e.rollHold = 0; e.cs = { a: 0, e: 0, r: 0 };
+  fwd(e.q, e.v).multiplyScalar(P.top / SHOW_KMH * speedShare); e.w.set(0, 0, 0); e.thr = 1; e.boost = 1; e.boosting = false; e.stalled = false; e.heat = 0; e.hot = false; e.ctl.aim.copy(fwd(e.q)); e.rollHold = 0; e.cs = { a: 0, e: 0, r: 0 }; e.gnd = false; e.gv = 0; e.upT = 0;
 }
 
 /* the pilot's helper: turns "I want to go that way" into stick and rudder */
@@ -26,7 +26,18 @@ export function instructor(e, c, out) {
   yaw = clamp(yaw + c.yaw, -1, 1); out.x = pitch; out.y = yaw; out.z = roll; return ang;
 }
 const cmd = { x: 0, y: 0, z: 0 };
-export function stepPlane(e, dt) {
+/* rolling on wheels: steer toward where you look, and lift off once it is fast enough */
+export function rollPlane(e, dt, map) {
+  const P = e.P, c = e.ctl, stall = P.stall / SHOW_KMH; e.pp.copy(e.p); e.pq.copy(e.q); e.nudge = null; e.stalled = false; e.thr = clamp(e.thr + c.thr * dt * 1.1, 0, 1); const b = c.boost && e.boost > (e.boosting ? 0 : .12) && e.thr > .2; e.boosting = b; e.boost = clamp(e.boost + (b ? -dt / F.boostTime : dt / F.boostRefill), 0, 1);
+  let v = e.gv; v += (P.accel * PADS.roll * e.thr * (b ? 1.35 : 1) - v * .05 - (e.thr < .05 ? 9 : .3)) * dt; v = Math.max(0, v); fwd(e.q, _f); let yaw = Math.atan2(-_f.x, -_f.z); const off = wrapPi(Math.atan2(-c.aim.x, -c.aim.z) - yaw - c.yaw * .4), rate = 60 * DEG * clamp(v / 7, 0, 1) * (1 - .55 * clamp(v / stall, 0, 1)), turn = clamp(off * 2.5, -rate, rate); yaw += turn * dt; e.gv = v;
+  const tail = 8 * DEG * (1 - smooth(stall * .35, stall * .75, v)); e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), tail)); e.w.set(0, turn, 0); e.v.set(-Math.sin(yaw) * v, 0, -Math.cos(yaw) * v); e.p.addScaledVector(e.v, dt); e.p.y = map.h(e.p.x, e.p.z) + PADS.gear; e.cs.a = lerp(e.cs.a, 0, .1); e.cs.e = lerp(e.cs.e, 0, .1); e.cs.r = lerp(e.cs.r, clamp(-turn * 2, -1, 1), .2);
+  if (v > stall * 1.12 && e.thr > .4 && (c.aim.y > .05 || v > stall * 1.4)) { e.gnd = false; e.upT = 4; e.q.setFromAxisAngle(_a.set(0, 1, 0), yaw).multiply(_q.setFromAxisAngle(_a.set(1, 0, 0), 5 * DEG)); e.w.set(.15, 0, 0); fwd(e.q, e.v).multiplyScalar(v * 1.04); e.p.y += .25; }
+}
+/* gentle enough, level enough and slow enough to put the wheels down? Only on the base's own flat ground */
+export function canLand(e) { _f.set(0, 1, 0).applyQuaternion(e.q); const up = _f.y; fwd(e.q, _f); const v = e.v.length(), st = e.P.stall / SHOW_KMH; return Math.abs(e.p.x) < 640 && Math.abs(e.p.z) < 380 && up > .86 && _f.y > -.2 && e.v.y > -10 && v < st * 2.3; }
+export function touchDown(e) { e.gnd = true; e.gv = Math.hypot(e.v.x, e.v.z) * .96; e.thr = Math.min(e.thr, e.upT > 0 ? 1 : .35); }
+export function stepPlane(e, dt, map) {
+  if (e.gnd) return rollPlane(e, dt, map); if (e.upT > 0) e.upT -= dt;
   const P = e.P, c = e.ctl, top = P.top / SHOW_KMH, stall = P.stall / SHOW_KMH, perf = F.perf[stageOf(e.hp / e.max)]; e.pp.copy(e.p); e.pq.copy(e.q); e.rollHold = Math.max(0, e.rollHold - dt); e.nudge = null;
   let v = e.v.length();
   /* running low on speed: the nose drops by itself until the wings bite again */
@@ -51,6 +62,7 @@ export function stepPlane(e, dt) {
 /* touching the ground, a building or a tree. Returns '' | 'ground' | 'water' | 'wall' | 'tree' */
 const PTS = [[0, 0, -4.2], [0, -.6, 0], [0, .3, 4.6], [-4.8, 0, .2], [4.8, 0, .2]];
 export function planeTouch(e, map) {
+  if (e.gnd) { const h = map.col.ray(e.pp.x, e.pp.y - .6, e.pp.z, e.p.x + e.v.x * .03, e.p.y - .6, e.p.z + e.v.z * .03, 'air', 1.1); if (!h) return map.water(e.p.x, e.p.z) ? 'water' : ''; if (e.gv > 16) { e.touch = e.p.clone(); return 'wall'; } e.p.copy(e.pp); e.gv = 0; e.v.set(0, 0, 0); return ''; }
   const p = e.p, s = F.scale * e.P.size, g = map.h(p.x, p.z);
   if (p.y - g > 40 * s && p.y > 95) return '';
   for (const t of PTS) { _a.set(t[0] * s, t[1] * s, t[2] * s).applyQuaternion(e.q).add(p); if (_a.y < map.h(_a.x, _a.z) + .15) { e.touch = _a.clone(); return map.water(_a.x, _a.z) ? 'water' : 'ground'; } }
@@ -61,15 +73,18 @@ export function planeTouch(e, map) {
 }
 
 /* ------------------------------------------------ on foot ------------------------------------------------ */
-export function newSoldier(e, p, yaw) { e.kind = 'soldier'; e.plane = ''; e.p.copy(p); e.pp.copy(p); e.v.set(0, 0, 0); e.yaw = yaw; e.pitch = 0; e.crouch = 0; e.ground = true; e.sta = -1; e.step = 0; e.reload = 0; e.kick = 0; e.vis = 0; }
+export function newSoldier(e, p, yaw) { e.kind = 'soldier'; e.plane = ''; e.p.copy(p); e.pp.copy(p); e.v.set(0, 0, 0); e.yaw = yaw; e.pitch = 0; e.crouch = 0; e.ground = true; e.sta = -1; e.quad = -1; e.qs = 0; e.qh = yaw; e.step = 0; e.reload = 0; e.kick = 0; e.vis = 0; }
 export function stepSoldier(e, dt, map) {
   const c = e.ctl; e.pp.copy(e.p);
   if (e.sta >= 0) { const s = map.stations[e.sta]; e.v.set(0, 0, 0); e.p.set(s.x + Math.sin(e.gy) * s.seat, s.y + .1, s.z + Math.cos(e.gy) * s.seat); return; }
-  const low = c.crouch && e.ground, sp = low ? SO.crouch : c.aimDown ? SO.aimWalk : c.sprint && c.mz < -.3 ? SO.sprint : SO.walk, L = Math.hypot(c.mx, c.mz), n = L > 1 ? 1 / L : 1, cs = Math.cos(e.yaw), sn = Math.sin(e.yaw), tx = (c.mx * cs + c.mz * sn) * n * sp, tz = (-c.mx * sn + c.mz * cs) * n * sp, k = damp(e.ground ? 13 : 3, dt);
+  const low = c.crouch && e.ground, sp = low ? SO.crouch : c.aimDown ? SO.aimWalk : c.sprint && c.mz < -.3 ? SO.sprint : SO.walk, L = Math.hypot(c.mx, c.mz), n = L > 1 ? 1 / L : 1, cs = Math.cos(e.yaw), sn = Math.sin(e.yaw), ride = e.quad >= 0; let tx = (c.mx * cs + c.mz * sn) * n * sp, tz = (-c.mx * sn + c.mz * cs) * n * sp, k = damp(e.ground ? 13 : 3, dt);
+  if (ride) { /* a four-wheeler: gas, brake and handlebars. The view turns along with it */
+    const want = c.mz < 0 ? QUAD.top * -c.mz : QUAD.back * -c.mz, d = want - e.qs, up = Math.abs(want) > Math.abs(e.qs) && want * e.qs >= 0; e.qs += clamp(d, -(up ? QUAD.acc : QUAD.brake) * dt, (up ? QUAD.acc : QUAD.brake) * dt); const u = Math.abs(e.qs) / QUAD.top, tn = -c.mx * QUAD.turn * DEG * clamp(Math.abs(e.qs) / 4, 0, 1) * (1 - .5 * u) * (e.qs < 0 ? -1 : 1) * dt; e.qh = wrapPi(e.qh + tn); e.yaw = wrapPi(e.yaw + tn); tx = -Math.sin(e.qh) * e.qs; tz = -Math.cos(e.qh) * e.qs; k = damp(e.ground ? 16 : 1, dt); c.jump = false;
+  }
   e.crouch += ((low ? 1 : 0) - e.crouch) * damp(12, dt); e.sprinting = sp === SO.sprint; e.v.x += (tx - e.v.x) * k; e.v.z += (tz - e.v.z) * k;
   if (c.jump && e.ground) { e.v.y = SO.jump; e.ground = false; c.jump = false; }
   e.v.y -= SO.gravity * dt; const p = e.p; p.x += e.v.x * dt; p.z += e.v.z * dt; p.y += e.v.y * dt;
-  const h = lerp(SO.height, SO.low, e.crouch), R = SO.radius; let floor = map.h(p.x, p.z);
+  const h = lerp(SO.height, SO.low, e.crouch), R = ride ? QUAD.radius : SO.radius; let floor = map.h(p.x, p.z);
   for (let it = 0; it < 2; it++) map.col.near(p.x - 1, p.z - 1, p.x + 1, p.z + 1, q => {
     if (!q.man) return; const ox = p.x - q.x, oz = p.z - q.z;
     if (q.t === 0) {
@@ -80,5 +95,6 @@ export function stepSoldier(e, dt, map) {
     } else { const d = Math.hypot(ox, oz); if (d > R + q.r) return; if (q.top <= p.y + .48 && q.top > floor && d < q.r) { floor = q.top; return; } if (q.top <= p.y + .48 || q.bot > p.y + h) return; const m = (R + q.r - d) / (d || 1); p.x += ox * m; p.z += oz * m; }
   });
   if (p.y <= floor + .001 || e.ground && e.v.y <= 0 && p.y - floor < .5) { if (!e.ground && e.v.y < -4) e.landed = 1; p.y = floor; e.v.y = 0; e.ground = true; } else e.ground = false;
+  if (ride) { const go = (-(p.x - e.pp.x) * Math.sin(e.qh) - (p.z - e.pp.z) * Math.cos(e.qh)) / dt; if (Math.abs(go) < Math.abs(e.qs) * .45 && Math.abs(e.qs) > 2) e.qs = go * .5; e.ctl.crouch = false; return; }
   const sv = Math.hypot(e.v.x, e.v.z); if (e.ground) e.step += sv * dt;
 }
