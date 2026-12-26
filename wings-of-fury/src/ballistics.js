@@ -3,6 +3,15 @@
 import { V3, Q4, clamp } from './util.js';
 import { FLIGHT, WEAPONS } from './config.js';
 
+/* ------------------------------ how a shot from the ground flies ------------------------------
+ * The air slows it down and it keeps falling, so far away you have to aim well above the plane. These say exactly where a shot is,
+ * and match the step by step flying below. */
+export const flightTime = (W, d) => W.k ? (Math.exp(W.k * d) - 1) / (W.k * W.speed) : d / W.speed;
+export const dropAt = (W, t) => { const g = W.g ?? 4; if (!W.k) return g * t * t / 2; const a = W.k * W.speed, u = 1 + a * t; return g / (2 * a * a) * ((u * u - 1) / 2 - Math.log(u)); };
+/* where to point so the shot and the plane arrive together, the drop included. Returns seconds of flight */
+export function solve(from, to, v, W, out) { let t = flightTime(W, from.distanceTo(to)); for (let i = 0; i < 7; i++) { out.set(to.x + v.x * t, to.y + v.y * t + dropAt(W, t), to.z + v.z * t); t = Math.min(12, flightTime(W, out.distanceTo(from))); } return t; }
+
+
 const _a = new V3(), _b = new V3(), _iq = new Q4();
 /* simple boxes around each type of plane, in plane space (forward is -Z), before scaling: [x, y, z, half x, half y, half z, critical] */
 export const HULL = {
@@ -27,25 +36,30 @@ export function hitEnt(e, ax, ay, az, bx, by, bz, pad = 0) {
   const h = (e.crouch > .5 ? 1.25 : 1.8), dx = bx - ax, dy = by - ay, dz = bz - az; const t = segBox(ax - p.x, ay - p.y - h / 2, az - p.z, dx, dy, dz, [0, 0, 0, .38, h / 2, .38], pad); if (t >= 0) last.crit = ay + dy * t - p.y > h - .32 ? 1 : 0; return t;
 }
 
-const MAXB = 700;
+const MAXB = 1300;
 export class Bullets {
   constructor(w) { this.w = w; this.n = 0; this.a = Array.from({ length: MAXB }, () => ({ p: new V3(), o: new V3(), v: new V3(), t: 0, life: 0, by: null, wk: '', live: false, trace: true, size: 1 })); }
   add(by, wk, p, v, live, trace = true) { if (this.n >= MAXB) return null; const b = this.a[this.n++]; b.p.copy(p); b.o.copy(p); b.v.copy(v); b.t = 0; b.life = WEAPONS[wk].life; b.by = by; b.wk = wk; b.live = live; b.trace = trace; return b; }
+  /* a 20 mm shell that hit nothing blows up at the end of its range. Planes close by catch the pieces */
+  pop(b, W) {
+    const w = this.w; b.p.sub(b.o).setLength(W.burst).add(b.o); w.fx('airpuff', { p: b.p, s: 1, far: 1 }); if (!b.live) return; const F = W.frag;
+    for (const e of w.ents) if (e && e.alive && e.kind === 'plane' && e !== b.by && !w.friends(e, b.by)) { const d = Math.max(0, e.p.distanceTo(b.p) - 3.5 * e.P.size); if (d < F.r) w.claimHit(b.by, 0, e.id, b.wk, W.burst, 0, e.p, 1 - (d / F.r) ** 1.3 * .85); }
+  }
   kill(i) { const b = this.a[i]; this.a[i] = this.a[--this.n]; this.a[this.n] = b; }
   step(dt) {
     const w = this.w, m = w.map;
     for (let i = this.n - 1; i >= 0; i--) {
-      const b = this.a[i]; b.t += dt; if (b.t > b.life) { if (WEAPONS[b.wk].burst) w.fx('airpuff', { p: b.p, s: .5 }); this.kill(i); continue; }
-      const ax = b.p.x, ay = b.p.y, az = b.p.z; b.v.y -= 4 * dt; b.p.addScaledVector(b.v, dt); const bx = b.p.x, by = b.p.y, bz = b.p.z; let tt = 2, hit = null, hc = 0, near = false; const W = WEAPONS[b.wk];
-      for (const e of w.ents) if (e && e.alive && e !== b.by && e.id !== b.by.ride && !w.friends(e, b.by)) { const t = hitEnt(e, ax, ay, az, bx, by, bz, e.kind === 'plane' ? (W.reach || .25) : .05); if (t >= 0 && t < tt) { tt = t; hit = e; hc = last.crit; near = W.burst && hitEnt(e, ax, ay, az, bx, by, bz, .4) < 0; } }
+      const b = this.a[i]; b.t += dt; const W = WEAPONS[b.wk]; if (b.t > b.life) { this.kill(i); continue; }
+      const ax = b.p.x, ay = b.p.y, az = b.p.z; if (W.k) b.v.multiplyScalar(1 - W.k * b.v.length() * dt); b.v.y -= (W.g ?? 4) * dt; b.p.addScaledVector(b.v, dt); const bx = b.p.x, by = b.p.y, bz = b.p.z; let tt = 2, hit = null, hc = 0;
+      for (const e of w.ents) if (e && e.alive && e !== b.by && e.id !== b.by.ride && !w.friends(e, b.by)) { const t = hitEnt(e, ax, ay, az, bx, by, bz, e.kind === 'plane' ? (W.reach || .25) : .05); if (t >= 0 && t < tt) { tt = t; hit = e; hc = last.crit; } }
       let c = null; if (by < 140) { const h = m.col.ray(ax, ay, az, bx, by, bz, b.by && b.by.kind === 'soldier' ? 'shot' : 'air'); if (h && h.t < tt) { tt = h.t; c = h; hit = null; } }
       let g = false; if (tt > 1) { const gy = m.h(bx, bz); if (by < gy) { const oy = m.h(ax, az); tt = clamp((ay - oy) / ((ay - oy) - (by - gy) || 1), 0, 1); g = true; } }
       if (tt <= 1) {
         _a.set(ax + (bx - ax) * tt, ay + (by - ay) * tt, az + (bz - az) * tt); const wet = g && m.water(_a.x, _a.z);
-        if (hit) { if (b.live) w.claimHit(b.by, 0, hit.id, b.wk, b.p.distanceTo(b.o), hc, _a, near); w.fx('spark', { p: _a, soft: hit.kind !== 'plane' }); }
+        if (hit) { if (b.live) w.claimHit(b.by, 0, hit.id, b.wk, b.p.distanceTo(b.o), hc, _a); w.fx('spark', { p: _a, soft: hit.kind !== 'plane' }); }
         else { if (c && b.live) { if (c.c.obj >= 0) w.claimHit(b.by, 1, c.c.obj, b.wk, 0, 0, _a); else if (c.c.sta >= 0) w.claimHit(b.by, 2, c.c.sta, b.wk, 0, 0, _a); } w.fx(wet ? 'splash' : c ? 'chip' : 'dirt', { p: _a, n: c }); }
         if (W.burst) w.fx('airpuff', { p: _a, s: .8 }); this.kill(i);
-      }
+      } else if (W.burst && b.p.distanceTo(b.o) >= W.burst) { this.pop(b, W); this.kill(i); }
     }
   }
 }
@@ -60,7 +74,7 @@ export class Shells {
     const w = this.w, m = w.map;
     for (let i = this.list.length - 1; i >= 0; i--) {
       const s = this.list[i], W = WEAPONS[s.k]; s.t += dt; s.pp.copy(s.p); let boom = null, direct = null;
-      if (s.k === 'bomb') bombStep(s.p, s.v, dt); else if (s.k === 'rocket') { s.v.addScaledVector(s.d, W.accel * Math.max(0, 1 - s.t / 1.6) * dt); s.v.y -= 1.5 * dt; s.p.addScaledVector(s.v, dt); } else { s.v.y -= W.drop * dt; s.p.addScaledVector(s.v, dt); }
+      if (s.k === 'bomb') bombStep(s.p, s.v, dt); else if (s.k === 'rocket') { s.v.addScaledVector(s.d, W.accel * Math.max(0, 1 - s.t / 1.6) * dt); s.v.y -= 1.5 * dt; s.p.addScaledVector(s.v, dt); } else { s.v.multiplyScalar(1 - W.k * s.v.length() * dt); s.v.y -= W.g * dt; s.p.addScaledVector(s.v, dt); }
       const a = s.pp, b = s.p; let tt = 2;
       if (s.k !== 'bomb') for (const e of w.ents) if (e && e.alive && e.kind === 'plane' && e !== s.by && !w.friends(e, s.by)) {
         if (s.k === 'flak') { if (b.y - m.h(b.x, b.z) < W.arm) { const t = hitEnt(e, a.x, a.y, a.z, b.x, b.y, b.z, .6); if (t >= 0 && t < tt) { tt = t; direct = e; } continue; } const p = e.p, d = Math.hypot(p.x - b.x, p.y - b.y, p.z - b.z); if (d < W.fuse) { const nx = b.x + s.v.x * dt, ny = b.y + s.v.y * dt, nz = b.z + s.v.z * dt; if (d < 9 || Math.hypot(p.x + e.v.x * dt - nx, p.y + e.v.y * dt - ny, p.z + e.v.z * dt - nz) > d) { boom = b.clone(); direct = e; } } if (boom) break; }

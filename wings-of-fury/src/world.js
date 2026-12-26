@@ -4,7 +4,7 @@
 import { V3, Q4, DEG, clamp, lerp, damp, wrapPi, rand, fwd, dirYP, yawOf, pitchOf, leadPoint } from './util.js';
 import { PLANES, WEAPONS, FLIGHT, STATIONS, SOLDIER, NATIONS, NET, LOADOUT, planeFor, OBJECTIVES, TURRET, PADS, QUAD } from './config.js';
 import { stepPlane, planeTouch, stepSoldier, newPlane, newSoldier, canLand, touchDown } from './flight.js';
-import { Bullets, Shells } from './ballistics.js';
+import { Bullets, Shells, solve } from './ballistics.js';
 import { wreckObjective } from './map.js';
 
 const _a = new V3(), _b = new V3(), _f = new V3(), _q = new Q4();
@@ -94,10 +94,10 @@ export class World {
   stationShot(e, S, st, W, live) { e.side ^= 1; this.gunTip(e.sta, st.yaw, st.pitch, _a, (e.side ? 1 : -1) * (S.type === 'light' ? .3 : .22)); dirYP(st.yaw, st.pitch, _f); _f.x += rand(-1, 1) * W.spread; _f.y += rand(-1, 1) * W.spread; _f.z += rand(-1, 1) * W.spread; const b = this.bullets.add(e, S.weapon, _a, _b.copy(_f).multiplyScalar(W.speed), live, S.type === 'medium' || e.side); if (b) b.size = S.type === 'medium' ? 2 : 1.2; if (live) e.shots++; this.fx('muzzle', { p: _a, v: e.v, d: _f, s: S.type === 'medium' ? 1.5 : 1 }); this.fx('shot', { e, wk: S.weapon }); }
   /* the 88's crew reads the height of the plane you are aiming at and sets the shell to burst there */
   setFuse(e, S, st) {
-    const W = WEAPONS.flak; st.fy = null; st.fr = 0; st.low = false; let ba = W.cone * DEG; this.gunTip(e.sta, st.yaw, st.pitch, _a); const dir = dirYP(st.yaw, st.pitch, _f), at = new V3(), Z = new V3();
-    for (const t of this.ents) if (t && t.alive && t.kind === 'plane' && this.foes(t, e)) { const T = leadPoint(_a, Z, t.p, t.v, W.speed, at), d = at.distanceTo(_a); if (d > W.speed * W.life) continue; const a = Math.min(dir.angleTo(_b.copy(at).sub(_a).normalize()), dir.angleTo(_b.copy(t.p).sub(_a).normalize())); if (a < ba) { ba = a; st.low = at.y < this.map.h(at.x, at.z) + W.arm; st.fy = st.low ? null : at.y; st.fr = d; st.fT = T; } }
+    const W = WEAPONS.flak; st.fy = null; st.low = false; let ba = W.cone * DEG; this.gunTip(e.sta, st.yaw, st.pitch, _a); const dir = dirYP(st.yaw, st.pitch, _f), at = new V3();
+    for (const t of this.ents) if (t && t.alive && t.kind === 'plane' && this.foes(t, e)) { const T = solve(_a, t.p, t.v, W, at), y = t.p.y + t.v.y * T; if (at.distanceTo(_a) > W.range) continue; const a = Math.min(dir.angleTo(_b.copy(at).sub(_a).normalize()), dir.angleTo(_b.copy(t.p).sub(_a).normalize())); if (a < ba) { ba = a; st.low = y < this.map.h(at.x, at.z) + W.arm; st.fy = st.low ? null : y; } }
   }
-  launch(e, k, p, v, fy) { const i = e.id * 100000 + (this.pid++ % 100000); this.shells.add({ k, by: e, p, v, i, mine: true, fy }); this.claim(e, { c: 'fire', k, i, p: arr(p), v: arr(v), y: fy == null ? undefined : Math.round(fy) }); this.fx('launch', { k, e, p }); if (e.prot > 0) e.prot = 0; }
+  launch(e, k, p, v, fy) { const i = e.id * 100000 + (this.pid++ % 100000), s = this.shells.add({ k, by: e, p, v, i, mine: true, fy }); this.claim(e, { c: 'fire', k, i, p: arr(p), v: arr(v), y: fy == null ? undefined : Math.round(fy) }); this.fx('launch', { k, e, p, s }); if (e.prot > 0) e.prot = 0; }
 
   /* ------------------------------ the guns on a heavy bomber ------------------------------ */
   aboard(e) { const r = this.ents[e.ride]; if (!r) return; e.p.copy(r.p); e.pp.copy(r.pp); e.v.copy(r.v); e.q.copy(r.q); }
@@ -143,12 +143,13 @@ export class World {
   }
 
   /* ------------------------------ telling the host ------------------------------ */
+  /* near: a shell that went off beside it instead of hitting it, as a share of the full blast */
   claimHit(by, kind, idx, wk, dist, crit, p, near) {
-    if (!by) return; const W = WEAPONS[wk], k = by.id + '|' + kind + '|' + idx + '|' + wk; let b = this.batch.get(k); if (!b) this.batch.set(k, b = { by, kind, idx, wk, n: 0, c: 0, d: 0, h: 0, p: new V3() }); if (near) b.h++; else b.n++; if (crit) b.c++; b.d += dist; b.p.copy(p); by.hits++;
+    if (!by) return; const W = WEAPONS[wk], k = by.id + '|' + kind + '|' + idx + '|' + wk; let b = this.batch.get(k); if (!b) this.batch.set(k, b = { by, kind, idx, wk, n: 0, c: 0, d: 0, h: 0, m: 0, p: new V3() }); b.m++; if (near) b.h += near; else b.n++; if (crit) b.c++; b.d += dist; b.p.copy(p); by.hits++;
     if (by.id === this.me && !(kind === 1 && !W.vsObj) && !(kind === 2 && !W.vsSta)) this.fx('hit', { kind, idx, crit, p });
   }
-  flush() { if (!this.batch.size) return; const by = new Map(); for (const b of this.batch.values()) { let l = by.get(b.by); if (!l) by.set(b.by, l = []); l.push([b.kind, b.idx, b.wk, b.n, b.c, Math.round(b.d / (b.n + b.h)), b.h]); } this.batch.clear(); by.forEach((l, e) => this.claim(e, { c: 'hit', l, s: e.shots })); }
-  claimBoom(s, p, direct) { this.fx('boom', { k: s.k, p, by: s.by, on: s.on, air: s.k === 'flak' || !!direct }); this.claim(s.by, { c: 'imp', i: s.i, k: s.k, p: arr(p), d: direct ? direct.id : -1, t: this.t }); }
+  flush() { if (!this.batch.size) return; const by = new Map(); for (const b of this.batch.values()) { let l = by.get(b.by); if (!l) by.set(b.by, l = []); l.push([b.kind, b.idx, b.wk, b.n, b.c, Math.round(b.d / b.m), Math.round(b.h * 100) / 100]); } this.batch.clear(); by.forEach((l, e) => this.claim(e, { c: 'hit', l, s: e.shots })); }
+  claimBoom(s, p, direct) { this.fx('boom', { k: s.k, i: s.i, p, by: s.by, on: s.on, air: s.k === 'flak' || !!direct }); this.claim(s.by, { c: 'imp', i: s.i, k: s.k, p: arr(p), d: direct ? direct.id : -1, t: this.t }); }
 
   /* ------------------------------ what the host says happened ------------------------------ */
   apply(v) {

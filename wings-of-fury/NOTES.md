@@ -3,7 +3,7 @@
 3D World War II air combat for 1 to 4 people, plus computer players. No build step, no accounts, no keys, no cost. Plays on computers (mouse and keyboard) and on phones and tablets (thumbs), together in the same match.
 
 - **Dogfight** (map: Black Oak Valley): free for all or 2 against 2, first to 10 kills or 10 minutes.
-- **Base Defense** (map: Operation Iron Valley): attackers get a few planes each to destroy five targets in 15 minutes. Defenders fight on foot, on thirteen anti-aircraft guns, and in fighters parked by the runway, with four-wheelers to get around.
+- **Base Defense** (map: Operation Iron Valley): attackers get a few planes each to destroy five targets in 15 minutes. Defenders fight on foot, on seventeen anti-aircraft guns (six are 88s), and in fighters parked by the runway, with four-wheelers to get around.
 
 ## Where things are
 | File | What it does |
@@ -46,7 +46,7 @@
 - A finger on the screen brings up the thumb controls, a real mouse click puts them away.
 - The buttons press the same switches the keyboard and mouse do (`vk`, `ve`, `mb` in `game.js`), so new controls work both ways once they have a button in `B` (`touch.js`) and a place in `style.css`.
 - Held upright, the whole game is turned a quarter during a match, so it works with the phone's rotation lock on. Use `SCR.w`, `SCR.h` and `spot()` from `screen.js`, never `innerWidth` or a raw touch position.
-- Thumbs get aim help: near the gold mark the aim leans toward it and keeps up with it (`help` in `game.js`). Players can turn it off. All numbers are in `TOUCH` (`config.js`). It only moves the player's aim. Damage and hit sizes are the same for everybody.
+- Thumbs get aim help: near the gold mark the aim leans toward it and keeps up with it (`help` in `game.js`). Players can turn it off. For anything fired from the ground it is off unless the player turns on "Ground guns track planes" (`track`), which also shows the gold mark there. All numbers are in `TOUCH` (`config.js`). It only moves the player's aim. Damage and hit sizes are the same for everybody.
 - Phones start on Low graphics. If a phone still can't keep up, the picture gets a little less sharp by itself.
 - Labels inside a touch button must keep `pointer-events:none`. A label that is redrawn under a finger swallows the lift-off and the button sticks.
 - If a phone player leaves the game for more than 7 seconds the computer flies for them, and they get their spot back when they return. If the host does that for more than 12 seconds, the match ends for the others.
@@ -70,3 +70,10 @@
 
 ## Licenses
 three.js 0.170 (MIT). Fonts: Stardos Stencil, League Gothic, Courier Prime (SIL Open Font License, in `fonts/`). PeerJS in `/shared` (MIT). Every model, texture and sound is made in code for this game.
+
+## Shots from the ground, following a shot, plane list, six seats (added 2026-12-26)
+- Ground guns shoot in an arc. In `WEAPONS`: `g` is the pull downward, `k` is air drag, `range` how far they count. `solve()` in `ballistics.js` says where to aim, drop included. Computer gunners, the 88's height setting and the optional gold mark all use it, so change the numbers and everything follows.
+- 20 mm shells blow up on a hit, or at `burst` (1,000 m). `frag` is the splinter damage around a burst. The real shells went off at about 2,000 m; 1,000 keeps them away from the high bombers, which are the 88s' job.
+- Watch your shot: `watch`, `chase`, `verdict` and `autopilot` in `game.js`. It follows the last bomb, rocket or 88 shell of a batch. It is only a camera, so nothing is sent online for it.
+- `cfg.air` is the host's list of planes the attackers may fly (empty means all). `flyable()` in `config.js` picks the closest allowed plane. The referee enforces it.
+- `SEATS` in `config.js` is the most people in a room. Six use about 40 KB a second of the host's upload.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Wings of Fury: 1944</title>
-<meta name="description" content="World War II arcade air combat for up to 4 players. Dogfight over farm country, or attack and defend a military airbase.">
+<meta name="description" content="World War II arcade air combat for up to 6 players. Dogfight over farm country, or attack and defend a military airbase.">
 <meta name="koehl-game" content="wings-of-fury">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <script src="/wings-of-fury/room.js"></script>
@@ -44,14 +44,14 @@
 <div id="touch" hidden><div id="stick"><i></i></div>
 <button id="tMenu" aria-label="Menu">Menu</button><button id="tScore">Score</button><button id="tView">View</button>
 <button id="tFire">Guns</button><button id="tRocket">Rockets</button><button id="tBomb">Bombs</button><button id="tSight">Sight</button><button id="tBoost">Boost</button><button id="tSlow">Slow</button>
-<button id="tAim">Aim</button><button id="tLoad">Reload</button><button id="tJump">Jump</button><button id="tLow">Crouch</button><button id="tUse"></button></div>
+<button id="tAim">Aim</button><button id="tLoad">Reload</button><button id="tJump">Jump</button><button id="tLow">Crouch</button><button id="tUse"></button><button id="tWatch"></button></div>
 
 <main id="load" class="plate"><h1>Wings<br>of Fury</h1><p class="yr">1944</p><p id="loadT">Loading</p><div class="track"><i id="bar"></i></div></main>
 
 <main id="menu" class="plate" hidden>
   <h1>Wings<br>of Fury</h1><p class="yr">1944</p>
   <nav class="list">
-    <button data-go="dogfight"><b>Dogfight</b><span>Every plane for itself, or two against two</span></button>
+    <button data-go="dogfight"><b>Dogfight</b><span>Every plane for itself, or in teams</span></button>
     <button data-go="base"><b>Base Defense</b><span>One side bombs the airbase, the other side holds it</span></button>
     <button data-go="practice"><b>Practice</b><span>Fly or defend against the computer</span></button>
   </nav>
@@ -69,9 +69,10 @@
 
 <main id="practice" class="plate" hidden>
   <h2>Practice</h2>
-  <div class="seg quad" data-p="mission"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, 2 against 2</button><button value="attack">Attack the base</button><button value="defend">Defend the base</button></div>
+  <div class="seg quad" data-p="mission"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="attack">Attack the base</button><button value="defend">Defend the base</button></div>
   <div class="opt"><span>Computer</span><div class="seg" data-p="diff"><button value="easy">Easy</button><button value="normal">Normal</button><button value="hard">Hard</button></div></div>
   <div class="opt"><span id="oppL">Planes in the sky</span><div class="seg" data-p="size"><button value="2">2</button><button value="4">4</button><button value="6">6</button></div></div>
+  <div class="opt air" id="airP"><span>Planes attacking</span><div class="seg chips" data-air></div></div>
   <div data-hangar></div>
   <div class="foot"><button class="go" id="soloB">Take off</button><div class="small"><button data-go="menu">Back</button></div></div>
 </main>
@@ -82,11 +83,12 @@
   <p class="msg" id="lbTip"></p>
   <div class="cols"><section><h3>Your aircraft</h3><div data-hangar></div></section>
   <section id="lbCfg"><h3>Match</h3>
-    <div class="opt"><span>Mode</span><div class="seg stack" data-c="kind"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, 2 against 2</button><button value="base">Base Defense</button></div></div>
+    <div class="opt"><span>Mode</span><div class="seg stack" data-c="kind"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="base">Base Defense</button></div></div>
     <div class="opt" data-for="dogfight"><span>Kills to win</span><div class="seg" data-c="kills"><button value="5">5</button><button value="10">10</button><button value="15">15</button><button value="25">25</button></div></div>
+    <div class="opt" data-for="base"><span>Planes attacking</span><div class="seg chips" data-air></div></div>
     <div class="opt" data-for="base"><span>Aircraft each</span><div class="seg" data-c="planes"><button value="auto">Fair</button><button value="3">3</button><button value="5">5</button><button value="10">10</button></div></div>
     <div class="opt"><span>Minutes</span><div class="seg" data-c="minutes"><button value="5">5</button><button value="10">10</button><button value="15">15</button><button value="20">20</button></div></div>
-    <div class="opt"><span>Open spots</span><div class="seg" data-c="fill"><button value="1">Computer</button><button value="0">Leave open</button></div></div>
+    <div class="opt"><span>Computer fills</span><div class="seg" data-c="fill"><button value="0">Nobody</button><button value="4">Up to 4</button><button value="6">Up to 6</button></div></div>
     <div class="opt"><span>Computer</span><div class="seg" data-c="diff"><button value="easy">Easy</button><button value="normal">Normal</button><button value="hard">Hard</button></div></div>
     <div class="opt"><span>Friendly fire</span><div class="seg" data-c="ff"><button value="0">Off</button><button value="1">On</button></div></div>
   </section></div>
@@ -102,8 +104,9 @@
   <div class="opt"><span>Up and down</span><div class="seg" data-o="invert"><button value="0">Normal</button><button value="1">Flipped</button></div></div>
   <label class="opt"><span>View width</span><input type="range" min="50" max="85" step="1" data-r="fov"></label>
   <label class="opt"><span>Camera shake</span><input type="range" min="0" max="1.5" step=".05" data-r="shake"></label>
-  <div class="opt tc"><span>Aim help</span><div class="seg" data-o="help"><button value="1">On</button><button value="0">Off</button></div></div>
-  <div class="opt"><span>Aim-ahead mark</span><div class="seg" data-o="lead"><button value="1">On</button><button value="0">Off</button></div></div>
+  <div class="opt"><span>Ground guns track planes</span><div class="seg" data-o="track"><button value="1">On</button><button value="0">Off</button></div></div>
+  <div class="opt tc"><span>Aim help, flying</span><div class="seg" data-o="help"><button value="1">On</button><button value="0">Off</button></div></div>
+  <div class="opt"><span>Aim-ahead mark, flying</span><div class="seg" data-o="lead"><button value="1">On</button><button value="0">Off</button></div></div>
   <div class="opt"><span>Damage numbers</span><div class="seg" data-o="numbers"><button value="1">On</button><button value="0">Off</button></div></div>
   <div class="opt"><span>Steady bomb runs</span><div class="seg" data-o="level"><button value="1">On</button><button value="0">Off</button></div></div>
   <label class="opt"><span>All sound</span><input type="range" min="0" max="1" step=".02" data-v="all"></label>
