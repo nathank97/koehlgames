@@ -12,7 +12,7 @@ export const FIRE = 1, BOOST = 2, STALL = 4, GROUND = 8, AIM = 16, SPRINT = 32, 
 
 export function makeEnt(o) {
   return { kind: '', alive: false, hp: 0, max: 1, p: new V3(0, 500, 0), q: new Q4(), v: new V3(), w: new V3(), pp: new V3(), pq: new Q4(), ctl: { aim: new V3(0, 0, -1), at: new V3(), roll: 0, yaw: 0, thr: 0, boost: false, fire: false, rocket: false, bomb: false, mx: 0, mz: 0, jump: false, crouch: false, sprint: false, aimDown: false, reload: false },
-    sta: -1, quad: -1, qs: 0, qh: 0, ride: -1, tur: 0, gnd: false, gv: 0, gy: 0, gp: 0, yaw: 0, pitch: 0, thr: 1, boost: 1, heat: 0, hot: false, mag: 0, reload: 0, rk: 0, bm: 0, left: 0, k: 0, d: 0, a: 0, streak: 0, best: 0, dmg: 0, obj: 0, shots: 0, hits: 0, crouch: 0, step: 0, cs: { a: 0, e: 0, r: 0 }, gunT: 0, side: 0, buf: [], hist: [], flags: 0, back: 0, prot: 0, out: false, gone: false, type: 'fighter', ...o };
+    sta: -1, quad: -1, qs: 0, qh: 0, ride: -1, tur: 0, gnd: false, gv: 0, gy: 0, gp: 0, yaw: 0, pitch: 0, thr: 1, boost: 1, heat: 0, hot: false, mag: 0, reload: 0, rk: 0, bm: 0, left: 0, k: 0, d: 0, a: 0, streak: 0, best: 0, dmg: 0, obj: 0, shots: 0, hits: 0, downN: 0, crashN: 0, bombN: 0, bombHitN: 0, from: null, crouch: 0, step: 0, cs: { a: 0, e: 0, r: 0 }, gunT: 0, side: 0, buf: [], hist: [], flags: 0, back: 0, prot: 0, out: false, gone: false, type: 'fighter', ...o };
 }
 const NOFX = () => {};
 export class World {
@@ -183,7 +183,7 @@ export class World {
       case 'full': this.applyFull(v); break;
     }
   }
-  scores(l) { if (l) for (const [id, k, d, a, streak, best, dmg, obj, shots, hits] of l) { const e = this.ents[id]; if (e) { e.k = k; e.d = d; e.a = a; e.streak = streak; e.best = best; e.dmg = dmg; e.obj = obj; if (!this.owns(e)) { e.shots = shots; e.hits = hits; } } } }
+  scores(l) { if (l) for (const [id, k, d, a, streak, best, dmg, obj, shots, hits, dn, cr, bn, bh] of l) { const e = this.ents[id]; if (e) { e.k = k; e.d = d; e.a = a; e.streak = streak; e.best = best; e.dmg = dmg; e.obj = obj; e.downN = dn || 0; e.crashN = cr || 0; e.bombN = bn || 0; e.bombHitN = bh || 0; if (!this.owns(e)) { e.shots = shots; e.hits = hits; } } } }
   /* the host sends the whole truth every second, so nothing can stay out of step */
   applyFull(v) {
     this.limit = v.lim; this.scores(v.sc); v.ob.forEach((hp, i) => { this.obj[i].hp = hp; if (hp <= 0 && !this.obj[i].dead) this.apply({ e: 'obj', i, by: -1, q: 1 }); });

@@ -7,7 +7,8 @@
     "online": true,
     "joinHash": "#join-",
     "by": "Nathan",
-    "added": "2026-12-03"
+    "added": "2026-12-03",
+    "stats": {"kills": "grubs killed", "deaths": "grubs lost", "hit": "shots on target"}
   },
   {
     "id": "tic-tac-toe",
@@ -37,7 +38,8 @@
     "online": true,
     "joinHash": "#room-",
     "by": "Nathan",
-    "added": "2026-12-24"
+    "added": "2026-12-24",
+    "stats": {"kills": "players painted", "deaths": "times painted", "hit": "gun shots on target", "downed": "drones shot down", "crashed": "drones crashed", "drones": "drones flown", "droneHit": "drones on target"}
   },
   {
     "id": "snow-day-showdown",
@@ -57,6 +59,7 @@
     "online": true,
     "joinHash": "#room-",
     "by": "Nathan",
-    "added": "2026-12-25"
+    "added": "2026-12-25",
+    "stats": {"hit": "gun shots on target", "downed": "planes shot down", "crashed": "planes crashed", "bombs": "bombs dropped", "bombHit": "bombs on target"}
   }
 ]

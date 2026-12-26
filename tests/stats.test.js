@@ -40,11 +40,19 @@ test('junk is refused or cleaned', async () => {
   const a = device(), bad = m => a.call('', { match: { id: crypto.randomUUID(), game: 'propwash', result: 'win', ...m } }).then(r => r.status);
   assert.equal(await bad({ game: 'not-a-game' }), 400); assert.equal(await bad({ result: 'won' }), 400); assert.equal(await bad({ id: "1'; drop table" }), 400); assert.equal((await a.call('', {})).status, 400);
   await a.name('<img src=x onerror=alert(1)> and a very long name'); const n = (await a.call('?me=1')).name; assert.ok(n.length <= 20 && !/[<>]/.test(n));
-  assert.equal(await bad({ stats: { kills: -5, shots: 1e12, hits: 'x', evil: 1 }, rivals: 'many' }), 200); const r = (await a.board('game=propwash')).find(x => x.me); assert.equal(r.kills, 0); assert.equal(r.shots, 100000); assert.equal(r.hits, null);
+  assert.equal(await bad({ stats: { kills: -5, shots: 1e12, hits: 'x', evil: 1 }, rivals: 'many' }), 200); const r = (await a.board('game=propwash')).find(x => x.me); assert.equal(r.kills, 0); assert.equal(r.shots, 100000); assert.equal(r.evil, undefined); assert.equal(r.hits, null);
 });
 test('a time trial ranks by best time and never counts as a win or loss', async () => {
   const a = device(), b = device(); await a.name('Slow'); await b.name('Fast'); const run = (d, time) => d.win('tic-tac-toe', { result: 'done', stats: { time } });
   await run(a, 700000); await run(a, 655120.4); await run(b, 612990); await run(b, 640000); await run(b, 0);
   const l = (await a.board('game=tic-tac-toe')).filter(r => r.time != null); assert.deepEqual(l.map(r => [r.name, r.time, r.runs, r.wins, r.me]), [['Fast', 612990, 3, 0, false], ['Slow', 655120, 2, 0, true]]);
   assert.equal((await a.board('game=tic-tac-toe'))[0].name, 'Fast'); // ahead of devices with wins but no time
+});
+test('the all-games board keeps each game apart, and every number adds up', async () => {
+  const a = device(); await a.name('Pilot');
+  await a.win('wings-of-fury', { stats: { kills: 6, downed: 4, crashed: 1, bombs: 24, bombHits: 9 } }); await a.win('wings-of-fury', { result: 'loss', stats: { kills: 2, downed: 1, crashed: 2, bombs: 6, bombHits: 0 } });
+  await a.win('propwash', { stats: { kills: 5, drones: 12, droneHits: 3 } });
+  const me = (await a.board()).find(r => r.me); assert.equal(me.played, 3); assert.equal(me.wins, 2); assert.deepEqual(me.games.map(g => g.game), ['wings-of-fury', 'propwash']);
+  const [w, p] = me.games; assert.deepEqual([w.kills, w.downed, w.crashed, w.bombs, w.bombHits, w.drones], [8, 5, 3, 30, 9, null]); assert.deepEqual([p.kills, p.drones, p.droneHits, p.bombs], [5, 12, 3, null]);
+  const one = (await a.board('game=wings-of-fury')).find(r => r.me); assert.equal(one.bombHits, 9); assert.equal(one.games, undefined); assert.equal(one.game, undefined);
 });

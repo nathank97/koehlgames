@@ -77,7 +77,7 @@ export class Match {
   tickOut(dt) { if ((this.dmT += dt) > 1 / 14) { this.dmT = 0; this.flushDmg(); } if ((this.fullT += dt) > 1) this.full(); }
   flushDmg() { if (!this.dm.size) return; const l = []; for (const d of this.dm.values()) l.push([d.kind, d.idx, Math.max(0, Math.round(this.hpOf(d.kind, d.idx) * 10) / 10), d.by, Math.round(d.amt), d.crit, d.wk]); this.dm.clear(); this.emit({ e: 'dmg', l }); }
   hpOf(kind, i) { return kind === 0 ? this.w.ents[i].hp : kind === 1 ? this.w.obj[i].hp : this.w.sta[i].hp; }
-  sc() { return this.w.ents.filter(Boolean).map(e => [e.id, e.k, e.d, e.a, e.streak, e.best, Math.round(e.dmg), Math.round(e.obj), e.shots, e.hits]); }
+  sc() { return this.w.ents.filter(Boolean).map(e => [e.id, e.k, e.d, e.a, e.streak, e.best, Math.round(e.dmg), Math.round(e.obj), e.shots, e.hits, e.downN, e.crashN, e.bombN, e.bombHitN]); }
   full() { this.fullT = 0; this.send(this.state()); }
   state() { const w = this.w; return { e: 'full', t: w.t, lim: w.limit, sc: this.sc(), ob: w.obj.map(o => Math.round(o.hp)), st: w.sta.map(s => [Math.round(s.hp), s.occ, s.back]), qd: this.base ? w.quads.map(q => [q.by, ...arr(q.p), Math.round(q.yaw * 1000) / 1000]) : undefined, pd: this.base ? w.pads.map(q => q.back) : undefined, en: w.ents.filter(Boolean).map(e => [e.id, e.alive ? 1 : 0, Math.round(e.hp * 10) / 10, e.left, e.back, e.rk, e.bm, e.out ? 1 : 0, e.gone ? 1 : 0, e.alive ? { ...e.sp, prot: 0, hp: e.max, rk: e.rk, bm: e.bm, g: e.kind === 'plane' && e.gnd ? 1 : 0, t: e.tur } : null]) }; }
 
@@ -108,6 +108,7 @@ export class Match {
         const W = WEAPONS[c.k]; if (!W || !e.alive || !Array.isArray(c.p) || !Array.isArray(c.v)) return;
         if (c.k === 'flak') { if (e.sta < 0 || w.map.stations[e.sta].type !== 'heavy' || w.t - (e.flakT || -9) < W.gap * .8) return; e.flakT = w.t; }
         else if (!w.owns(e)) { if (c.k === 'rocket') { if (e.rk <= 0) return; e.rk--; } else { if (e.bm <= 0) return; e.bm--; } }
+        if (c.k === 'bomb') e.bombN++;
         e.prot = 0; this.shells.set(c.i, { by: id, k: c.k, t: w.t }); this.send({ e: 'fire', id, k: c.k, i: c.i, p: c.p, v: c.v, y: c.y }); if (this.shells.size > 200) for (const [k, s] of this.shells) if (w.t - s.t > 60) this.shells.delete(k); break;
       }
       case 'imp': { const s = this.shells.get(c.i); if (!s || s.by !== id || !Array.isArray(c.p)) return; this.shells.delete(c.i); _a.fromArray(c.p); this.send({ e: 'boom', i: c.i, id, k: s.k, p: c.p, a: s.k === 'flak' || c.d >= 0 ? 1 : 0 }); this.blast(e, s.k, _a.clone(), c.d, clamp(w.t - (c.t || w.t), 0, .5)); break; }
@@ -130,15 +131,18 @@ export class Match {
   }
 
   /* ------------------------------ damage ------------------------------ */
-  blast(by, k, p, direct, ago) {
-    const w = this.w, W = WEAPONS[k], dmg = k === 'bomb' ? (by.P && by.P.bombDmg || 1000) : W.dmg, fall = (d, r = W.radius) => d >= r ? 0 : 1 - Math.pow(d / r, 1.4) * .85;
+  blast(by, k, p, direct, ago) { if (this.strike(by, k, p, direct, ago) && k === 'bomb') by.bombHitN++; }
+  /* returns whether it hurt anything on the other side */
+  strike(by, k, p, direct, ago) {
+    let got = false; const w = this.w, W = WEAPONS[k], dmg = k === 'bomb' ? (by.P && by.P.bombDmg || 1000) : W.dmg, fall = (d, r = W.radius) => d >= r ? 0 : 1 - Math.pow(d / r, 1.4) * .85;
     for (const t of w.ents) {
       if (!t || !t.alive || t === by || t.kind === 'gunner' || w.friends(t, by)) continue; const at = this.past(t, w.t - ago); let d = at.distanceTo(p); d = Math.max(0, d - (t.kind === 'plane' ? 4 * t.P.size : .5)); if (t.id === direct) d = Math.min(d, 2);
-      const a = dmg * fall(d) * (t.kind === 'plane' ? W.vsAir : W.vsMan * (t.sta >= 0 ? STATION_COVER : 1) * .4); if (a > 1) this.hurt(0, t.id, a, by.id, k, t.id === direct ? 1 : 0);
+      const a = dmg * fall(d) * (t.kind === 'plane' ? W.vsAir : W.vsMan * (t.sta >= 0 ? STATION_COVER : 1) * .4); if (a > 1) { got = true; this.hurt(0, t.id, a, by.id, k, t.id === direct ? 1 : 0); }
     }
-    if (by.team !== 0 || !this.base) return;
-    w.map.objectives.forEach((o, i) => { if (w.obj[i].dead) return; let d = 1e9; for (const c of o.cols) { const x = p.x - c.x, z = p.z - c.z; let q; if (c.t === 0) { const lx = x * c.cs - z * c.sn, lz = x * c.sn + z * c.cs; q = Math.hypot(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(p.y - c.y) - c.hy), Math.max(0, Math.abs(lz) - c.hz)); } else q = Math.hypot(Math.max(0, Math.hypot(x, z) - c.r), Math.max(0, Math.abs(p.y - c.y) - c.hy)); d = Math.min(d, q); } const a = dmg * fall(d, W.radius * .62) * (W.vsObj ?? 1); if (a > 1) this.hurt(1, i, a, by.id, k, d < 1 ? 1 : 0); });
-    w.map.stations.forEach((s, i) => { if (w.sta[i].back > 0) return; const d = Math.max(0, Math.hypot(p.x - s.x, p.y - s.y - 1, p.z - s.z) - 1.6), a = dmg * fall(d, W.radius * .7) * W.vsSta; if (a > 1) this.hurt(2, i, a, by.id, k, 0); });
+    if (by.team !== 0 || !this.base) return got;
+    w.map.objectives.forEach((o, i) => { if (w.obj[i].dead) return; let d = 1e9; for (const c of o.cols) { const x = p.x - c.x, z = p.z - c.z; let q; if (c.t === 0) { const lx = x * c.cs - z * c.sn, lz = x * c.sn + z * c.cs; q = Math.hypot(Math.max(0, Math.abs(lx) - c.hx), Math.max(0, Math.abs(p.y - c.y) - c.hy), Math.max(0, Math.abs(lz) - c.hz)); } else q = Math.hypot(Math.max(0, Math.hypot(x, z) - c.r), Math.max(0, Math.abs(p.y - c.y) - c.hy)); d = Math.min(d, q); } const a = dmg * fall(d, W.radius * .62) * (W.vsObj ?? 1); if (a > 1) { got = true; this.hurt(1, i, a, by.id, k, d < 1 ? 1 : 0); } });
+    w.map.stations.forEach((s, i) => { if (w.sta[i].back > 0) return; const d = Math.max(0, Math.hypot(p.x - s.x, p.y - s.y - 1, p.z - s.z) - 1.6), a = dmg * fall(d, W.radius * .7) * W.vsSta; if (a > 1) { got = true; this.hurt(2, i, a, by.id, k, 0); } });
+    return got;
   }
   past(t, at) { const H = t.hist; if (H.length < 2 || this.w.owns(t)) return t.p; for (let i = H.length - 1; i > 0; i--) if (H[i - 1].t <= at) { const k = clamp((at - H[i - 1].t) / (H[i].t - H[i - 1].t || 1), 0, 1); return new V3().lerpVectors(H[i - 1].p, H[i].p, k); } return t.p; }
   hurt(kind, idx, amt, by, wk, crit) {
@@ -155,7 +159,7 @@ export class Match {
   }
   kill(e, by, wk, hard) {
     const w = this.w; if (!e.alive || this.done) return; if (e.kind === 'gunner') return this.offGuns(e, wk); const own = by < 0 || by === e.id; if (own && e.lastHit && w.t - e.lastHit.t < 9 && wk !== 'quit') { by = e.lastHit.by; if (e.kind === 'plane') wk = 'forced'; } if (wk === 'quit' && e.lastHit && w.t - e.lastHit.t < 6) by = e.lastHit.by;
-    const f = w.ents[by], as = []; if (f && f !== e) { f.k++; f.streak++; f.best = Math.max(f.best, f.streak); if (!this.base) w.score[0] = 0; } e.d++; e.streak = 0;
+    const f = w.ents[by], as = []; if (e.kind === 'plane') { if (f && f !== e) f.downN++; else if (['crash', 'water', 'tree'].includes(wk)) e.crashN++; } if (f && f !== e) { f.k++; f.streak++; f.best = Math.max(f.best, f.streak); if (!this.base) w.score[0] = 0; } e.d++; e.streak = 0;
     e.hurt.forEach((h, id) => { if (id !== by && w.ents[id] && h.a > e.max * DOGFIGHT.assist && w.t - h.t < DOGFIGHT.assistTime) { w.ents[id].a++; as.push(id); } });
     const pilot = this.pilot(e); let left = e.left, out = false; if (this.base && pilot) { left = Math.max(0, e.left - 1); out = left <= 0; }
     this.flushDmg(); this.emit({ e: 'die', id: e.id, by: f && f !== e ? by : -1, w: wk, as, p: arr(e.p), v: arr(e.v), h: hard ? 1 : 0, s: Math.random() * 1e6 | 0, n: this.dn++, left, out, back: out ? 0 : w.t + (this.base ? pilot ? BASE.respawn : SOLDIER.respawn : DOGFIGHT.respawn), sc: this.sc() }); if (out) this.outT = 0;

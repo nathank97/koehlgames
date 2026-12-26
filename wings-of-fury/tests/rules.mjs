@@ -158,4 +158,10 @@ console.log('Dogfight');
   let close = 0, behind = 0, n = 0; const { w, m, run } = game('dogfight', [0, 1, 2, 3], { kills: 999, minutes: 60 });
   for (let i = 0; i < 60; i++) { const e = w.ents[i % 4]; if (!e.alive) { run(5.1); } m.kill(e, -1, 'x'); m.spawn(e); for (const o of w.ents) if (o !== e && o.alive) { n++; const d = o.p.distanceTo(e.p); if (d < 500) close++; if (d < 1000 && e.p.clone().sub(o.p).normalize().dot(o.v.clone().normalize()) < -.8) behind++; } run(1, () => { for (const o of w.ents) if (o.alive && o.p.y < 700) o.ctl.aim.y = .3; }); } ok('nobody appears close behind somebody else', close + behind <= n * .02, `${close} close and ${behind} behind, of ${n}`);
 }
+console.log('Counting for the stats page');
+{
+  const { w, m, run } = game('base', [0, 1], { planes: 5 }), [p, s] = w.ents; m.kill(p, 1, 'flak'); ok('a plane shot down counts for the shooter', s.downN === 1 && p.crashN === 0); run(8.4); m.kill(p, -1, 'crash'); ok('flying into the ground counts as a crash', p.crashN === 1 && s.downN === 1); run(8.4);
+  m.kill(s, 0, 'mg8'); ok('a soldier is a kill but not a plane shot down', p.k === 1 && p.downN === 0);
+  const o = w.map.objectives[0], c = o.cols[0], bh = p.bombHitN; m.blast(p, 'bomb', new V3(c.x, c.y, c.z), -1, 0); const one = p.bombHitN - bh; m.blast(p, 'bomb', new V3(c.x, c.y + 4000, c.z), -1, 0); ok('a bomb on a building counts once, a miss does not', one === 1 && p.bombHitN - bh === 1);
+}
 console.log(`\n${good} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

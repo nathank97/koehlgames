@@ -7,7 +7,8 @@
  * GET  /api/stats?me=1                    -> { known, name }
  * GET  /api/stats?game=<id>&people=1      -> { board: [...] }   both filters optional. A game with times is ranked by best time,
  *                                            everything else by wins. Each row: id, name, me, played, runs, wins, draws,
- *                                            kills, deaths, shots, hits, level, time (milliseconds). null = never sent
+ *                                            and every number in LIMITS (null = never sent). Without game=, each row has
+ *                                            the totals plus games: [one such row per game]
  * POST /api/stats { name }                -> name this device (an empty name means "skipped, do not ask again")
  * POST /api/stats { match: {...} }        -> save one finished match for this device
  */
@@ -16,7 +17,9 @@ const GAMES = require('../../games.json');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const RESULTS = ['win', 'loss', 'draw', 'done']; // done = finished a run with nobody to beat, like a time trial
-const LIMITS = { kills: 1e5, deaths: 1e5, shots: 1e5, hits: 1e5, level: 1e5, time: 864e5 }; // time is in milliseconds. Everything else a game sends is dropped
+// Every number a game may send, with the most one match can add. Anything else is dropped.
+// Pairs that make a percentage: shots + hits, bombs + bombHits, drones + droneHits. level keeps the highest, time (milliseconds) the lowest, the rest add up.
+const LIMITS = { kills: 1e4, deaths: 1e4, shots: 1e5, hits: 1e5, downed: 1e4, crashed: 1e4, bombs: 1e4, bombHits: 1e4, drones: 1e4, droneHits: 1e4, level: 1e5, time: 864e5 };
 const COOKIE = 'kg_device', YEAR = 60 * 60 * 24 * 365;
 
 const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
@@ -28,6 +31,16 @@ function cleanMatch(m) {
   if (!GAMES.some(g => g.id === m.game)) return null;
   const stats = {}; for (const k in LIMITS) { const n = m.stats && m.stats[k] != null ? whole(m.stats[k], LIMITS[k]) : null; if (n !== null && (n || k !== 'time')) stats[k] = n; }
   return { id: m.id, game: m.game, result: m.result, mode: String(m.mode || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), rivals: whole(m.rivals, 20) || 0, stats };
+}
+
+// rows per device and game -> one row per device, with its games inside
+function byDevice(rows) {
+  const all = new Map();
+  for (const { id, name, me, ...g } of rows) {
+    if (!all.has(id)) all.set(id, { id, name, me, played: 0, runs: 0, wins: 0, draws: 0, games: [] });
+    const d = all.get(id); for (const k of ['played', 'runs', 'wins', 'draws']) d[k] += g[k]; d.games.push(g);
+  }
+  return [...all.values()];
 }
 
 function makeHandler(query, schema) {
@@ -59,14 +72,15 @@ function makeHandler(query, schema) {
           const [d] = key ? await db(`select name from ${D} where key = $1`, [key]) : [];
           return res.status(200).json({ known: !!d && d.name !== null, name: (d && d.name) || '' });
         }
-        const sum = k => `sum((r.stats->>'${k}')::int)::int as ${k}`;
-        const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, count(*)::int as played, count(*) filter (where r.result = 'done')::int as runs,
-            count(*) filter (where r.result = 'win')::int as wins, count(*) filter (where r.result = 'draw')::int as draws,
-            ${['kills', 'deaths', 'shots', 'hits'].map(sum).join(', ')}, max((r.stats->>'level')::int)::int as level, min((r.stats->>'time')::int)::int as time
+        const game = String(q.game || ''), pull = k => `${k === 'level' ? 'max' : k === 'time' ? 'min' : 'sum'}((r.stats->>'${k}')::int)::int as "${k}"`;
+        const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, r.game, count(*)::int as played,
+            ${['done', 'win', 'draw'].map((x, i) => `count(*) filter (where r.result = '${x}')::int as ${['runs', 'wins', 'draws'][i]}`).join(', ')}, ${Object.keys(LIMITS).map(pull).join(', ')}
           from ${R} r join ${D} d on d.id = r.device_id
           where ($1 = '' or r.game = $1) and ($2 = 0 or r.rivals > 0)
-          group by d.id order by case when $1 <> '' then min((r.stats->>'time')::int) end asc nulls last, wins desc, played asc, d.id limit 100`, [String(q.game || ''), q.people ? 1 : 0, key]);
-        return res.status(200).json({ board: rows.map(r => ({ ...r, name: r.name || 'Device ' + r.id })) });
+          group by d.id, r.game order by played desc, r.game limit 3000`, [game, q.people ? 1 : 0, key]);
+        const board = game ? rows.map(({ game: _, ...r }) => r) : byDevice(rows);
+        board.sort((x, y) => (x.time ?? Infinity) - (y.time ?? Infinity) || y.wins - x.wins || x.played - y.played || x.id - y.id);
+        return res.status(200).json({ board: board.slice(0, 100).map(r => ({ ...r, name: r.name || 'Device ' + r.id })) });
       }
       if (req.method !== 'POST') return res.status(405).json({ error: 'method' });
 
