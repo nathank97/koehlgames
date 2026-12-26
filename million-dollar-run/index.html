@@ -9,6 +9,7 @@
 <script>if(/\/million-dollar-run$/.test(location.pathname))document.write('<base href="/million-dollar-run/">')</script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Overpass:ital,wght@0,600;0,800;0,900;1,900&display=swap" rel="stylesheet">
+<script src="/shared/koehl-stats.js" defer></script>
 <!-- Road line: (c) OpenStreetMap contributors (ODbL). Elevation: U.S. Geological Survey 3DEP. 3D engine: three.js (MIT). Everything else is made in code. -->
 <style>
 :root{--y:#f7b718;--k:#15130f;--w:#fff;--red:#c5281c;--f:Overpass,"Highway Gothic","Arial Narrow",Arial,sans-serif}
@@ -20,10 +21,10 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #app{position:fixed;left:0;top:0;width:100%;height:100%;overflow:hidden;transform-origin:0 0;--vh:1vh}#app.rot{transform:rotate(90deg)}
 #view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 /* yellow road sign used for the menu, pause and finish */
-.sign{position:absolute;left:12px;top:12px;max-height:calc(100% - 24px);width:min(336px,calc(100% - 24px));background:var(--y);color:var(--k);border-radius:18px;padding:19px 22px 16px;display:flex;flex-direction:column;gap:clamp(6px,calc(var(--vh)*2.7),12px);overflow-y:auto;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+.sign{position:absolute;left:12px;top:12px;max-height:calc(100% - 24px);width:min(336px,calc(100% - 24px));background:var(--y);color:var(--k);border-radius:18px;padding:19px 22px 16px;display:flex;flex-direction:column;gap:clamp(5px,calc(var(--vh)*2.05),12px);overflow-y:auto;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
 .sign::before{content:"";position:absolute;inset:6px;border:4px solid var(--k);border-radius:13px;pointer-events:none}
 .sign>*{position:relative;flex:none}
-.sign h1{font:900 clamp(34px,calc(var(--vh)*12.4),58px)/.9 var(--f);letter-spacing:-.025em;margin:4px 0 0}
+.sign h1{font:900 clamp(33px,calc(var(--vh)*11.2),58px)/.9 var(--f);letter-spacing:-.025em;margin:3px 0 0}
 .sign p{margin:0;line-height:1.28}
 .go{display:block;width:100%;min-height:clamp(44px,calc(var(--vh)*13.4),54px);border-radius:9px;background:var(--k);color:var(--y);font:900 25px/1 var(--f);padding:6px 16px 2px}
 .go:active{background:#3a3323}.go:disabled{opacity:.65}
@@ -38,6 +39,11 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .veh{display:flex;justify-content:space-between;align-items:center;min-height:44px;border:3px solid var(--k);border-radius:9px;padding:3px 13px 0;font-weight:900;font-size:19px}.veh u{font-size:15px;font-weight:800;text-underline-offset:3px}
 .pick{display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:center;text-align:center}.pick button{height:44px;border-radius:9px;background:var(--k);color:var(--y);font:900 32px/1 var(--f)}.pick h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em}
 #gLine{min-height:2.56em}#gStats{display:grid;grid-template-columns:auto minmax(0,1fr) auto minmax(0,1fr);gap:4px 8px;align-items:center;font-weight:800;font-size:15px;line-height:1.2}#gStats i{height:10px;border-radius:5px;background:rgba(21,19,15,.2);overflow:hidden}#gStats b{display:block;height:100%;background:var(--k);border-radius:5px}
+#hub{position:absolute;right:12px;top:10px;color:#fff;font-weight:800;min-height:44px;text-shadow:0 1px 3px rgba(0,0,0,.8)}
+.sign.wide{width:min(700px,calc(100% - 24px));bottom:12px;gap:8px}.hd{display:flex;align-items:center;gap:12px}.hd h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em;flex:1}.hd .go{width:92px;min-height:44px;font-size:20px;padding:3px 0 0}
+.sign .scr{flex:1 1 0;min-height:90px;overflow-y:auto;border-top:3px solid var(--k);border-bottom:3px solid var(--k);overscroll-behavior:contain}#bRows{width:100%;border-collapse:collapse;font-weight:800;font-variant-numeric:tabular-nums}#bRows td,#bRows th{text-align:left;padding:5px 8px 2px;white-space:nowrap}#bRows th{position:sticky;top:0;background:var(--y);font-size:14px}#bRows tr:nth-child(odd) td{background:rgba(21,19,15,.07)}#bRows tr.me td{background:var(--k);color:var(--y)}#bRows td:only-child{white-space:normal;background:none;padding:14px 8px}#bNote{font-size:14px;line-height:1.25}
+.one{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#bRows .nm{max-width:300px;overflow:hidden;text-overflow:ellipsis}
 .big{font:900 clamp(46px,calc(var(--vh)*17),74px)/.95 var(--f);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .facts{display:grid;grid-template-columns:auto auto;gap:0 16px;justify-content:start;line-height:1.1}.facts b{font-weight:900}
 /* driving */
@@ -50,7 +56,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 #where{position:absolute;right:14px;top:12px;text-align:right;font-weight:800;line-height:1.2}
 #btns{position:absolute;left:10px;top:8px;display:flex;gap:8px;pointer-events:auto}#btns button{width:46px;height:46px;border-radius:50%;background:rgba(21,19,15,.5);display:grid;place-items:center}#btns svg{width:22px;height:22px}#strip{display:block;width:min(190px,25vw);height:auto;margin:2px 0 0 auto}.rot #strip{width:190px}
 #gap{position:absolute;left:0;right:0;top:calc(23% + clamp(24px,calc(var(--vh)*8.4),40px));text-align:center;font:900 clamp(19px,calc(var(--vh)*6.4),31px)/1 var(--f);opacity:0}.up{color:#7dff9c}.dn{color:#ff9a80}
-#splits{position:absolute;right:14px;top:14px;margin:0;border-collapse:collapse;background:rgba(21,19,15,.72);border-radius:12px;font-weight:800;font-variant-numeric:tabular-nums;overflow:hidden}#splits td{padding:6px 12px 3px}#splits td+td{text-align:right}#splits tr:last-child td{padding-bottom:8px}#splits tr:first-child td{padding-top:10px}
+#side{position:absolute;right:14px;top:14px;display:grid;gap:8px;justify-items:end;width:min(330px,calc(100% - 366px))}#splits,#rank{background:rgba(21,19,15,.74);border-radius:12px;font-weight:800;width:100%}#splits{margin:0;border-collapse:collapse;font-variant-numeric:tabular-nums;overflow:hidden}#splits th{text-align:left;font-size:14px;padding:8px 12px 0;opacity:.85}#rank{padding:9px 12px 10px;line-height:1.25}#rank.none #rankT{display:none}#rankT{margin:0 0 8px}#rankT b{font-weight:900;font-size:19px}.pill{min-height:40px;border-radius:9px;background:var(--y);color:var(--k);font-weight:900;padding:3px 14px 0;margin-right:8px}#splits td{padding:4px 12px 2px}#splits td+td{text-align:right}#splits tr:last-child td{padding-bottom:8px}
 #say{position:absolute;left:0;right:0;top:27%;text-align:center;font:900 clamp(60px,calc(var(--vh)*27),130px)/1 var(--f);opacity:0}
 #say.sm{top:23%;font-size:clamp(21px,calc(var(--vh)*7),34px)}
 #touch{position:absolute;inset:0;touch-action:none;pointer-events:auto}
@@ -80,16 +86,21 @@ body:not(.touch) .tc{display:none!important}.touch .kb{display:none!important}
     <div id="say" role="status"></div><div id="gap"></div>
     <div id="btns"><button id="bPause" aria-label="Pause"><svg viewBox="0 0 24 24" fill="#fff"><path d="M6 4h4v16H6zM14 4h4v16h-4z"/></svg></button><button id="bAgain" aria-label="Start over"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3"><path d="M5 12a7 7 0 1 0 2.3-5.2"/><path d="M8.6 2.5 7 7.2l4.8 1" /></svg></button><button id="bMute" aria-label="Mute" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" fill="#fff" stroke-linejoin="round"/><path id="muteW" d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/><path id="muteX" d="m16 9.5 5 5m0-5-5 5" style="display:none"/></svg></button></div>
   </div>
-  <table id="splits" hidden></table>
+  <div id="side" hidden><table id="splits"></table><div id="rank" class="none"><p id="rankT" role="status"></p><button class="pill" id="bBoard2">Leaderboard</button></div></div>
   <section class="sign" id="load"><h1>Million Dollar Run</h1><p id="lmsg">Paving the road…</p></section>
   <section class="sign" id="menu" hidden>
     <h1>Million Dollar Run</h1>
-    <p>US 550, Ouray to Red Mountain Pass.<br><span id="mBest">One road, one clock.</span></p>
+    <p><span id="mTop" class="one">US 550, Ouray to Red Mountain Pass.</span><span id="mBest" class="one">One road, one clock.</span></p>
     <button class="go" id="bDrive">Drive</button>
     <button class="veh" id="bGar"><span id="vName">Coupe</span><u>Vehicles</u></button>
-    <div class="pair"><button class="lk" id="bCtl">Controls</button><a class="lk" style="display:inline-grid;align-items:center" href="/">← All Koehl Games</a></div>
+    <div class="pair"><button class="lk" id="bBoard">Leaderboard</button><button class="lk" id="bCtl">Controls</button></div>
   </section>
+  <a id="hub" href="/" hidden>← All Koehl Games</a>
   <p id="cr" hidden>Road map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap contributors</a>. Elevation: USGS 3DEP.</p>
+  <section class="sign wide" id="board" hidden>
+    <div class="hd"><h2>Leaderboard</h2><button class="lk" id="bWho">Change name</button><button class="go" id="bBoardOk">Done</button></div>
+    <div class="scr"><table id="bRows"></table></div>
+  </section>
   <section class="sign" id="gar" hidden>
     <div class="pick"><button id="gPrev" aria-label="Previous vehicle">‹</button><h2 id="gName" aria-live="polite"></h2><button id="gNext" aria-label="Next vehicle">›</button></div>
     <p id="gLine"></p>
@@ -676,12 +687,47 @@ function loadBest() { try { const b = JSON.parse(localStorage.getItem(BEST_KEY))
 function saveBest(b) { BEST = b; try { localStorage.setItem(BEST_KEY, JSON.stringify({ ...b, run: undefined })); } catch { } }
 function record() { const R = S.rec, n = S.t * 10; while (R.length / 4 <= n && R.length < 24000) R.push(Math.round(me.x * 8), Math.round(me.y * 64), Math.round(me.z * 8), Math.round(wrap(me.h) * 10000)); }
 const ghostMat = mat({ t: 1, u: { op: { value: 0 } }, v: 'varying vec3 n, wp; void main(){ n=mat3(modelMatrix)*normal; vec4 w=modelMatrix*vec4(position,1.); wp=w.xyz; gl_Position=projectionMatrix*viewMatrix*w; }', f: 'varying vec3 n, wp; uniform float op; void main(){ vec3 v=normalize(cam-wp); float r=pow(1.-abs(dot(normalize(n),v)),1.6); gl_FragColor=vec4(mix(vec3(.45,.80,1.),vec3(.95,1.,1.),r),op*(.46+.5*r)); }' }), ghostDepth = ghostMat.clone(); ghostDepth.colorWrite = false; ghostDepth.depthWrite = true; ghostDepth.transparent = true;
-function makeGhost() { if (ghost) scene.remove(ghost.car); ghost = null; if (!BEST) return; const m = makeCar(BEST.veh, true); m.car.renderOrder = 6; scene.add(m.car); ghost = { car: m.car, veh: BEST.veh, s: 0 }; }
+function makeGhost() { const r = BEST; if (ghost) scene.remove(ghost.car); ghost = null; if (!r) return; const m = makeCar(r.veh, true); m.car.renderOrder = 6; scene.add(m.car); ghost = { car: m.car, veh: r.veh, s: 0, of: r }; }
 function showGhost() {
-  if (!ghost) return; const R = BEST.run, f = S.t * 10, i = Math.floor(f), n = R.length / 4, on = /drive|count/.test(S.mode) && i < n - 1; ghost.car.visible = on; if (!on) return; const a = i * 4, b = a + 4, dx = R[b] - R[a], dz = R[b + 2] - R[a + 2], jump = Math.hypot(dx, dz) > 12 * 8, k = jump ? 0 : f - i, x = (R[a] + dx * k) / 8, y = (R[a + 1] + (R[b + 1] - R[a + 1]) * k) / 64, z = (R[a + 2] + dz * k) / 8, h = R[a + 3] / 1e4 + wrap((R[b + 3] - R[a + 3]) / 1e4) * k;
+  if (!ghost) return; const R = ghost.of.run, f = S.t * 10, i = Math.floor(f), n = R.length / 4, on = /drive|count/.test(S.mode) && i < n - 1; ghost.car.visible = on; if (!on) return; const a = i * 4, b = a + 4, dx = R[b] - R[a], dz = R[b + 2] - R[a + 2], jump = Math.hypot(dx, dz) > 12 * 8, k = jump ? 0 : f - i, x = (R[a] + dx * k) / 8, y = (R[a + 1] + (R[b + 1] - R[a + 1]) * k) / 64, z = (R[a + 2] + dz * k) / 8, h = R[a + 3] / 1e4 + wrap((R[b + 3] - R[a + 3]) / 1e4) * k;
   const near = locate(x, z, ghost.i || 0, ghost.l ||= {}); if (Math.abs(near.d) > 24) for (let q = 0; q < N; q += 60) { const w = locate(x, z, q, {}); if (Math.abs(w.d) < Math.abs(near.d)) Object.assign(near, w); } ghost.i = near.i; ghost.s = near.s; const o = at(near.s, tmp2), rel = h - o.h, g = ghost.car; g.position.set(x, y, z); g.rotation.set(0, 0, 0); g.rotateY(-h); g.rotateZ(Math.atan(o.gr * Math.cos(rel) + o.bank * Math.sin(rel))); g.rotateX(-Math.atan(-o.gr * Math.sin(rel) + o.bank * Math.cos(rel)));
   const d = Math.min(Math.hypot(x - me.x, z - me.z) / 2, g.position.distanceTo(camera.position) - 2); ghostMat.uniforms.op.value = clamp((d - 1) / 4, 0, 1) * .85;
 }
+/* ---------- shared leaderboard ----------
+   Uses the site's one scorekeeper: shared/koehl-stats.js names the device, saves runs, and keeps any it could not send for next time.
+   With no connection, or as a Claude artifact, the game plays the same without a board. */
+const NET = { board: null, state: '', at: -1e9, last: null, turn: 0 }, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), fmtMs = ms => fmt(ms / 1000);
+const stats = async q => { const r = await fetch('/api/stats?' + q, { signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw 0; return r.json(); };
+async function refresh(force) {
+  if (!force && performance.now() - NET.at < 45000) return showNet(); const t = ++NET.turn; let l = null;
+  try { l = (await stats('game=million-dollar-run')).board.filter(q => q.time != null); } catch { } if (t !== NET.turn) return; if (l) { NET.board = l; NET.at = performance.now(); } NET.state = l ? '' : 'offline'; showNet();
+}
+async function submit(ms) {
+  NET.last = ms; NET.state = 'sending'; showNet(); await Promise.race([window.KoehlStats?.match({ result: 'done', mode: OPT.veh, stats: { time: ms } }), new Promise(r => setTimeout(r, 12000))]); if (NET.last === ms) refresh(true);
+}
+/* the box beside the finish time */
+function showNet() {
+  const l = NET.board || [], i = l.findIndex(q => q.me), me = l[i], up = l[i - 1], ran = NET.last !== null, saved = !ran || me && me.time <= NET.last; let h = '';
+  if (NET.state === 'sending') h = 'Saving your time…'; else if (!saved && !NET.state && l.length > 99) h = 'Not in the top 100 yet.';
+  else if (NET.state || !saved) h = !window.KoehlStats ? 'The leaderboard isn’t available right now.' : ran ? 'No connection to the leaderboard. Your time is saved on this phone and will be sent later.' : 'No connection to the leaderboard right now.';
+  else if (me) { const now = me.time === NET.last; h = `<b>#${i + 1} on the leaderboard</b><br>` + (up ? `${now ? '' : 'Your best is '}${((cs(me.time / 1000) - cs(up.time / 1000)) / 100).toFixed(2)} s behind ${esc(up.name)}` : `${now ? 'You hold' : 'You still hold'} the record.`); }
+  $('rankT').innerHTML = h; $('rank').classList.toggle('none', !h); drawBoard(); menuLine();
+}
+function menuLine() {
+  const r = NET.board?.[0], best = BEST ? `Your best: ${fmt(BEST.t)}, ${VEH[BEST.veh].name}` : '', two = r && !r.me && best;
+  $('mTop').textContent = two ? best : 'US 550, Ouray to Red Mountain Pass.'; $('mBest').textContent = r ? `Record: ${fmtMs(r.time)}, ${r.me ? 'yours' : r.name}` : best || 'One road, one clock.';
+}
+/* the top 20, and this device's own row when it is further down */
+function drawBoard() {
+  if ($('board').hidden) return; const l = NET.board || [], rows = l.map((q, k) => k < 20 || q.me ? `<tr${q.me ? ' class="me"' : ''}><td>${k + 1}</td><td class="nm">${esc(q.name)}</td><td>${fmtMs(q.time)}</td><td>${q.runs}</td></tr>` : '').join('');
+  $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Best time</th><th>Runs</th></tr>' + rows : `<tr><td>${NET.board ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.board;
+}
+let boardFrom = 'menu'; function openBoard(f) { boardFrom = f; panel('board'); refresh(); drawBoard(); }
+/* the site's own name box, not one of ours */
+async function rename() { try { const m = await stats('me=1'); if (await KoehlStats.ask(m.known ? m.name : null) !== null) refresh(true); } catch { NET.state = 'offline'; showNet(); } }
+addEventListener('koehl-named', () => refresh(true));
+/* a finger scrolls lists the right way even when the picture is turned sideways */
+for (const el of document.querySelectorAll('.sign,.scr')) { let y0 = null; el.addEventListener('touchstart', e => { y0 = rot ? pt(e.touches[0]).y : null; }, { passive: true }); el.addEventListener('touchmove', e => { if (y0 === null || !rot) return; const y = pt(e.touches[0]).y; if (el.scrollHeight > el.clientHeight + 1) { el.scrollTop -= y - y0; e.preventDefault(); e.stopPropagation(); } y0 = y; }, { passive: false }); }
 /* the strip: the road's true altitude from start to summit, with you, your ghost and the checkpoints on it */
 const STRIP = { w: 380, h: 84, base: null };
 function drawStrip() {
@@ -732,18 +778,18 @@ const S = { mode: 'load', t: 0, count: 0, top: 0, falls: 0, stage: 0 }; let cloc
 const LEVELS = [{ dpr: 1, near: 15, far: 380, small: 0, keep: .35 }, { dpr: 1.25, near: 45, far: 600, small: 40, keep: .6 }, { dpr: 1.5, near: 95, far: 900, small: 90, keep: 1 }, { dpr: 2, near: 170, far: 1500, small: 150, keep: 1 }]; let level = isTouch ? 2 : 3; const Q = () => LEVELS[level], perf = { n: 0, sum: 0, bad: 0 };
 function size() { rot = isTouch && innerHeight > innerWidth; const a = $('app'), w = viewW(), h = viewH(); a.classList.toggle('rot', rot); a.style.width = w + 'px'; a.style.height = h + 'px'; a.style.left = rot ? innerWidth + 'px' : '0'; a.style.setProperty('--vh', h / 100 + 'px'); renderer.setPixelRatio(Math.min(devicePixelRatio || 1, Q().dpr)); renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); dust.m.material.uniforms.px.value = PX.value = h * renderer.getPixelRatio() * .9; slideRest(); }
 function watchSpeed(ms) { if (ms > 1000 || document.hidden) return; perf.n++; perf.sum += ms; if (perf.n < 50 && perf.sum < 1500) return; const a = perf.sum / perf.n; perf.n = perf.sum = 0; perf.bad = a > 18.6 ? perf.bad + 1 : 0; if (perf.bad >= 2 && level > 0) { level--; perf.bad = -1; size(); } }
-const fmt = t => { const m = t / 60 | 0, s = t - m * 60; return m + ':' + (s < 10 ? '0' : '') + s.toFixed(2); }, fmt1 = t => { t = Math.floor(t * 10) / 10; const m = t / 60 | 0, s = t - m * 60; return m + ':' + (s < 9.95 ? '0' : '') + s.toFixed(1); };
+const cs = t => Math.floor(Math.round(t * 1000) / 10), fmt = t => { const c = cs(t), s = (c % 6000 / 100).toFixed(2); return (c / 6000 | 0) + ':' + (s.length < 5 ? '0' : '') + s; }, fmt1 = t => { t = Math.floor(t * 10) / 10; const m = t / 60 | 0, s = t - m * 60; return m + ':' + (s < 9.95 ? '0' : '') + s.toFixed(1); };
 const diff = d => (d < 0 ? '−' : '+') + (Math.abs(d) >= 60 ? fmt(Math.abs(d)) : Math.abs(d).toFixed(2));
-const PANELS = ['load', 'menu', 'gar', 'ctl', 'pause', 'end']; function panel(id) { for (const p of PANELS) $(p).hidden = p !== id; $('hud').hidden = !!id && id !== 'end'; $('cr').hidden = id !== 'menu'; $('splits').hidden = id !== 'end'; $('app').classList.toggle('done', id === 'end'); }
+const PANELS = ['load', 'menu', 'board', 'gar', 'ctl', 'pause', 'end']; function panel(id) { for (const p of PANELS) $(p).hidden = p !== id; $('hud').hidden = !!id && id !== 'end' || S.mode === 'menu'; $('cr').hidden = $('hub').hidden = id !== 'menu'; $('side').hidden = id !== 'end'; $('app').classList.toggle('done', id === 'end'); }
 function say(t, sm, hold = .7, gap) { const q = $('gap'); q.style.opacity = gap === undefined ? 0 : 1; if (gap !== undefined) { q.textContent = diff(gap); q.className = gap <= 0 ? 'up' : 'dn'; } const e = $('say'); e.textContent = t; e.className = sm ? 'sm' : ''; e.style.opacity = 1; sayT = hold; }
-function menu() { S.mode = 'menu'; if (BEST) $('mBest').textContent = `Your best: ${fmt(BEST.t)}, ${VEH[BEST.veh].name}`; me.fresh(); straighten(); panel('menu'); }
-function begin() { me.fresh(); straighten(); me.ev = {}; S.cp = 0; S.wrecks = 0; S.dead = 0; S.stuck = 0; S.off = 0; S.rec = []; S.sp = []; startAudio(); AU.gear = 1; if (S.newGhost || !ghost && BEST) { S.newGhost = false; makeGhost(); } $('say').textContent = ''; S.mode = 'count'; S.count = 1.85; S.t = 0; S.top = 0; S.falls = 0; acc = 0; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); $('clock').textContent = '0:00.0'; $('black').style.opacity = 0; for (const m of marks) { m.p.fill(0); m.g.attributes.position.needsUpdate = true; } dust.a.fill(0); chase({ x: me.x, y: me.y, z: me.z, h: me.h }, 0, true); }
+function menu() { S.mode = 'menu'; me.fresh(); straighten(); panel('menu'); menuLine(); refresh(); }
+function begin() { me.fresh(); straighten(); me.ev = {}; S.cp = 0; S.wrecks = 0; S.dead = 0; S.stuck = 0; S.off = 0; S.rec = []; S.sp = []; startAudio(); AU.gear = 1; if (S.newGhost || ghost?.of !== BEST && BEST) { S.newGhost = false; makeGhost(); } $('say').textContent = ''; S.mode = 'count'; S.count = 1.85; S.t = 0; S.top = 0; S.falls = 0; acc = 0; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); $('clock').textContent = '0:00.0'; $('black').style.opacity = 0; for (const m of marks) { m.p.fill(0); m.g.attributes.position.needsUpdate = true; } dust.a.fill(0); chase({ x: me.x, y: me.y, z: me.z, h: me.h }, 0, true); }
 let from = 'drive'; function pause() { if (!/drive|count/.test(S.mode)) return; from = S.mode; S.mode = 'pause'; panel('pause'); } function resume() { S.mode = from; T.ped.clear(); T.sid = null; T.v = 0; slideRest(); panel(null); }
-function finish(over) { S.mode = 'end'; S.t -= over; record(); const old = BEST, won = !old || S.t < old.t, rows = SPLITS.map((q, i) => [CPS[q].name, S.sp[i], old?.sp[i]]).concat([['Summit', S.t, old?.t]]);
-  $('splits').innerHTML = rows.map(([n, t, b]) => `<tr><td>${n}</td><td>${t ? fmt(t) : '–'}</td>` + (b && t ? `<td class="${t <= b ? 'up' : 'dn'}">${diff(t - b)}</td>` : '') + '</tr>').join(''); won ? chime(523, 659, 784, 1047) : chime(659, 784);
-  if (won) { saveBest({ t: S.t, veh: OPT.veh, sp: S.sp.slice(), top: S.top, date: new Date().toISOString().slice(0, 10), g: packRun(S.rec), run: Int16Array.from(S.rec) }); S.newGhost = true; } $('eV').textContent = won ? `New best run, ${me.v.name}` : `Red Mountain Pass, ${me.v.name}`; $('eT').textContent = fmt(S.t); $('eF').innerHTML = `<b>${Math.round(S.top * 2.23694)} mph</b><span>top speed</span><b>${S.falls || 'None'}</b><span>${S.falls === 1 ? 'trip' : 'trips'} off the cliff</span><b>${me.dmg < .005 ? 'None' : Math.round(me.dmg * 100) + '%'}</b><span>damage</span>` + (S.wrecks ? `<b>${S.wrecks}</b><span>${S.wrecks === 1 ? 'car' : 'cars'} wrecked, +${S.wrecks * WRECK} seconds</span>` : ''); panel('end'); }
+function finish(over) { S.mode = 'end'; S.t -= over; record(); const old = BEST, won = !old || S.t < old.t, vs = BEST, rows = SPLITS.map((q, i) => [CPS[q].name, S.sp[i], vs?.sp[i]]).concat([['Summit', S.t, vs?.t]]), g = packRun(S.rec);
+  $('splits').innerHTML = (vs ? `<tr><th colspan="3">Against your best</th></tr>` : '') + rows.map(([n, t, b]) => `<tr><td>${n}</td><td>${t ? fmt(t) : '–'}</td>` + (b && t ? `<td class="${t <= b ? 'up' : 'dn'}">${diff((cs(t) - cs(b)) / 100)}</td>` : '') + '</tr>').join(''); won ? chime(523, 659, 784, 1047) : chime(659, 784);
+  if (won) { saveBest({ t: S.t, veh: OPT.veh, sp: S.sp.slice(), top: S.top, date: new Date().toISOString().slice(0, 10), g, run: Int16Array.from(S.rec) }); S.newGhost = true; } $('eV').textContent = won ? `New best run, ${me.v.name}` : `Red Mountain Pass, ${me.v.name}`; $('eT').textContent = fmt(S.t); $('eF').innerHTML = `<b>${Math.round(S.top * 2.23694)} mph</b><span>top speed</span><b>${S.falls || 'None'}</b><span>${S.falls === 1 ? 'trip' : 'trips'} off the cliff</span><b>${me.dmg < .005 ? 'None' : Math.round(me.dmg * 100) + '%'}</b><span>damage</span>` + (S.wrecks ? `<b>${S.wrecks}</b><span>${S.wrecks === 1 ? 'car' : 'cars'} wrecked, +${S.wrecks * WRECK} seconds</span>` : ''); panel('end'); submit(Math.round(S.t * 1000)); }
 let lastHud = '';
-function hud() { const c = me, mph = Math.round(c.speed * 2.23694); $('mph').textContent = mph; $('clock').textContent = fmt1(S.t); const i = clamp(c.s / 2 | 0, 0, N - 1), a = (Math.round(ALT[i] / 10) * 10).toLocaleString('en-US') + ' ft'; if (a !== lastHud) $('alt').textContent = lastHud = a; if (clock - (S.st || 0) > .09 || clock < S.st) { S.st = clock; drawStrip(); } const u = input.gas, on = S.mode === 'drive' && !c.fall && !c.wreck; $('gas').firstElementChild.style.transform = `scaleY(${on ? u * .94 : 0})`; const hs = on && u > .04 && u < FULL ? 'Set to ' + Math.round(holdSpeed(u) * 2.23694) + ' mph' : ''; if (S.hs !== hs) $('hold').textContent = S.hs = hs; const dm = Math.round(c.dmg * 100); if (S.dm !== dm) { S.dm = dm; $('dmg').textContent = dm ? `Damage ${dm}%` : ''; $('dmg').className = dm >= 70 ? 'c' : dm >= 40 ? 'b' : ''; } $('brake').classList.toggle('on', c.brk > .3); if (Math.abs(c.s - RADAR.s + 210) < 210 && S.mode === 'drive') { if (!S.rt || clock - S.rt > .12) { S.rt = clock; RADAR.draw(mph); } } }
+function hud() { const c = me, mph = Math.round(c.speed * 2.23694); $('mph').textContent = mph; $('clock').textContent = fmt1(S.t); const i = clamp(c.s / 2 | 0, 0, N - 1), a = (Math.round(ALT[i] / 10) * 10).toLocaleString('en-US') + ' ft'; if (a !== lastHud) $('alt').textContent = lastHud = a; if (clock - (S.st || 0) > .09 || clock < S.st) { S.st = clock; drawStrip(); } const u = input.gas, on = S.mode === 'drive' && !c.fall && !c.wreck; $('gas').firstElementChild.style.transform = `scaleY(${on ? u * .94 : 0})`; const hs = S.mode === 'count' && ghost ? `Ghost: your best, ${fmt(ghost.of.t)}` : on && u > .04 && u < FULL ? 'Set to ' + Math.round(holdSpeed(u) * 2.23694) + ' mph' : ''; if (S.hs !== hs) $('hold').textContent = S.hs = hs; const dm = Math.round(c.dmg * 100); if (S.dm !== dm) { S.dm = dm; $('dmg').textContent = dm ? `Damage ${dm}%` : ''; $('dmg').className = dm >= 70 ? 'c' : dm >= 40 ? 'b' : ''; } $('brake').classList.toggle('on', c.brk > .3); if (Math.abs(c.s - RADAR.s + 210) < 210 && S.mode === 'drive') { if (!S.rt || clock - S.rt > .12) { S.rt = clock; RADAR.draw(mph); } } }
 function tick(inp) {              // one physics step plus the rules of the run
   const before = me.s; me.step(inp); const e = me.ev;
   if (S.mode === 'drive') { record(); S.t += DT; S.top = Math.max(S.top, me.speed); if (me.s >= M.finish && before < M.finish && !me.fall) finish((me.s - M.finish) / Math.max(me.s - before, 1e-6) * DT); }
@@ -754,13 +800,14 @@ function tick(inp) {              // one physics step plus the rules of the run
   if (e.back) { e.back = 0; cam.snap = true; S.dead = 0; for (const m of marks) m.last = null; const w = S.cp ? CPS[S.cp - 1].name : 'the start'; if (e.newcar) { e.newcar = 0; straighten(); dust.a.fill(0); if (S.mode === 'drive') { S.wrecks++; S.t += WRECK; } say(`New car from ${w}, +${WRECK} seconds`, 1, 2); } else say('Back to ' + w, 1, 1.5); }
   S.stuck = S.mode === 'drive' && !me.fall && !me.wreck && inp.gas > .3 && !inp.brake && me.speed < 1.5 ? (S.stuck || 0) + DT : 0; if (S.stuck > 1.4) { S.stuck = -1.5; say(isTouch ? 'Hold the brake to back up' : 'Hold the down arrow to back up', 1, 1.8); }
   const slow = S.mode === 'drive' && !me.fall && !me.wreck && Math.abs(me.d) > HW + 1; if (!slow || me.speed > 7) S.off = 0; else if (me.speed < 3 && (S.off = (S.off || 0) + DT) > 6) { S.off = 0; me.back(); $('black').style.opacity = 1; }      // stuck in the trees: towed out
-  if (S.mode === 'drive' && !me.fall && !me.wreck && S.cp < CPS.length && me.s >= CPS[S.cp].s) { me.cp = CPS[S.cp].s; const k = SPLITS.indexOf(S.cp), nm = CPS[S.cp].name; if (k >= 0) { S.sp[k] = S.t; say(`${nm}  ${fmt(S.t)}`, 1, 2.4, BEST ? S.t - BEST.sp[k] : undefined); chime(784, 1047); } else { say(`Checkpoint ${S.cp + 1}: ${nm}`, 1, 1.4); chime(784); } S.cp++; }
+  if (S.mode === 'drive' && !me.fall && !me.wreck && S.cp < CPS.length && me.s >= CPS[S.cp].s) { me.cp = CPS[S.cp].s; const k = SPLITS.indexOf(S.cp), nm = CPS[S.cp].name; if (k >= 0) { S.sp[k] = S.t; say(`${nm}  ${fmt(S.t)}`, 1, 2.4, BEST ? (cs(S.t) - cs(BEST.sp[k])) / 100 : undefined); chime(784, 1047); } else { say(`Checkpoint ${S.cp + 1}: ${nm}`, 1, 1.4); chime(784); } S.cp++; }
 }
 const STILL = { steer: 0, gas: 0, brake: 1 }, HOLD = { steer: 0, gas: 0, brake: 0 };
 function frame(now) {
   if (!TEST) requestAnimationFrame(frame); const ms = now - last; last = now; const dt = Math.min(ms / 1000, .1); watchSpeed(ms); advance(dt); renderer.render(scene, camera);
 }
 function advance(dt) {
+  if (/drive|count/.test(S.mode) && document.getElementById('ks-ov')) pause();       // the site's name box can open a few seconds after the page
   if (S.mode !== 'pause') { clock += dt; U.time.value = clock; } hear(dt);
   if (S.mode === 'count') { const was = Math.ceil(S.count / .6); S.count -= dt; const n = Math.ceil(S.count / .6); if (n !== was || S.shown !== S.count) { if (S.count > 0) { if ($('say').textContent !== String(n) || sayT <= 0) { say(n, 0, .55); tone(440, .16, .30, 'square'); } } else { S.mode = 'drive'; say('Go', 0, .6); tone(880, .42, .30, 'square'); } } S.shown = S.count; }
   if (/drive|end/.test(S.mode)) { acc += dt; const inp = S.mode === 'end' ? STILL : S.bot ? S.bot() : readInput(); while (acc >= DT) { acc -= DT; tick(S.mode === 'end' ? STILL : inp); } if (S.mode === 'end' && me.speed < 1) { me.vx = me.vz = 0; me.px = me.x; me.pz = me.z; } }
@@ -772,17 +819,18 @@ function advance(dt) {
 }
 $('gas').insertAdjacentHTML('beforeend', [[holdSpot(30), 30], [holdSpot(60), 60], [holdSpot(90), 90], [holdSpot(120), 120], [FULL, 'Full']].map(([u, t]) => `<u class="${t === 'Full' ? 'f' : ''}" style="bottom:${(u * 94).toFixed(1)}%"><b>${t}</b></u>`).join(''));
 $('paint').innerHTML = PAINTS.map(([n, c]) => `<button style="--c:${c}" aria-label="${n}"></button>`).join(''); [...$('paint').children].forEach((b, i) => b.onclick = () => { OPT.paint = i; saveOpt(); showOpt(); });
-for (const s of document.querySelectorAll('.seg')) for (const b of s.children) b.onclick = () => { OPT[s.dataset.k] = b.dataset.v; if (s.dataset.k === 'steer') { if (b.dataset.v === 'tilt') startTilt(); else { tiltOn = false; $('ctlmsg').textContent = HOWTO; } } saveOpt(); showOpt(); };
+for (const s of document.querySelectorAll('.seg')) for (const b of s.children) b.onclick = () => { OPT[s.dataset.k] = b.dataset.v; if (s.dataset.k === 'steer') { if (b.dataset.v === 'tilt') startTilt(); else { tiltOn = false; $('ctlmsg').textContent = HOWTO; } } saveOpt(); showOpt(); if (s.dataset.k === 'tab') { $('board').querySelector('.scr').scrollTop = 0; drawBoard(); } if (s.dataset.k === 'ghost') S.newGhost = true; };
 let ctlFrom = 'menu'; const openCtl = f => () => { ctlFrom = f; panel('ctl'); };
 $('bDrive').onclick = $('bAgain').onclick = $('bAgain2').onclick = $('bAgain3').onclick = async () => { if (OPT.steer === 'tilt' && !tiltOn) await startTilt(); begin(); };
 const IDS = Object.keys(VEH), turnCar = n => () => { setVehicle(IDS[(IDS.indexOf(OPT.veh) + n + IDS.length) % IDS.length]); saveOpt(); }; $('gPrev').onclick = turnCar(-1); $('gNext').onclick = turnCar(1);
 $('bGar').onclick = $('bGar2').onclick = () => { menu(); panel('gar'); }; $('bGarOk').onclick = menu;
+$('bBoard').onclick = () => openBoard('menu'); $('bBoard2').onclick = () => openBoard('end'); $('bBoardOk').onclick = () => { panel(boardFrom); showNet(); }; $('bWho').onclick = rename;
 $('bPause').onclick = pause; $('bMute').onclick = () => { startAudio(); muteTo(OPT.mute !== '1'); }; $('bRes').onclick = resume; $('bMenu').onclick = $('bMenu2').onclick = menu; $('bCtl').onclick = openCtl('menu'); $('bCtl2').onclick = openCtl('pause'); $('bCtlOk').onclick = () => panel(ctlFrom);
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); AU.ctx?.suspend?.(); } else if (AU.ctx) AU.ctx.resume?.(); last = performance.now(); }); addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
 if (!/koehlgames|localhost|127\./.test(location.hostname)) for (const a of document.querySelectorAll('a[href="/"]')) { a.href = 'https://koehlgames.vercel.app/'; a.target = '_blank'; a.rel = 'noopener'; }
 document.body.classList.toggle('touch', isTouch); size(); loadBest(); setVehicle(OPT.veh); muteTo(OPT.mute === '1'); menu(); window.__up = true;
 document.fonts?.ready.then(() => { RADAR.last = -1; RADAR.draw(0); });
-if (TEST) window.mdr = { AU, ENG, buildAudio, setEngine, hear, engineLoop, crash, chime, tone, get BEST() { return BEST; }, get ghost() { return ghost; }, showTrees, VEH, setVehicle, get model() { return model; }, get CAR() { return me.v; }, CPS, TRUNK, dent, straighten, holdSpeed, me, S, M, Road, at, edgeAt, groundY, BENDS, THREE, scene, camera, renderer, begin, tick, advance, size, OPT, showOpt, cam, input, T, get level() { return level; }, set level(v) { level = v; size(); }, draw() { renderer.render(scene, camera); return renderer.info.render; } };
+if (TEST) window.mdr = { NET, openBoard, refresh, AU, ENG, buildAudio, setEngine, hear, engineLoop, crash, chime, tone, get BEST() { return BEST; }, get ghost() { return ghost; }, showTrees, VEH, setVehicle, get model() { return model; }, get CAR() { return me.v; }, CPS, TRUNK, dent, straighten, holdSpeed, me, S, M, Road, at, edgeAt, groundY, BENDS, THREE, scene, camera, renderer, begin, tick, advance, size, OPT, showOpt, cam, input, T, get level() { return level; }, set level(v) { level = v; size(); }, draw() { renderer.render(scene, camera); return renderer.info.render; } };
 requestAnimationFrame(t => { last = t; frame(t); });
 </script>
 </body>
