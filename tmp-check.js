@@ -1,12 +1,12 @@
-// temporary: write, read back and clean up against the real database, in its own throwaway tables
-const { neon } = require('@neondatabase/serverless'), crypto = require('crypto'), { makeHandler } = require('./api/_lib/stats.js');
+// temporary: use the test copy over the internet the way a phone does, then remove what it wrote
+const { neon } = require('@neondatabase/serverless'), crypto = require('crypto');
+const SITE = 'https://koehlgames-git-device-stats-nathan-koehls-projects.vercel.app';
 (async () => {
-  const sql = neon(process.env.DATABASE_URL), h = makeHandler((t, p) => sql.query(t, p), 'tmpcheck'); let cookie = '';
-  const call = (method, query, body) => new Promise(r => { const H = {}, t = Date.now(); h({ method, query, body, headers: { cookie, host: 'x' } }, { setHeader: (k, v) => { H[k] = v; if (k === 'Set-Cookie') cookie = v.split(';')[0]; }, status(c) { this.c = c; return this; }, json(o) { r(JSON.stringify([this.c, o, (Date.now() - t) + 'ms'])); } }); });
+  let cookie = ''; const sql = neon(process.env.DATABASE_URL);
+  const call = async (q, body, origin = SITE) => { const r = await fetch(SITE + '/api/stats' + q, { method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', origin, cookie }, body: body && JSON.stringify(body) }); const c = r.headers.get('set-cookie'); if (c) cookie = c.split(';')[0]; return r.status + ' ' + (await r.text()).slice(0, 400) + (c ? ' cookie:' + c.replace(/=[0-9a-f-]{36}/, '=(hidden)') : ''); };
   try {
-    console.log('CHECK first read', await call('GET', { me: 1 })); console.log('CHECK name', await call('POST', {}, { name: "Test's phone" })); console.log('CHECK known', await call('GET', { me: 1 }));
-    const m = { id: crypto.randomUUID(), game: 'propwash', result: 'win', rivals: 2, stats: { kills: 10, shots: 40, hits: 12 } };
-    console.log('CHECK match', await call('POST', {}, { match: m })); console.log('CHECK again', await call('POST', {}, { match: m })); console.log('CHECK board', await call('GET', { game: 'propwash', people: '1' }));
-    console.log('CHECK schemas', JSON.stringify(await sql.query("select table_schema, table_name from information_schema.tables where table_schema in ('live','test','public','tmpcheck') order by 1,2")));
-  } finally { await sql.query('drop schema if exists tmpcheck cascade'); console.log('CHECK cleaned'); }
-})().catch(e => { console.log('CHECK FAILED', e.message); });
+    console.log('CHECK name', await call('', { name: 'Checker phone' })); console.log('CHECK known', await call('?me=1'));
+    for (const time of [655120, 612990]) console.log('CHECK run', await call('', { match: { id: crypto.randomUUID(), game: 'grub-wars', result: 'done', stats: { time } } }));
+    console.log('CHECK board', await call('?game=grub-wars')); console.log('CHECK outsider refused', await call('', { name: 'x' }, 'https://elsewhere.example'));
+  } finally { const d = await sql.query("delete from test.devices where name = 'Checker phone' returning id"); console.log('CHECK cleaned', d.length); }
+})().catch(e => console.log('CHECK FAILED', e.message));
