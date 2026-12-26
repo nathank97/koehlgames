@@ -1,6 +1,6 @@
 /* The picture: renderer, light, the loaded map, and a moving model for everyone in the match. */
 import { THREE, V3, Q4, clamp, lerp, damp, smooth, hash2, rng, TAU, fwd, rgt } from './util.js';
-import { QUALITY, FLIGHT, BASE, planeFor } from './config.js';
+import { QUALITY, FLIGHT, BASE, TOUCH, planeFor } from './config.js';
 import { makeMap, wreckObjective } from './map.js';
 import { Land, Sky, Trees, SUN, FOG, FOGD } from './view/land.js';
 import { Scenery } from './view/scenery.js';
@@ -8,6 +8,7 @@ import { PlaneShop } from './view/planes.js';
 import { Soldier } from './view/soldiers.js';
 import { Fx } from './view/fx.js';
 import { canvas, texOf } from './view/make.js';
+import { SCR } from './screen.js';
 
 const _a = new V3(), _b = new V3(), _q = new Q4(), UP = new V3(0, 1, 0);
 const beat = () => new Promise(r => setTimeout(r, 16));
@@ -20,13 +21,19 @@ class Grass {
 export class Stage {
   constructor(cv) {
     const r = this.r = new THREE.WebGLRenderer({ canvas: cv, antialias: true, powerPreference: 'high-performance' }); r.toneMapping = THREE.ACESFilmicToneMapping; r.toneMappingExposure = 1; r.shadowMap.type = THREE.PCFSoftShadowMap; r.info.autoReset = true; this.scene = new THREE.Scene(); this.scene.fog = new THREE.FogExp2(FOG, FOGD); this.cam = new THREE.PerspectiveCamera(60, 1, 1, 15000); this.sun = new THREE.DirectionalLight('#fff0d6', 3.1); this.scene.add(this.sun, this.sun.target, new THREE.HemisphereLight('#cfdcec', '#96906c', 1.75)); this.vis = []; this.scale = 1; this.slow = 0; this.fast = 0; this.time = 0; this.focus = new V3(); this.maps = null; this.dyn = true;
-    { const c = canvas(128), x = c.getContext('2d'); x.filter = 'blur(3px)'; x.fillStyle = '#000'; x.beginPath(); x.ellipse(64, 60, 6, 48, 0, 0, TAU); x.fill(); x.beginPath(); x.ellipse(64, 52, 54, 9, 0, 0, TAU); x.fill(); x.beginPath(); x.ellipse(64, 100, 19, 5, 0, 0, TAU); x.fill(); this.shT = texOf(c, { clamp: true }); this.shG = new THREE.PlaneGeometry(1, 1); this.shG.rotateX(-Math.PI / 2); }
+    { const c = canvas(128), x = c.getContext('2d'); /* soft edges by way of a shadow: iPhones cannot blur a canvas */ x.shadowColor = x.fillStyle = '#000'; x.shadowBlur = 7; x.shadowOffsetX = 200; x.translate(-200, 0); x.beginPath(); x.ellipse(64, 60, 6, 48, 0, 0, TAU); x.fill(); x.beginPath(); x.ellipse(64, 52, 54, 9, 0, 0, TAU); x.fill(); x.beginPath(); x.ellipse(64, 100, 19, 5, 0, 0, TAU); x.fill(); this.shT = texOf(c, { clamp: true }); this.shG = new THREE.PlaneGeometry(1, 1); this.shG.rotateX(-Math.PI / 2); }
     const rm = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { t: { value: 0 } }, vertexShader: 'varying vec2 u;void main(){u=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying vec2 u;uniform float t;void main(){float a=smoothstep(0.,.3,u.y)*smoothstep(1.,.7,u.y);float s=step(.42,fract(u.x*40.+t*.35));gl_FragColor=vec4(vec3(.62,.4,.08)*a*(.18+.4*s),1.);}' }); this.ringM = rm;
   }
   quality(q) { if (this.q === q) return; this.q = q; const Q = QUALITY[q]; this.sun.castShadow = Q.shadow > 0; this.r.shadowMap.enabled = Q.shadow > 0; if (Q.shadow) { this.sun.shadow.mapSize.set(Q.shadow, Q.shadow); this.sun.shadow.bias = -.0005; this.sun.shadow.normalBias = .07; if (this.sun.shadow.map) { this.sun.shadow.map.dispose(); this.sun.shadow.map = null; } } this.drop(true); this.scene.traverse(o => { if (o.material) o.material.needsUpdate = true; }); if (this.shop) { this.shop = null; } this.size(); }
-  size() { const w = innerWidth, h = innerHeight, Q = QUALITY[this.q || 'medium']; this.r.setPixelRatio(Math.max(.5, Math.min(devicePixelRatio || 1, Q.px) * this.scale)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
+  size() { const w = SCR.w, h = SCR.h, Q = QUALITY[this.q || 'medium']; this.r.setPixelRatio(Math.max(.5, Math.min(devicePixelRatio || 1, Q.px * (SCR.touch ? TOUCH.px : 1)) * this.scale)); this.r.setSize(w, h, false); this.cam.aspect = w / h; this.cam.updateProjectionMatrix(); }
   /* if a computer can't keep up, draw a slightly smaller picture instead of getting choppy */
-  pace(ms) { if (!this.dyn) return; if (ms > 24) { this.slow++; this.fast = 0; } else if (ms < 13) { this.fast++; this.slow = Math.max(0, this.slow - 1); } else { this.slow = Math.max(0, this.slow - 2); this.fast = 0; } if (this.slow > 50 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.slow = 0; this.size(); } else if (this.fast > 500 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.12); this.fast = 0; this.size(); } }
+  pace(ms) { if (!this.dyn) return; if (SCR.touch) return this.pacePhone(ms); if (ms > 24) { this.slow++; this.fast = 0; } else if (ms < 13) { this.fast++; this.slow = Math.max(0, this.slow - 1); } else { this.slow = Math.max(0, this.slow - 2); this.fast = 0; } if (this.slow > 50 && this.scale > .55) { this.scale = Math.max(.55, this.scale * .86); this.slow = 0; this.size(); } else if (this.fast > 500 && this.scale < 1) { this.scale = Math.min(1, this.scale * 1.12); this.fast = 0; this.size(); } }
+  /* phones: the same, but notice when a smaller picture did not help (battery saver holds everything to 30 a second) and go back to a sharp one */
+  pacePhone(ms) {
+    const s = this.ph = this.ph || { avg: 17, slow: 0, good: 0, at0: 0, wait: 0, tries: 0, give: false }; if (ms > 200) return; s.avg += (ms - s.avg) * .03; const set = v => { this.scale = v; s.slow = s.good = 0; s.wait = 100; this.size(); }; if (s.wait > 0) { s.wait--; return; }
+    if (this.scale <= .56 && !s.give) { s.give = true; if (s.avg > s.at0 * .9) return set(1); } if (ms > 24) { s.slow++; s.good = 0; } else { s.slow = Math.max(0, s.slow - 2); s.good++; }
+    if (s.slow > 50 && this.scale > .56 && !s.give) { if (this.scale === 1) s.at0 = s.avg; set(Math.max(.55, this.scale * .84)); } else if (s.good > 1200 && this.scale < 1 && s.tries < 3) { s.tries++; s.give = false; set(Math.min(1, this.scale / .84)); }
+  }
   async load(id, step = () => {}) {
     const q = this.q; if (!this.shop) { step(.04, 'Painting the aircraft'); await beat(); this.shop = new PlaneShop(q); }
     if (!this.sky) { step(.08, 'Checking the weather'); await beat(); this.sky = new Sky(q, 3); this.scene.add(this.sky.group); const s = new THREE.Scene(), d = this.sky.dome.clone(); s.add(d); const g = new THREE.Mesh(new THREE.CircleGeometry(90, 24).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: '#5d6c42' })); g.position.y = -4; s.add(g); const p = new THREE.PMREMGenerator(this.r); if (this.env) this.env.dispose(); this.env = p.fromScene(s, .02, .1, 500); this.scene.environment = this.env.texture; this.scene.environmentIntensity = .55; p.dispose(); g.geometry.dispose(); g.material.dispose(); }

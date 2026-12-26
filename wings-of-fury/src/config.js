@@ -104,4 +104,10 @@ export const QUALITY = {
   high: { shadow: 2048, reach: 190, px: 1.75, parts: 2800, trees: 1, near: 420, grass: 2200, tex: 2048, debris: 160, decals: 140, aa: true, clouds: 1 }
 };
 
+/* Phones. stick: how far the thumb travels, in pixels. rate: how fast full stick swings the aim, compared with how fast the plane can turn.
+ * leash: how far the aim may run ahead of the nose (degrees). push: how hard stick-down pushes the nose down (a mouse gets .5). look: how fast dragging aims. gunRate: degrees per second for the stick on a big gun.
+ * cone, pull: aim help. Within this many degrees of the gold mark the aim leans toward it, this strongly.
+ * follow: share of the target's own movement the aim keeps up with. fov, px: view width and sharpness next to a computer. */
+export const TOUCH = { stick: 56, dead: .08, curve: 1.5, rate: 1.4, leash: 20, push: .8, look: { plane: 2.4, foot: 3.2, gun: 2.2 }, gunRate: 62, cone: { plane: 10, foot: 8, gun: 8 }, pull: 5, follow: .85, fov: .9, px: 1.5 };
+
 export const NET = { send: 1 / 30, delay: .1, full: 1, hits: 1 / 12 };

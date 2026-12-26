@@ -52,7 +52,7 @@
   {
     "id": "wings-of-fury",
     "name": "Wings of Fury: 1944",
-    "description": "World War II air combat in 3D. Dogfight over farm country, or bomb an airbase while the other side defends it on foot and on the big guns. Needs a mouse and keyboard.",
+    "description": "World War II air combat in 3D. Dogfight over farm country, or bomb an airbase while the other side defends it on foot and on the big guns. Works on phones and computers.",
     "players": "1–4",
     "online": true,
     "joinHash": "#room-",

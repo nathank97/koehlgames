@@ -5,7 +5,7 @@
 <title>Wings of Fury: 1944</title>
 <meta name="description" content="World War II arcade air combat for up to 4 players. Dogfight over farm country, or attack and defend a military airbase.">
 <meta name="koehl-game" content="wings-of-fury">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <script src="/wings-of-fury/room.js"></script>
 <link rel="preload" href="/wings-of-fury/fonts/gothic.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="/wings-of-fury/style.css">
@@ -22,6 +22,8 @@
 <link rel="modulepreload" href="/wings-of-fury/src/stage.js">
 <link rel="modulepreload" href="/wings-of-fury/src/game.js">
 <link rel="modulepreload" href="/wings-of-fury/src/hud.js">
+<link rel="modulepreload" href="/wings-of-fury/src/screen.js">
+<link rel="modulepreload" href="/wings-of-fury/src/touch.js">
 <link rel="modulepreload" href="/wings-of-fury/src/audio.js">
 <link rel="modulepreload" href="/wings-of-fury/src/view/make.js">
 <link rel="modulepreload" href="/wings-of-fury/src/view/land.js">
@@ -31,9 +33,16 @@
 <link rel="modulepreload" href="/wings-of-fury/src/view/fx.js">
 </head>
 <body>
+<div id="safe" aria-hidden="true"></div>
+<div id="root">
 <canvas id="view" tabindex="0" aria-label="Game view"></canvas>
 <canvas id="hud" aria-hidden="true"></canvas>
 <div id="live"><div id="feed" role="log"></div><div id="note" role="status"></div><div id="banner" role="status"></div><div id="tips"></div></div>
+
+<div id="touch" hidden><div id="stick"><i></i></div>
+<button id="tMenu" aria-label="Menu">Menu</button><button id="tScore">Score</button><button id="tView">View</button>
+<button id="tFire">Guns</button><button id="tRocket">Rockets</button><button id="tBomb">Bombs</button><button id="tSight">Sight</button><button id="tBoost">Boost</button><button id="tSlow">Slow</button>
+<button id="tAim">Aim</button><button id="tLoad">Reload</button><button id="tJump">Jump</button><button id="tLow">Crouch</button><button id="tUse"></button></div>
 
 <main id="load" class="plate"><h1>Wings<br>of Fury</h1><p class="yr">1944</p><p id="loadT">Loading</p><div class="track"><i id="bar"></i></div></main>
 
@@ -83,14 +92,15 @@
   <div class="small"><button id="lbLeave">Leave the room</button></div>
 </main>
 
-<main id="controls" class="plate wide" hidden><h2>Controls</h2><p>Click a key to change it.</p><div class="cols" id="keys"></div><div class="small"><button id="keysReset">Put them back to normal</button><button data-back>Done</button></div></main>
+<main id="controls" class="plate wide" hidden><h2>Controls</h2><p class="kb">Click a key to change it.</p><div class="cols" id="keys"></div><div class="small"><button id="keysReset" class="kb">Put them back to normal</button><button data-back>Done</button></div></main>
 
 <main id="settings" class="plate" hidden><h2>Settings</h2>
   <div class="opt"><span>Graphics</span><div class="seg" data-o="quality"><button value="low">Low</button><button value="medium">Medium</button><button value="high">High</button></div></div>
-  <label class="opt"><span>Mouse speed</span><input type="range" min=".3" max="2.5" step=".05" data-r="sens"></label>
+  <label class="opt"><span><i class="kb">Mouse</i><i class="tc">Aim</i> speed</span><input type="range" min=".3" max="2.5" step=".05" data-r="sens"></label>
   <div class="opt"><span>Up and down</span><div class="seg" data-o="invert"><button value="0">Normal</button><button value="1">Flipped</button></div></div>
   <label class="opt"><span>View width</span><input type="range" min="50" max="85" step="1" data-r="fov"></label>
   <label class="opt"><span>Camera shake</span><input type="range" min="0" max="1.5" step=".05" data-r="shake"></label>
+  <div class="opt tc"><span>Aim help</span><div class="seg" data-o="help"><button value="1">On</button><button value="0">Off</button></div></div>
   <div class="opt"><span>Aim-ahead mark</span><div class="seg" data-o="lead"><button value="1">On</button><button value="0">Off</button></div></div>
   <div class="opt"><span>Damage numbers</span><div class="seg" data-o="numbers"><button value="1">On</button><button value="0">Off</button></div></div>
   <div class="opt"><span>Steady bomb runs</span><div class="seg" data-o="level"><button value="1">On</button><button value="0">Off</button></div></div>
@@ -107,6 +117,7 @@
 <div id="down" hidden><p id="dnWho"></p><p id="dnT"></p><div class="picks" id="dnPick"></div></div>
 <div id="score" hidden></div>
 <main id="end" class="plate wide" hidden><h1 id="endT"></h1><p id="endP"></p><div id="endS"></div><div class="two"><button class="go" id="again">Rematch</button><button class="go alt" id="endRoom">Change the setup</button></div><p class="msg" id="endW"></p><div class="small"><button id="endQuit">Main menu</button></div></main>
+</div>
 <script type="module" src="/wings-of-fury/src/main.js"></script>
 </body>
 </html>

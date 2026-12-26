@@ -1,6 +1,6 @@
 # Wings of Fury: 1944, notes
 
-3D World War II air combat for 1 to 4 people, plus computer players. No build step, no accounts, no keys, no cost. Needs a mouse and keyboard (phones get a message saying so).
+3D World War II air combat for 1 to 4 people, plus computer players. No build step, no accounts, no keys, no cost. Plays on computers (mouse and keyboard) and on phones and tablets (thumbs), together in the same match.
 
 - **Dogfight** (map: Black Oak Valley): free for all or 2 against 2, first to 10 kills or 10 minutes.
 - **Base Defense** (map: Operation Iron Valley): attackers get a few planes each to destroy five targets in 15 minutes. Defenders fight on foot and on eight anti-aircraft guns.
@@ -17,6 +17,7 @@
 | `src/ai.js` | Computer pilots and gunners |
 | `src/net.js`, `room.js` | Online play |
 | `src/game.js` | Controls, cameras, turning events into sights and sounds |
+| `src/touch.js`, `src/screen.js` | Thumb stick and buttons; phone screen size, notch, and turning the game sideways |
 | `src/hud.js`, `src/main.js`, `index.html`, `style.css` | Screen display and menus |
 | `src/stage.js`, `src/view/*` | The 3D picture: land, buildings, planes, soldiers, smoke and fire |
 | `src/audio.js` | All sound, made in code |
@@ -31,6 +32,15 @@
 - `room.js` is Propwash's room code plus a second channel that may drop a message but never waits (positions use it) and direct messages. Changes are marked ADDED.
 - A dropped player is noticed after 7 seconds of silence and the computer takes over. Coming back with the same browser gives them their spot back.
 - `VERSION` in `config.js`: raise it when online messages change. Old and new copies then refuse to mix.
+
+## Phones
+- A finger on the screen brings up the thumb controls, a real mouse click puts them away.
+- The buttons press the same switches the keyboard and mouse do (`vk`, `ve`, `mb` in `game.js`), so new controls work both ways once they have a button in `B` (`touch.js`) and a place in `style.css`.
+- Held upright, the whole game is turned a quarter during a match, so it works with the phone's rotation lock on. Use `SCR.w`, `SCR.h` and `spot()` from `screen.js`, never `innerWidth` or a raw touch position.
+- Thumbs get aim help: near the gold mark the aim leans toward it and keeps up with it (`help` in `game.js`). Players can turn it off. All numbers are in `TOUCH` (`config.js`). It only moves the player's aim. Damage and hit sizes are the same for everybody.
+- Phones start on Low graphics. If a phone still can't keep up, the picture gets a little less sharp by itself.
+- Labels inside a touch button must keep `pointer-events:none`. A label that is redrawn under a finger swallows the lift-off and the button sticks.
+- If a phone player leaves the game for more than 7 seconds the computer flies for them, and they get their spot back when they return. If the host does that for more than 12 seconds, the match ends for the others.
 
 ## Common changes
 - **Balance**: `config.js`. `PLANES` (health, speed, turning, bombs), `WEAPONS`, `STATIONS`, `OBJECTIVES`, `FAIR` (buildings get tougher for bigger attacking teams), `BOTS`.

@@ -16,7 +16,7 @@ export function instructor(e, c, out) {
   _iq.copy(e.q).invert(); _l.copy(c.aim).applyQuaternion(_iq); fwd(e.q, _f); _r.set(1, 0, 0).applyQuaternion(e.q); _u.set(0, 1, 0).applyQuaternion(e.q);
   const ang = Math.acos(clamp(-_l.z, -1, 1)), brake = (e.P.type === 'bomber' ? 11 : 8) * DEG, x = _l.x, y = _l.y, m = Math.hypot(x, y) || 1e-6;
   const pull = clamp(ang / brake, 0, 1); let pitch = y / m * pull, yaw = x / m * pull;
-  if (pitch < 0) pitch *= .5; // pushing the nose down is weaker than pulling up
+  if (pitch < 0) pitch *= c.push || .5; // pushing the nose down is weaker than pulling up
   /* roll so the target sits above the canopy, unless it is close or just slightly below */
   const under = y < 0 && ang < 24 * DEG && Math.abs(x) < -y * 1.6, turnRoll = under ? 0 : Math.atan2(x, ang < 20 * DEG ? Math.abs(y) + .02 : y), big = smooth(1.5 * DEG, 9 * DEG, ang);
   const flat = 1 - smooth(.72, .93, Math.abs(_f.y)), bank = Math.atan2(-_r.y, _u.y); // bank: positive when the right wing is low
