@@ -14,6 +14,7 @@
 - Damage runs 0 to 100% (`harm`, `HURT`). Rock walls, trees and going over the edge add to it, by how hard the hit is. It takes away power and a little grip, bends the steering, dents the bodywork (`dent`) and smokes past 45%. At 100% the car is wrecked: new car at the last checkpoint, 10 seconds added (`WRECK`).
 - Nine checkpoints (`CPS`), just past the hard parts. Going over the edge goes back to the last one passed, standing still, clock running, damage kept.
 - Trees within 24 m of the road are solid (`TRUNK`). Flags, signs and posts are not.
+- Stuck help: a "hold the brake to back up" hint after 1.4 s, and a tow to the last checkpoint after 6 s of crawling off the pavement (`S.off`).
 - Turning sideways works like Propwash (`size`, `rot`, `pt`).
 - Speed: sunlight and shadows are baked into the land, trees far away use simple shapes, and `watchSpeed` lowers the picture detail by itself (`LEVELS`).
 - Open the page with `#test` to get `window.mdr` for automated testing.
