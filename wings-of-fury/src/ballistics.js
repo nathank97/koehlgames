@@ -73,7 +73,7 @@ export class Shells {
   step(dt) {
     const w = this.w, m = w.map;
     for (let i = this.list.length - 1; i >= 0; i--) {
-      const s = this.list[i], W = WEAPONS[s.k]; s.t += dt; s.pp.copy(s.p); let boom = null, direct = null;
+      const s = this.list[i], W = WEAPONS[s.k]; s.t += dt; s.pp.copy(s.p); if (s.k === 'torp') { this.swim(s, i, W, dt); continue; } let boom = null, direct = null;
       if (s.k === 'bomb') bombStep(s.p, s.v, dt); else if (s.k === 'rocket') { s.v.addScaledVector(s.d, W.accel * Math.max(0, 1 - s.t / 1.6) * dt); s.v.y -= 1.5 * dt; s.p.addScaledVector(s.v, dt); } else { s.v.multiplyScalar(1 - W.k * s.v.length() * dt); s.v.y -= W.g * dt; s.p.addScaledVector(s.v, dt); }
       const a = s.pp, b = s.p; let tt = 2;
       if (s.k !== 'bomb') for (const e of w.ents) if (e && e.alive && e.kind === 'plane' && e !== s.by && !w.friends(e, s.by)) {
@@ -89,6 +89,21 @@ export class Shells {
       if (boom) { this.list.splice(i, 1); w.fx('gone', s); if (s.mine) w.claimBoom(s, boom, direct); }
     }
   }
+  /* a torpedo falls like a bomb, then runs straight just under the water until it meets the ship or runs out */
+  swim(s, i, W, dt) {
+    const w = this.w, m = w.map, end = why => { s.bad = why; this.list.splice(i, 1); w.fx('gone', s); };
+    if (!s.run) {
+      bombStep(s.p, s.v, dt); const h = m.col.ray(s.pp.x, s.pp.y, s.pp.z, s.p.x, s.p.y, s.p.z, 'air', .1); if (h || m.h(s.p.x, s.p.z) > Math.max(0, s.p.y)) { w.fx('dud', { p: s.p, on: 1 }); return end('It has to run through the water first'); }
+      if (s.p.y > 0) return; const fast = -s.v.y, l = Math.hypot(s.v.x, s.v.z) || 1; s.p.y = 0; const bad = fast > W.drop; if (bad) { w.fx('torpin', { p: s.p, s, bad }); return end('It broke up. Drop below ' + W.high + ' m'); } s.run = .001; s.d = s.d || new V3(); s.d.set(s.v.x / l, 0, s.v.z / l); s.v.copy(s.d).multiplyScalar(W.speed); s.p.y = s.pp.y = -W.depth; w.fx('torpin', { p: s.p, s }); return;
+    }
+    s.p.addScaledVector(s.v, dt); s.run += W.speed * dt; const h = m.col.ray(s.pp.x, s.pp.y, s.pp.z, s.p.x, s.p.y, s.p.z, 'air', .1); if (h) { const p = s.pp.clone().lerp(s.p, h.t); s.on = h.c; this.list.splice(i, 1); w.fx('gone', s); if (s.mine) w.claimBoom(s, p, null); return; }
+    if (s.run > W.range) end('It ran out before it got there');
+  }
+}
+/* where a torpedo dropped right now goes into the water, how fast it hits, and what it would run into */
+export function predictTorp(p, v, map, out) {
+  const W = WEAPONS.torp; _p.copy(p); _v.copy(v); let t = 0; for (let i = 0; i < 900 && _p.y > 0; i++) { bombStep(_p, _v, 1 / 60); t += 1 / 60; if (map.h(_p.x, _p.z) > Math.max(0, _p.y)) { out.in = null; return out; } }
+  const l = Math.hypot(_v.x, _v.z) || 1; out.in = (out.in || new V3()).set(_p.x, 0, _p.z); out.dx = _v.x / l; out.dz = _v.z / l; out.t = t; out.fast = -_v.y > W.drop; const far = W.range * 2.4, h = map.col.ray(_p.x, -W.depth, _p.z, _p.x + out.dx * far, -W.depth, _p.z + out.dz * far, 'air'); out.hit = h ? h.c.obj : -1; out.d = h ? h.t * far : W.range; return out;
 }
 /* where a bomb dropped right now would land: the very same steps the real bomb takes */
 const _p = new V3(), _v = new V3();

@@ -58,7 +58,7 @@
 - **Controls**: `BINDS` in `main.js`. Players can also change keys in the game.
 
 ## Tests
-- `node wings-of-fury/tests/rules.mjs`: 66 checks of flying, weapons, bombsight, guns, the 88, four-wheelers, takeoff and landing, gunners, targets, respawns and every way to win.
+- `node wings-of-fury/tests/rules.mjs`: 118 checks of flying, weapons, bombsight, guns, the 88, four-wheelers, takeoff and landing, gunners, targets, respawns and every way to win.
 - `node wings-of-fury/tests/sim.mjs 6 normal`: computer-only matches, for balance.
 - `/wings-of-fury/tests/look.html`: model viewer used from the browser console.
 
@@ -77,3 +77,13 @@ three.js 0.170 (MIT). Fonts: Stardos Stencil, League Gothic, Courier Prime (SIL 
 - Watch your shot: `watch`, `chase`, `verdict` and `autopilot` in `game.js`. It follows the last bomb, rocket or 88 shell of a batch. It is only a camera, so nothing is sent online for it.
 - `cfg.air` is the host's list of planes the attackers may fly (empty means all). `flyable()` in `config.js` picks the closest allowed plane. The referee enforces it.
 - `SEATS` in `config.js` is the most people in a room. Six use about 40 KB a second of the host's upload.
+
+## Carrier Battle (added 2026-12-26)
+- Same rules as Base Defense. It is `cfg.mode === 'base'` plus `cfg.sea = 1`, so everything that works for the airbase works here. `mapFor()` and `modeName()` in `config.js` pick the map and the words.
+- `src/ship.js` is the map: deck shape, where the 18 guns, 4 parked fighters, 4 four-wheelers and the five sections are. `src/view/ship.js` draws the sea, hull and deck. The ship never moves. The water slides past it.
+- The deck counts as the ground (`map.h`), at 19 m. Everything off the ship is water at 0. The hull is boxes that only stop planes and shots.
+- Guns sit on platforms outside the deck edge: 6 twin machine guns, 6 of the 20 mm, 4 four-barrel 40 mm (`bofors`, `aaBofors`), and one 88 on each side in the middle. People cannot fall off the sides (tall unseen walls), only off the bow and the stern.
+- Torpedoes (`torp` in `WEAPONS`, `swim` and `predictTorp` in `ballistics.js`): dropped below about 70 m or they break up, then run straight for 900 m. They cannot hit the island. `e.ld` is 1 when a plane carries them, and `bm` is the count. `LOADOUT.torps` sets how many per plane. The player's choice travels as `load` in the lobby and `pickL` in the match.
+- Deck flying: rolling off the end puts you in the air whatever your speed, with a few seconds of grace. Landing hooks a wire (`PADS.wire`), and only works over the deck.
+- Computer pilots pick torpedoes about a third to half of the time (`TORP_SHARE` in `net.js`) and fly `torps()` in `ai.js`.
+- The same update fixed an older bug: the host now sees guests' bombs, rockets and shells. Before, only the other guests did.

@@ -33,6 +33,8 @@
 <link rel="modulepreload" href="/wings-of-fury/src/view/soldiers.js">
 <link rel="modulepreload" href="/wings-of-fury/src/view/fx.js">
 <link rel="modulepreload" href="/wings-of-fury/src/view/quad.js">
+<link rel="modulepreload" href="/wings-of-fury/src/ship.js">
+<link rel="modulepreload" href="/wings-of-fury/src/view/ship.js">
 </head>
 <body>
 <div id="safe" aria-hidden="true"></div>
@@ -53,6 +55,7 @@
   <nav class="list">
     <button data-go="dogfight"><b>Dogfight</b><span>Every plane for itself, or in teams</span></button>
     <button data-go="base"><b>Base Defense</b><span>One side bombs the airbase, the other side holds it</span></button>
+    <button data-go="sea"><b>Carrier Battle</b><span>Sink an aircraft carrier, or fight from its deck</span></button>
     <button data-go="practice"><b>Practice</b><span>Fly or defend against the computer</span></button>
   </nav>
   <div class="small"><button data-go="controls">Controls</button><button data-go="settings">Settings</button><a href="/">← All Koehl Games</a></div>
@@ -69,7 +72,7 @@
 
 <main id="practice" class="plate" hidden>
   <h2>Practice</h2>
-  <div class="seg quad" data-p="mission"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="attack">Attack the base</button><button value="defend">Defend the base</button></div>
+  <div class="seg quad" data-p="mission"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="attack">Attack the base</button><button value="defend">Defend the base</button><button value="sink">Attack the carrier</button><button value="ship">Defend the carrier</button></div>
   <div class="opt"><span>Computer</span><div class="seg" data-p="diff"><button value="easy">Easy</button><button value="normal">Normal</button><button value="hard">Hard</button></div></div>
   <div class="opt"><span id="oppL">Planes in the sky</span><div class="seg" data-p="size"><button value="2">2</button><button value="4">4</button><button value="6">6</button></div></div>
   <div class="opt air" id="airP"><span>Planes attacking</span><div class="seg chips" data-air></div></div>
@@ -83,7 +86,7 @@
   <p class="msg" id="lbTip"></p>
   <div class="cols"><section><h3>Your aircraft</h3><div data-hangar></div></section>
   <section id="lbCfg"><h3>Match</h3>
-    <div class="opt"><span>Mode</span><div class="seg stack" data-c="kind"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="base">Base Defense</button></div></div>
+    <div class="opt"><span>Mode</span><div class="seg stack" data-c="kind"><button value="ffa">Dogfight, free for all</button><button value="team">Dogfight, two teams</button><button value="base">Base Defense</button><button value="sea">Carrier Battle</button></div></div>
     <div class="opt" data-for="dogfight"><span>Kills to win</span><div class="seg" data-c="kills"><button value="5">5</button><button value="10">10</button><button value="15">15</button><button value="25">25</button></div></div>
     <div class="opt" data-for="base"><span>Planes attacking</span><div class="seg chips" data-air></div></div>
     <div class="opt" data-for="base"><span>Aircraft each</span><div class="seg" data-c="planes"><button value="auto">Fair</button><button value="3">3</button><button value="5">5</button><button value="10">10</button></div></div>
