@@ -51,7 +51,7 @@
   var CSS = '#ks-ov{position:fixed;inset:0;z-index:2147483600;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(10,8,6,.6);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#f6efe2;cursor:default;user-select:text;-webkit-user-select:text}' +
     '#ks-ov *{box-sizing:border-box}#ks-ov form{background:#241a12;border:2px solid #5a3a22;border-radius:16px;padding:18px;width:100%;max-width:360px;margin:0;box-shadow:0 12px 40px rgba(0,0,0,.5)}' +
     '#ks-ov h2{margin:0 0 4px;font:700 22px/1.2 system-ui,sans-serif;color:#f6efe2}#ks-ov p{margin:0 0 12px;opacity:.85;font-size:14px}' +
-    '#ks-ov input{width:100%;font:700 18px system-ui,sans-serif;background:#140d08;color:#f6efe2;border:2px solid #5a3a22;border-radius:10px;padding:8px 12px;min-height:48px;margin:0 0 10px;user-select:text;-webkit-user-select:text}' +
+    '#ks-ov input{width:100%;font:700 18px system-ui,sans-serif;background:#140d08;color:#f6efe2;border:2px solid #5a3a22;border-radius:10px;padding:8px 12px;min-height:48px;margin:0 0 10px;text-transform:none;letter-spacing:normal;user-select:text;-webkit-user-select:text}' +
     '#ks-ov button{font:700 16px system-ui,sans-serif;width:100%;border:0;border-radius:10px;min-height:46px;padding:6px 14px;cursor:pointer;background:#8bd14b;color:#17240a}' +
     '#ks-ov button.ks-skip{background:transparent;color:#f6efe2;text-decoration:underline;opacity:.8;margin-top:4px}#ks-ov :focus-visible{outline:3px solid #ffd447;outline-offset:2px}' +
     '#ks-ov .ks-err{color:#ff9c8a;opacity:1;margin:8px 0 0}#ks-ov .ks-err:empty{display:none}';
