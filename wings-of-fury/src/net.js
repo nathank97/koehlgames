@@ -11,7 +11,7 @@ export const blankCfg = () => ({ mode: 'dogfight', ffa: true, kills: 10, minutes
 export function makeRoster(cfg, seats) {
   const N = ['us', 'su', 'de'], out = seats.map(s => ({ name: s.name, nation: s.nation, type: s.type, team: s.team | 0, human: true, pid: s.pid, tok: s.tok })); let b = 0; const bot = team => out.push({ name: BOTN[b++ % BOTN.length], nation: N[(b + out.length) % 3], type: cfg.mode === 'base' && team === 0 ? (b % 3 === 2 ? 'fighter' : 'bomber') : 'fighter', team, human: false, bot: true, diff: cfg.diff });
   if (cfg.mode === 'dogfight' && cfg.ffa) { while (cfg.fill && out.length < cfg.size || out.length < 2) bot(0); out.forEach((o, i) => { o.team = i; }); }
-  else for (const t of [0, 1]) { const per = Math.max(1, Math.min(3, cfg.fill ? Math.ceil(cfg.size / 2) : 1)); while (out.filter(o => o.team === t).length < per) bot(t); }
+  else for (const t of [0, 1]) { const lone = (cfg.mode !== 'base' || t === 0) && out.some(o => o.team === t && o.type === 'gunner') ? 2 : 1, per = Math.max(lone, Math.min(3, cfg.fill ? Math.ceil(cfg.size / 2) : 1)); while (out.filter(o => o.team === t).length < per) bot(t); }
   /* somebody wants to be a gunner: make sure a teammate brings a big bomber */
   if (!(cfg.mode === 'dogfight' && cfg.ffa)) for (const t of cfg.mode === 'base' ? [0] : [0, 1]) if (out.some(o => o.team === t && o.type === 'gunner') && !out.some(o => o.team === t && o.type === 'heavy')) { const b = out.find(o => o.team === t && o.bot); if (b) b.type = 'heavy'; }
   return out;
@@ -59,7 +59,7 @@ export class Net {
     if (this.host) {
       if (d.k === 'hi') { if (d.v !== VERSION) { this.room.direct({ k: 'no', why: 'version' }, p); return; } const nm = String(d.me && d.me.name || 'Player').slice(0, 14); let s = this.L.seats.find(q => q.tok === d.tok && q.pid !== 'host'); if (s) { s.pid = p; s.off = false; } else { if (this.L.seats.length >= 4) { this.room.direct({ k: 'no', why: 'full' }, p); return; } s = { pid: p, tok: String(d.tok).slice(0, 12), name: this.unique(nm), nation: d.me.nation, type: this.L.cfg.mode === 'base' ? 'bomber' : 'fighter', team: this.L.seats.filter(q => q.team === 0).length > this.L.seats.filter(q => q.team === 1).length ? 1 : 0, ready: false }; this.L.seats.push(s); } this.publish(); this.on.say(s.name + ' is in the room.'); if (this.L.playing && this.game) this.lateJoin(s); return; }
       const s = this.L.seats.find(q => q.pid === p); if (!s) return;
-      if (d.k === 'me' && d.o) { for (const k of ['name', 'nation', 'type', 'ready', 'team']) if (d.o[k] !== undefined) s[k] = k === 'name' ? this.unique(String(d.o[k]).slice(0, 14), s) : d.o[k]; this.publish(); }
+      if (d.k === 'me' && d.o) { if (d.o.type !== undefined && !['fighter', 'bomber', 'heavy', 'gunner'].includes(d.o.type)) delete d.o.type; for (const k of ['name', 'nation', 'type', 'ready', 'team']) if (d.o[k] !== undefined) s[k] = k === 'name' ? this.unique(String(d.o[k]).slice(0, 14), s) : d.o[k]; this.publish(); }
       else if (d.k === 'c' && this.game && this.game.match) { const e = this.game.world.ents.find(e => e && e.pid === p && e.human); if (e) this.game.match.handle(e.id, d.c); }
       else if (d.k === 'loaded') { this.ready.add(p); if (this.started && this.game && this.game.match) this.room.direct({ k: 'ev', l: [this.game.match.state(), ...(this.game.world.over ? [this.game.world.over] : [])] }, p); if (this.onReady) this.onReady(); }
     } else {

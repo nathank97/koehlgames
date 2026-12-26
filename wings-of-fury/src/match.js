@@ -31,7 +31,7 @@ export class Match {
   fresh(e) { e.bud = {}; e.hurt = new Map(); e.supT = 0; e.lastHit = null; e.rkAt = 0; }
   /* onto a heavy bomber's guns. Costs no aircraft */
   ride(e, r) { const v = { e: 'spawn', id: e.id, k: 'g', n: e.pickN || e.nation, y: 'gunner', p: arr(r.p), yaw: 0, r: r.id, t: this.w.roomOn(r), left: e.left, hp: 100, prot: 0, lf: (e.lf || 0) + 1 }; e.out = false; e.sp = v; this.emit(v); this.fresh(e); }
-  offGuns(e, wk) { const out = this.base && e.left <= 0; this.emit({ e: 'die', id: e.id, by: -1, w: wk, as: [], p: arr(e.p), v: arr(e.v), h: 0, s: 0, n: this.dn++, left: e.left, out, back: out ? 0 : this.w.t + (wk === 'quit' ? 3 : BASE.respawn), sc: this.sc() }); if (out) this.outT = 0; }
+  offGuns(e, wk) { if (wk === 'quit' && e.pickY === 'gunner') e.pickY = 'fighter'; const out = this.base && e.left <= 0; this.emit({ e: 'die', id: e.id, by: -1, w: wk, as: [], p: arr(e.p), v: arr(e.v), h: 0, s: 0, n: this.dn++, left: e.left, out, back: out ? 0 : this.w.t + (wk === 'quit' ? 3 : BASE.respawn), sc: this.sc() }); if (out) this.outT = 0; }
   /* a defender climbs into one of the parked fighters */
   board(e, i) {
     const w = this.w, q = w.pads[i], P = w.map.pads[i]; if (!q || !this.base || e.team !== 1 || !e.alive || e.kind !== 'soldier' || e.sta >= 0) return; if (q.back > 0 || Math.hypot(e.p.x - P.x, e.p.z - P.z) > PADS.reach + 3) { this.send({ e: 'pad', i, b: q.back }); return; }

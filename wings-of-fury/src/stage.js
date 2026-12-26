@@ -1,12 +1,13 @@
 /* The picture: renderer, light, the loaded map, and a moving model for everyone in the match. */
 import { THREE, V3, Q4, clamp, lerp, damp, smooth, hash2, rng, TAU, fwd, rgt } from './util.js';
-import { QUALITY, FLIGHT, BASE, TOUCH, planeFor } from './config.js';
+import { QUALITY, FLIGHT, BASE, TOUCH, PADS, planeFor } from './config.js';
 import { makeMap, wreckObjective } from './map.js';
 import { Land, Sky, Trees, SUN, FOG, FOGD } from './view/land.js';
 import { Scenery } from './view/scenery.js';
 import { PlaneShop } from './view/planes.js';
 import { Soldier } from './view/soldiers.js';
 import { Fx } from './view/fx.js';
+import { quadModel } from './view/quad.js';
 import { canvas, texOf } from './view/make.js';
 import { SCR } from './screen.js';
 
@@ -41,9 +42,10 @@ export class Stage {
     step(.78, 'Building the airfield'); await beat(); this.clear(); if (this.sc) { this.scene.remove(this.sc.group); this.sc.dispose(); } this.map.objectives.forEach((_, i) => wreckObjective(this.map, i, false)); this.sc = new Scenery(this.map, q, this.shop); this.scene.add(this.sc.group); if (this.fx) this.fx.dispose(); this.fx = new Fx(q, this.scene, this.map); step(.92, 'Warming up the engines'); await beat(); return this.map;
   }
   /* everything about the current match, but not the map */
-  clear() { for (const v of this.vis) if (v) this.unmake(v); this.vis = []; this.world = null; if (this.rings) { this.rings.forEach(r => { this.scene.remove(r); r.geometry.dispose(); }); this.rings = null; } }
+  clear() { for (const v of this.vis) if (v) this.unmake(v); this.vis = []; this.world = null; if (this.rings) { this.rings.forEach(r => { this.scene.remove(r); r.geometry.dispose(); }); this.rings = null; } if (this.quads) { this.quads.forEach(q => this.scene.remove(q)); this.quads = null; } if (this.pads) { this.pads.forEach(g => { this.scene.remove(g); g.traverse(o => o.geometry && o.geometry.dispose()); }); this.pads = null; } }
   drop(all) { this.clear(); if (this.fx) { this.fx.dispose(); this.fx = null; } for (const k of ['land', 'trees']) if (this[k]) { this.scene.remove(this[k].group); this[k].dispose(); this[k] = null; } if (this.sc) { this.scene.remove(this.sc.group); this.sc.dispose(); this.sc = null; } if (this.grass) { this.scene.remove(this.grass.mesh); this.grass.dispose(); this.grass = null; } this.map = null; if (all && this.sky) { this.scene.remove(this.sky.group); this.sky.dispose(); this.sky = null; } }
-  bind(w) { this.clear(); this.world = w; if (w.cfg.mode === 'base') this.rings = this.map.supply.map(s => { const o = new THREE.Mesh(new THREE.CylinderGeometry(BASE.supplyRadius * .9, BASE.supplyRadius * .9, 46, 64, 1, true), this.ringM); o.position.set(s.x, s.y, s.z); this.scene.add(o); return o; }); }
+  bind(w) { this.clear(); this.world = w; if (w.cfg.mode === 'base') this.rings = this.map.supply.map(s => { const o = new THREE.Mesh(new THREE.CylinderGeometry(BASE.supplyRadius * .9, BASE.supplyRadius * .9, 46, 64, 1, true), this.ringM); o.position.set(s.x, s.y, s.z); this.scene.add(o); return o; });
+    if (w.cfg.mode === 'base') { this.quads = this.map.quads.map(() => { const g = quadModel(); g.rotation.order = 'YXZ'; this.scene.add(g); return g; }); this.pads = this.map.pads.map(q => { const g = this.shop.parked([[q.plane, .3, new THREE.Matrix4().compose(new V3(q.x, q.y + PADS.gear, q.z), new Q4().setFromEuler(new THREE.Euler(8 * Math.PI / 180, q.yaw, 0, 'YXZ')), new V3(1, 1, 1).multiplyScalar(FLIGHT.scale))]]); this.scene.add(g); return g; }); } }
   unmake(v) { this.scene.remove(v.root); if (v.o) this.shop.dispose(v.o); if (v.sh) { this.scene.remove(v.sh); v.sh.material.dispose(); } }
   /* make sure the model matches what this player currently is */
   model(e) {
@@ -55,11 +57,14 @@ export class Stage {
   update(dt, alpha, me, hideMe) {
     this.time += dt; const w = this.world, cam = this.cam, reach = QUALITY[this.q].reach; if (this.land) this.land.u.uT.value = this.time; this.ringM.uniforms.t.value = this.time;
     if (w) for (const e of w.ents) {
-      if (!e) continue; let v = this.vis[e.id]; if (!e.alive) { if (v && !v.gone) { if (v.s) { v.fade = (v.fade || 0) + dt; v.root.position.y -= dt * .5; v.root.rotation.x = Math.min(1.3, v.fade * 3); if (v.fade > 1) v.root.visible = false; } else { v.root.visible = false; v.sh.visible = false; } } continue; }
+      if (!e) continue; let v = this.vis[e.id]; if (e.kind === 'gunner' && e.alive) { /* tucked inside the turret, nothing of their own to draw */ if (v && !v.gone) { this.unmake(v); this.vis[e.id] = null; } e.rp = e.rp || new V3(); e.rq = e.rq || new Q4(); e.rp.lerpVectors(e.pp, e.p, alpha); e.rq.copy(e.q); continue; } if (!e.alive) { if (v && !v.gone) { if (v.s) { v.fade = (v.fade || 0) + dt; v.root.position.y -= dt * .5; v.root.rotation.x = Math.min(1.3, v.fade * 3); if (v.fade > 1) v.root.visible = false; } else { v.root.visible = false; v.sh.visible = false; } } continue; }
       v = this.model(e); v.fade = 0; e.rp = e.rp || new V3(); e.rq = e.rq || new Q4(); const mine = w.owns(e); if (mine) { e.rp.lerpVectors(e.pp, e.p, alpha); e.rq.slerpQuaternions(e.pq, e.q, alpha); } else { e.rp.lerpVectors(e.pp, e.p, alpha); e.rq.slerpQuaternions(e.pq, e.q, alpha); } const hide = e.id === me && hideMe; v.root.visible = !hide; const d = cam.position.distanceTo(e.rp);
       if (v.o) { v.root.position.copy(e.rp); v.root.quaternion.copy(e.rq); this.shop.update(v.o, e, dt, d); this.fx.smokeTrail(e, dt, d); const g = this.map.h(e.rp.x, e.rp.z), h = e.rp.y - g, t = h / SUN.y, sx = e.rp.x - SUN.x * t, sz = e.rp.z - SUN.z * t, far = !reach || Math.hypot(sx - this.focus.x, sz - this.focus.z) > reach * .85 || h > 260; v.sh.visible = far && h < 1100; if (v.sh.visible) { const n = this.map.normal(sx, sz, _a); v.sh.position.set(sx, this.map.h(sx, sz) + .5, sz); const f = fwd(e.rq, _b); v.sh.quaternion.setFromUnitVectors(UP, n).multiply(_q.setFromAxisAngle(UP, Math.atan2(-f.x, -f.z))); const s = 14.5 * FLIGHT.scale * e.P.size * (1 + h / 900); v.sh.scale.set(s, 1, s); v.sh.material.opacity = .5 * (1 - h / 1100); } }
       else { const sv = e.p; e.p = e.rp; v.s.update(e, dt, this.time); e.p = sv; }
     }
+    if (w && this.pads) this.pads.forEach((g, i) => { g.visible = !(w.pads[i].back > 0); });
+    if (w && this.quads) this.quads.forEach((g, i) => { const q = w.quads[i], r = w.ents[q.by], p = r && r.rp && r.quad === i ? r.rp : q.p; g.visible = (p.x - cam.position.x) ** 2 + (p.z - cam.position.z) ** 2 < 420 * 420 && Math.abs(cam.position.y - p.y) < 300; if (!g.visible) return; g.position.copy(p); const n = this.map.normal(p.x, p.z, _a), f = g.rotation, cs = Math.cos(q.yaw), sn = Math.sin(q.yaw), sp = r ? r.qs : 0, was = g.userData.sp || 0; g.userData.sp = sp; g.userData.k = lerp(g.userData.k || 0, clamp((sp - was) / Math.max(dt, .004) * .006, -.09, .09), .12); f.set(-Math.asin(clamp(n.x * -sn + n.z * -cs, -1, 1)) + g.userData.k, q.yaw, -Math.asin(clamp(n.x * cs - n.z * sn, -1, 1))); if (Math.abs(sp) > 1) g.position.y += Math.abs(Math.sin(this.time * 21)) * .012 * Math.min(1, Math.abs(sp) / 8);
+      if (dt > 0 && Math.abs(sp) > 5 && Math.random() < dt * 22 && this.fx) this.fx.puff(_b.set(p.x + sn * .9, p.y + .15, p.z + cs * .9), 1, { r: .4, sp: .6, up: .8, l: 1.1, s0: .35, s1: 1.9, c0: [.56, .5, .38], c1: [.66, .6, .48], a: .32, low: 1 }); });
     if (this.sc) this.sc.update(dt, this.time, w); if (this.sky) this.sky.update(cam, dt, this.time); if (this.trees) this.trees.update(cam); if (this.grass) this.grass.update(cam.position, cam.position.y - this.map.h(cam.position.x, cam.position.z) < 40 && Math.hypot(cam.position.x, cam.position.z) < 1300); if (this.fx) this.fx.update(dt, cam, w);
   }
   /* sun shadows only near what you look at */

@@ -3,7 +3,7 @@
 3D World War II air combat for 1 to 4 people, plus computer players. No build step, no accounts, no keys, no cost. Plays on computers (mouse and keyboard) and on phones and tablets (thumbs), together in the same match.
 
 - **Dogfight** (map: Black Oak Valley): free for all or 2 against 2, first to 10 kills or 10 minutes.
-- **Base Defense** (map: Operation Iron Valley): attackers get a few planes each to destroy five targets in 15 minutes. Defenders fight on foot and on eight anti-aircraft guns.
+- **Base Defense** (map: Operation Iron Valley): attackers get a few planes each to destroy five targets in 15 minutes. Defenders fight on foot, on thirteen anti-aircraft guns, and in fighters parked by the runway, with four-wheelers to get around.
 
 ## Where things are
 | File | What it does |
@@ -33,6 +33,15 @@
 - A dropped player is noticed after 7 seconds of silence and the computer takes over. Coming back with the same browser gives them their spot back.
 - `VERSION` in `config.js`: raise it when online messages change. Old and new copies then refuse to mix.
 
+## Vehicles, big bombers and gunners
+- **Kinds of player** (`e.kind`): `soldier`, `plane`, or `gunner`. A soldier can also be on a gun (`e.sta`), or on a four-wheeler (`e.quad`). A gunner rides in `e.ride` on turret `e.tur` (0 top, 1 belly) and has no body of his own.
+- **Climbing on and off** is one key (`use`) and one button on phones. `Game.steer` decides what is in reach (`game.can`), the player claims it, and the host allows or refuses it (`man`, `quad`, `board`, `climbOut`, `tur` in `match.js`).
+- **Heavy bombers**: B-17, Pe-8 and He 177. `heavy: true` and `turrets` in `PLANES`. They start at 1,000 to 1,200 m, above everything but the 88s and fighters.
+- **Gunners** cost no aircraft, also when their side has none left. If nobody mans a turret, the plane's own crew shoots back weakly (`crew` in `WEAPONS`).
+- **The 88** (`flak`): the shell is set to burst at the height of the plane nearest the sight (`setFuse` in `world.js`). It will not burst below 110 m, so low planes are safe from it. Six seconds between shots.
+- **Base fighters** (`PADS`): four on the grass by the runway, a new one 45 seconds after one is taken. Losing one costs nothing but the wait. They can land and be handed back. Attackers cannot use them.
+- **Four-wheelers** (`QUAD`): ten of them. Left alone for 45 seconds, one goes back to its spot. Nobody can shoot from one.
+
 ## Phones
 - A finger on the screen brings up the thumb controls, a real mouse click puts them away.
 - The buttons press the same switches the keyboard and mouse do (`vk`, `ve`, `mb` in `game.js`), so new controls work both ways once they have a button in `B` (`touch.js`) and a place in `style.css`.
@@ -44,12 +53,12 @@
 
 ## Common changes
 - **Balance**: `config.js`. `PLANES` (health, speed, turning, bombs), `WEAPONS`, `STATIONS`, `OBJECTIVES`, `FAIR` (buildings get tougher for bigger attacking teams), `BOTS`.
-- **New aircraft**: stats in `PLANES` (config.js), body measurements in `SHAPE` and colors in `PAINT` (view/planes.js). The menus assume one fighter and one bomber per nation (`planeFor`).
+- **New aircraft**: stats in `PLANES` (config.js), body measurements in `SHAPE` and colors in `PAINT` (view/planes.js). The menus assume one fighter, one bomber and one heavy per nation (`planeFor`).
 - **New map**: an entry in `MAPS` plus a layout function in `map.js`, then pick it in `Game.begin` (game.js).
 - **Controls**: `BINDS` in `main.js`. Players can also change keys in the game.
 
 ## Tests
-- `node wings-of-fury/tests/rules.mjs`: 32 checks of flying, weapons, bombsight, guns, targets, respawns and every way to win.
+- `node wings-of-fury/tests/rules.mjs`: 66 checks of flying, weapons, bombsight, guns, the 88, four-wheelers, takeoff and landing, gunners, targets, respawns and every way to win.
 - `node wings-of-fury/tests/sim.mjs 6 normal`: computer-only matches, for balance.
 - `/wings-of-fury/tests/look.html`: model viewer used from the browser console.
 

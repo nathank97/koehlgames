@@ -23,6 +23,8 @@ export function instructor(e, c, out) {
   let roll = lerp(clamp(-bank * 1.6, -1, 1) * flat * (e.rollHold > 0 ? 0 : 1), clamp(turnRoll * 2.1, -1, 1), e.rollHold > 0 ? 0 : big);
   if (ang > 100 * DEG && Math.abs(turnRoll) > 2.6) roll = Math.sign(turnRoll || 1) * .0; // dead behind: just pull through
   if (Math.abs(c.roll) > .05) { roll = c.roll; e.rollHold = 1.1; }
+  /* the big four-engine types bank gently, which is also kinder to whoever is on their guns */
+  if (e.P.heavy) { const lim = 58 * DEG, over = Math.abs(bank) - lim; if (over > -.12 && bank * roll > 0) roll = over > 0 ? -Math.sign(bank) * clamp(over * 3, 0, 1) : roll * clamp(-over / .12, 0, 1); }
   yaw = clamp(yaw + c.yaw, -1, 1); out.x = pitch; out.y = yaw; out.z = roll; return ang;
 }
 const cmd = { x: 0, y: 0, z: 0 };

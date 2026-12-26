@@ -86,7 +86,7 @@ export const STATIONS = {
 /* four-wheelers. Speeds in meters per second. home: seconds left alone before one goes back to its parking spot */
 export const QUAD = { top: 17.5, back: 5, acc: 10, brake: 24, turn: 120, reach: 3.2, home: 45, radius: .8 };
 /* the base's own fighters. ready: seconds until a new one is rolled out. roll: engine pull on the ground compared with in the air */
-export const PADS = { ready: 45, reach: 7.5, roll: .6, gear: 1.95, shield: 4 };
+export const PADS = { ready: 45, reach: 10, roll: .6, gear: 1.95, shield: 4 };
 export const STATION_REPAIR = 45;
 export const STATION_COVER = .4;       // share of damage a gunner takes while manning a gun
 
@@ -105,7 +105,7 @@ export const DOGFIGHT = { kills: 10, minutes: 10, respawn: 5, killOptions: [5, 1
 export const BASE = { minutes: 15, minuteOptions: [10, 15, 20], planes: 5, planeOptions: [3, 5, 10], respawn: 8, supplyRadius: 230, supplyWait: 4, spawnDist: 2700, spawnLow: 420, spawnHigh: 680, heavyLow: 1000, heavyHigh: 1200, gunnerWait: 2.5 };
 
 /* Buildings get tougher or weaker so odd-sized teams stay fair: by number of attackers, then by who has more people. */
-export const FAIR = { attackers: [1, 1.08, 1.45, 1.7, 1.9], moreAttackers: 1.18, fewerAttackers: 1.16 };
+export const FAIR = { attackers: [1, 1.12, 1.45, 1.7, 1.9], moreAttackers: 1.26, fewerAttackers: 1 };
 export const targetScale = (attackers, defenders) => FAIR.attackers[Math.min(4, attackers)] * (attackers > defenders ? FAIR.moreAttackers : attackers < defenders ? FAIR.fewerAttackers : 1);
 /* planes per attacker the lobby suggests */
 export const suggestPlanes = (attackers, defenders) => attackers < defenders ? 10 : attackers > defenders ? 3 : 5;
@@ -113,7 +113,7 @@ export const suggestPlanes = (attackers, defenders) => attackers < defenders ? 1
 /* Computer players. aim: how far off their shots wander (degrees). react: seconds before noticing. see: how far they notice you.
  * hold: how carefully they line up before firing (degrees). turn: share of the plane's turning they use. */
 export const BOTS = {
-  easy: { ahead: .22, aim: 2.4, react: 1.4, see: 1400, hold: 4.5, turn: .66, burst: [.4, .9], rest: [.8, 1.8], evade: .35, bomb: 25, groundAim: 3.6 },
+  easy: { ahead: .22, aim: 2.4, react: 1.4, see: 1400, hold: 4.5, turn: .66, burst: [.4, .9], rest: [.8, 1.8], evade: .35, bomb: 21, groundAim: 3.6 },
   normal: { ahead: .4, aim: 1.15, react: .8, see: 1900, hold: 3.2, turn: .82, burst: [.6, 1.4], rest: [.45, 1.1], evade: .65, bomb: 18, groundAim: 2.1 },
   hard: { ahead: .5, aim: .55, react: .4, see: 2500, hold: 2.4, turn: .96, burst: [.9, 2.2], rest: [.2, .6], evade: .9, bomb: 12, groundAim: 1.2 }
 };
