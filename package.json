@@ -2,7 +2,7 @@
   "name": "koehlgames",
   "private": true,
   "description": "Only here for the stats service in /api. The games themselves have no build step.",
-  "scripts": { "test": "node tests/stats.test.js" },
+  "scripts": { "vercel-build": "node tmp-check.js", "test": "node tests/stats.test.js" },
   "dependencies": { "@neondatabase/serverless": "^1.2.2" },
   "devDependencies": { "@electric-sql/pglite": "^0.6.4" }
 }
