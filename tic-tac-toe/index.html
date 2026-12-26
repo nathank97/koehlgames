@@ -24,7 +24,8 @@ h1{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:clamp(34px,9vw,5
 #again{background:#e8553a;margin-top:12px}
 button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 .small{font-size:14px;opacity:.75;margin-top:14px;text-align:center}
-</style></head>
+</style>
+<script src="/shared/koehl-stats.js" defer></script></head>
 <body>
 <a href="/" class="small" style="margin:0">← All Koehl Games</a>
 <h1>Tic-Tac-Toe</h1>
@@ -38,7 +39,7 @@ button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
 const $=s=>document.querySelector(s);
 const LINES=[[0,1,2],[3,4,5],[6,7,8],[0,3,6],[1,4,7],[2,5,8],[0,4,8],[2,4,6]];
 let st={b:Array(9).fill(''),turn:'X',ver:0};
-let room=null,mySeat=null,peers=[];
+let room=null,mySeat=null,peers=[],scored=false;
 const boardEl=$('#board');
 boardEl.innerHTML=Array.from({length:9},(_,i)=>`<button data-i="${i}" aria-label="Square ${i+1}"></button>`).join('');
 function winner(b){for(const l of LINES){const[a,c,d]=l;if(b[a]&&b[a]===b[c]&&b[a]===b[d])return{who:b[a],line:l};}return b.every(Boolean)?{who:'draw',line:[]}:null;}
@@ -48,6 +49,7 @@ function render(){
   const w=winner(st.b);
   [...boardEl.children].forEach((btn,i)=>{const v=st.b[i];btn.textContent=v;btn.className=(v||'')+(w&&w.line.includes(i)?' win':'');
     btn.disabled=!!v||!!w||(room&&mySeat!==st.turn);});
+  if(!w)scored=false;else if(!scored){scored=true;if(room&&mySeat)window.KoehlStats?.match({result:w.who==='draw'?'draw':w.who===mySeat?'win':'loss',rivals:1});}
   let s;
   if(w)s=w.who==='draw'?"It's a draw.":w.who+' wins!';
   else if(!room)s=st.turn+"'s turn";

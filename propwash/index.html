@@ -7,6 +7,7 @@
 <meta name="koehl-game" content="propwash">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <script src="/propwash/room.js"></script>
+<script src="/shared/koehl-stats.js" defer></script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,800&family=VT323&display=swap" rel="stylesheet">
 <!-- Tree bark photos: ambientCG.com (CC0). Leaf, grass and dirt photos: EZ-Tree by Daniel Greenheck (MIT). 3D engine: three.js (MIT). Everything else is made in code. -->
@@ -1312,8 +1313,8 @@ function flyBall(b, dt, prev, dir) { // true when it is gone
 function drawBalls() {
   let k = 0; for (const b of BALLS) { _dm.compose(b.p, _dq.setFromUnitVectors(_dz, _va.copy(b.v).normalize()), _vb.set(.017, .017, .06)); ballMesh.setMatrixAt(k, _dm); ballMesh.setColorAt(k++, b.c); } ballMesh.count = k; if (k) ballMesh.instanceMatrix.needsUpdate = ballMesh.instanceColor.needsUpdate = true;
 }
-function shotDown(a, v) { if (v.kind === 'net') { if (v.downSent === v.crashSeen) return; v.downSent = v.crashSeen; claim(a, v, true); } else endFlight(v, 'shot'); if (a === S.me) { S.hitT = .3; sfx.ready(); say('Drone down', '', 1.6, paintOf(a)); } }
-function shotTag(a, v, at, from) { burst(at, new V3(0, 0, 0), paintOf(a), .35); if (v.kind === 'net') { if (v.hold > 0) return; claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, .6); } else { hitMe(v, a, from); v.fig.u.uHit.value.w = .6; } if (a === S.me) { S.hitT = .3; sfx.tag(); say('Tagged!', `You painted ${v.name}`, 2.6, paintOf(a)); } }
+function shotDown(a, v) { if (v.kind === 'net') { if (v.downSent === v.crashSeen) return; v.downSent = v.crashSeen; claim(a, v, true); } else endFlight(v, 'shot'); if (a === S.me) { a.hitN = (a.hitN || 0) + 1; S.hitT = .3; sfx.ready(); say('Drone down', '', 1.6, paintOf(a)); } }
+function shotTag(a, v, at, from) { burst(at, new V3(0, 0, 0), paintOf(a), .35); if (v.kind === 'net') { if (v.hold > 0) return; claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, .6); } else { hitMe(v, a, from); v.fig.u.uHit.value.w = .6; } if (a === S.me) { a.hitN = (a.hitN || 0) + 1; a.tagN = (a.tagN || 0) + 1; S.hitT = .3; sfx.tag(); say('Tagged!', `You painted ${v.name}`, 2.6, paintOf(a)); } }
 
 /* your trigger: work out what the crosshair is on, then shoot from the shoulder to that point */
 const AIM = new V3();
@@ -1440,7 +1441,7 @@ class Mini {
   end(quiet) { this.on = false; if (!quiet) burst(this.p, this.v, paintOf(this.a), .6); sfx.splat(this.p); sfx.crash(this.p); freeMini(this.mesh); return true; }
   draw(dt) { const m = this.mesh; if (this.tid && dt && (this.sm = (this.sm || 0) - dt) < 0) { this.sm = .085; puff(this.p, new V3(0, .5, 0), .55, 1.8, RSMOKE, .8); } m.position.copy(this.p); const l = this.lean; _va.set((l?.x || 0), 14, (l?.z || 0)).normalize(); m.quaternion.setFromUnitVectors(UP, _va).multiply(_qa.setFromAxisAngle(UP, this.v.x || this.v.z ? Math.atan2(-this.v.x, -this.v.z) : 0)); for (let i = 0; i < 4; i++) m.userData.props[i].rotation.y += dt * (i % 2 ? 90 : -90); }
 }
-function miniTag(m, v) { const a = m.a; burst(m.p, m.v, paintOf(a), 1.3); if (v.kind === 'net') { claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, 1.05); } else hitMe(v, a, m.p); if (a === S.me) { S.hitT = .3; sfx.tag(); say('Tagged!', `Your drones painted ${v.name}`, 2.6, paintOf(a)); } }
+function miniTag(m, v) { const a = m.a; burst(m.p, m.v, paintOf(a), 1.3); if (v.kind === 'net') { claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, 1.05); } else hitMe(v, a, m.p); if (a === S.me) { a.tagN = (a.tagN || 0) + 1; S.hitT = .3; sfx.tag(); say('Tagged!', `Your drones painted ${v.name}`, 2.6, paintOf(a)); } }
 function wings(a) { const d = a.drone; a.trail = []; for (let i = 0; i < 4; i++) { const p = d.p.clone(); for (const h of [.5 + i * .32, .25, 0]) { p.y = d.p.y + h; if (!anyHit(p.x, p.y, p.z, .3, F_DRONE)) break; } a.minis.push(new Mini(a, p, d.v, 'wing', { i })); } }
 function strike(a, at) { for (let i = 0; i < STRIKE.n; i++) { const t = i / STRIKE.n * 6.2832; a.minis.push(new Mini(a, new V3(at.x + Math.cos(t) * 3.5, at.y + STRIKE.up + i * 1.5, at.z + Math.sin(t) * 3.5), new V3(0, -8, 0), 'seek', { i, c: at.clone(), R: STRIKE.reach, life: STRIKE.life, up: STRIKE.hover, wait: STRIKE.hold + i * .3 })); } }
 /* ---------- homing drones ---------- */
@@ -1476,7 +1477,7 @@ function stepPrizes(dt) {
 }
 function clearPrizes() { S.crates = []; S.awards = []; S.awSeen = new Set(); S.crateN = 0; S.crateT = CRATE.first; S.el = 0; for (const g of CR.values()) { scene.remove(g); g.userData.e.material.dispose(); } CR.clear(); SMOKE.length = 0; }
 /* a swarm or strike drone got shot */
-function shotMini(a, v, m) { if (v.kind === 'net') { if (m.sent) return; m.sent = true; claim(a, v, m.id); } else { m.end(); const i = v.minis.indexOf(m); if (i >= 0) v.minis.splice(i, 1); } if (a === S.me) { S.hitT = .3; sfx.ready(); say('', 'Drone down', 1.2); } }
+function shotMini(a, v, m) { if (v.kind === 'net') { if (m.sent) return; m.sent = true; claim(a, v, m.id); } else { m.end(); const i = v.minis.indexOf(m); if (i >= 0) v.minis.splice(i, 1); } if (a === S.me) { a.hitN = (a.hitN || 0) + 1; S.hitT = .3; sfx.ready(); say('', 'Drone down', 1.2); } }
 
 /* ---------- what other players' small drones and grenades look like here ---------- */
 function netMinis(f, A, B, s, dt) {
@@ -1535,7 +1536,7 @@ function resolveDrone(a, crash) {
   if (crash) { if (crash !== 'lost signal' && crash !== 'cut') for (const v of F) if (!v.out && !(v.hold > 0) && v.bodyDist(d.p, d.p) < .95 && clearLine(d.prev, v.chest(), F_SIGHT)) { tagged(a, v); return; } endFlight(a, crash); }
 }
 function endFlight(a, why) { a.endFlight(why); if (a === S.me) { S.feedT = 1.0; S.lastWhy = why; const w = { ground: 'Hit the ground', branches: 'Caught in the branches', obstacle: 'Crashed', 'corn stalks': 'Tangled in the corn', 'lost signal': 'Signal lost', 'mid-air hit': 'Mid-air collision', cut: 'Motors cut', battery: 'Battery dead', shot: 'Your drone was shot down' }[why] || 'Crashed'; say(w, `Next drone in ${RELOAD} seconds`, 2.4); } }
-function tagged(a, v) { const at = a.drone.p.clone(); burst(at, a.drone.v, paintOf(a), 1.6); if (v.kind === 'net') { claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, 1.05); } else hitMe(v, a, at); a.endFlight('tag'); if (a === S.me) { S.feedT = 1.3; S.lastWhy = 'tag'; sfx.tag(); say('Tagged!', `You painted ${v.name}`, 2.6, paintOf(a)); } }
+function tagged(a, v) { const at = a.drone.p.clone(); burst(at, a.drone.v, paintOf(a), 1.6); if (v.kind === 'net') { claim(a, v); v.hold = 2; v.fig.splat(paintOf(a), true, 1.05); } else hitMe(v, a, at); a.endFlight('tag'); if (a === S.me) { a.tagN = (a.tagN || 0) + 1; S.feedT = 1.3; S.lastWhy = 'tag'; sfx.tag(); say('Tagged!', `You painted ${v.name}`, 2.6, paintOf(a)); } }
 function hitMe(v, a, from) { v.goOut(paintOf(a), a.side, from); if (v === S.me) { S.feedT = 0; S.shake = 1; sfx.out(); splatLens(paintOf(a)); say('You got painted', `by ${a.name}`, 3); if (navigator.vibrate) try { navigator.vibrate(200); } catch (e) {} } }
 function tally() { // host only
   if (S.win || S.phase !== 'play') return; for (const v of S.all.values()) { v.seenBy ||= {}; for (const k in v.by) { const d = v.by[k] - (v.seenBy[k] || 0); if (d > 0) { v.seenBy[k] = v.by[k]; if (S.roster.some(r => r.side === k)) S.score[k] = (S.score[k] || 0) + d; } } } for (const k in S.score) if (S.score[k] >= goal()) { S.win = k; S.phase = 'over'; S.overT = 2.6; NET.t = 0; }
@@ -1731,6 +1732,7 @@ function finish() {
   S.state = 'over'; document.exitPointerLock?.(); const k = S.win, L = S.roster.filter(r => r.side === k), mine = S.me?.side === k, teams = S.cfg.match === 'teams'; $('endT').textContent = mine ? (teams ? 'Your team wins' : 'You win') : sideName(k) + (teams ? ' wins' : ' wins'); $('end').style.background = TEAM[L[0]?.team || 0].hex; const box = $('endS'); box.textContent = '';
   for (const q of [...new Set(S.roster.map(r => r.side))].sort((a, b) => (S.score[b] || 0) - (S.score[a] || 0))) { const d = document.createElement('div'), n = document.createElement('span'), v = document.createElement('b'); n.textContent = teams ? S.roster.filter(r => r.side === q).map(r => r.name).join(' + ') : sideName(q); v.textContent = String(S.score[q] || 0); d.append(n, v); box.append(d); }
   const h = S.kind === 'solo' || S.host; $('again').hidden = !h; $('endLobby').hidden = S.kind !== 'online' || !S.host; $('endWait').hidden = h; $('endQuit').textContent = S.kind === 'online' ? 'Leave the game' : 'Main menu'; show('end');
+  const m = S.me; if (m) window.KoehlStats?.match({ result: mine ? 'win' : 'loss', mode: S.cfg.match, rivals: S.roster.filter(r => !r.bot && r.side !== m.side).length, stats: { kills: teams ? m.tagN || 0 : S.score[m.side] || 0, deaths: m.taken, shots: m.shotN || 0, hits: Math.min(m.hitN || 0, m.shotN || 0) } });
 }
 function again() { if (S.kind === 'solo') startSolo(); else hostStart(); }
 function lobby() { // the waiting room

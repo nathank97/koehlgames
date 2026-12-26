@@ -26,11 +26,14 @@ input{text-transform:uppercase;letter-spacing:4px}
 button{background:var(--tom);border-color:var(--tom);cursor:pointer}
 .err{color:#ff9c8a;font-size:14px;grid-column:1/-1;margin:0;min-height:0}
 .empty{opacity:.7}
+.board{display:inline-block;margin:0 0 20px;color:var(--sun);font-weight:900}
 @media(max-width:480px){.join{grid-template-columns:1fr 1fr}.join select{grid-column:1/-1}}
-</style></head>
+</style>
+<script src="/shared/koehl-stats.js" defer></script></head>
 <body><main>
 <h1>Koehl Games</h1>
 <p class="sub">Pick a game. To play online, one person hosts inside the game and sends the invite link, or the other types the code below.</p>
+<a class="board" href="/stats/">See everyone’s stats →</a>
 <div class="games" id="games"><p class="empty">Loading games…</p></div>
 <h2>Got a room code?</h2>
 <form class="join" id="join">

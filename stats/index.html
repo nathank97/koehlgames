@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Stats · Koehl Games</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+<script src="/shared/koehl-stats.js" defer></script>
+<style>
+:root{--bg:#2b1a10;--card:#3f2818;--edge:#5a3a22;--ink:#f7ead0;--sun:#ffd447;--leaf:#8bd14b;--tom:#e8553a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;min-height:100vh;background:var(--bg);color:var(--ink);font:17px/1.5 Nunito,system-ui,sans-serif;padding:max(20px,env(safe-area-inset-top)) 16px 40px}
+main{max-width:640px;margin:0 auto}
+a{color:var(--sun)}
+h1{font-family:'Luckiest Guy',cursive;font-weight:400;font-size:clamp(42px,10vw,68px);line-height:1;color:var(--sun);margin:10px 0 16px;text-shadow:0 4px 0 #a3560f}
+.pick{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:16px}
+select,button{font:inherit;font-weight:800;min-height:46px;border-radius:10px;border:2px solid var(--edge);background:#1a0f08;color:var(--ink);padding:6px 10px;width:100%}
+button{cursor:pointer;background:var(--card)}
+select:focus-visible,button:focus-visible,a:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+ol{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+li{display:grid;grid-template-columns:34px 1fr auto;gap:0 10px;align-items:center;background:var(--card);border:3px solid var(--edge);border-radius:14px;padding:10px 14px}
+li.me{border-color:var(--leaf)}
+.n{font-family:'Luckiest Guy',cursive;font-size:24px;color:var(--sun);text-align:center;line-height:1}
+.who{font-weight:900;font-size:19px;line-height:1.25;overflow-wrap:anywhere}
+.who small{font-size:13px;color:var(--leaf);margin-left:6px;white-space:nowrap}
+.more{font-size:14px;opacity:.85;line-height:1.35}
+.w{text-align:right;font-weight:800;font-size:13px;line-height:1.1}
+.w b{display:block;font-family:'Luckiest Guy',cursive;font-weight:400;font-size:30px;line-height:1;color:var(--leaf)}
+.empty{opacity:.8}
+#mine{margin-top:22px;display:grid;grid-template-columns:1fr auto;gap:10px;align-items:center}
+#mine button{width:auto;padding:6px 16px}
+</style></head>
+<body><main>
+<a href="/">← All Koehl Games</a>
+<h1>Stats</h1>
+<div class="pick">
+  <select id="g" aria-label="Game"><option value="">All games</option></select>
+  <select id="p" aria-label="Which matches"><option value="">All matches</option><option value="1">Against people only</option></select>
+</div>
+<ol id="list" aria-live="polite"><p class="empty">Loading stats…</p></ol>
+<div id="mine"><span id="mineT"></span><button id="ren" type="button">Change name</button></div>
+</main>
+<script>
+{
+const $=id=>document.getElementById(id),list=$('list');let turn=0;
+const note=t=>{const p=document.createElement('p');p.className='empty';p.textContent=t;list.replaceChildren(p);};
+const add=(to,tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text;to.append(e);return e;};
+const count=(n,one,many)=>n.toLocaleString()+' '+(n===1?one:many);
+function row(r,i){
+  const li=document.createElement('li');if(r.me)li.className='me';
+  add(li,'span','n',i+1);
+  const mid=document.createElement('div'),who=add(mid,'div','who',r.name);if(r.me)add(who,'small','','this device');
+  const m=[count(r.played,'match','matches'),Math.round(r.wins/r.played*100)+'% won'];
+  if(r.draws)m.push(count(r.draws,'draw','draws'));
+  if($('g').value){
+    if(r.level!=null)m.push('best level '+r.level);
+    if(r.kills!=null)m.push(count(r.kills,'kill','kills'));
+    if(r.shots)m.push(Math.min(100,Math.round((r.hits||0)/r.shots*100))+'% accuracy');
+  }
+  add(mid,'div','more',m.join(' · '));li.append(mid);
+  const w=add(li,'div','w','');add(w,'b','',r.wins.toLocaleString());w.append(r.wins===1?'win':'wins');
+  return li;
+}
+async function draw(){
+  const t=++turn;
+  try{
+    const r=await fetch('/api/stats?'+new URLSearchParams({game:$('g').value,people:$('p').value}));if(!r.ok)throw 0;
+    const {board}=await r.json();if(t!==turn)return;
+    if(board.length)list.replaceChildren(...board.map(row));else note('No finished matches here yet. Play one and it shows up.');
+  }catch(e){if(t===turn)note('Could not load the stats. Pull down to refresh.');}
+}
+async function mine(){try{const m=await(await fetch('/api/stats?me=1')).json();$('mineT').textContent=m.name?'This device is “'+m.name+'”':'This device has no name yet';$('ren').textContent=m.name?'Change name':'Add a name';$('ren').onclick=async()=>{if(await KoehlStats.ask(m.name)!==null){mine();draw();}};}catch(e){$('mine').hidden=true;}}
+fetch('/games.json',{cache:'no-store'}).then(r=>r.json()).then(l=>{for(const g of l){const o=document.createElement('option');o.value=g.id;o.textContent=g.name;$('g').append(o);}
+  const w=new URLSearchParams(location.search).get('game');if(w&&l.some(g=>g.id===w)){$('g').value=w;draw();}}).catch(()=>{});
+$('g').onchange=$('p').onchange=draw;addEventListener('koehl-named',()=>{mine();draw();});
+draw();mine();
+}
+</script>
+</body></html>

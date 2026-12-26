@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Grub Wars</title>
 <meta name="koehl-game" content="grub-wars">
+<script src="/shared/koehl-stats.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
 <style>
@@ -573,7 +574,9 @@ function runDeaths(dt){
  game.dieT+=dt;
  if(game.dieT>1.1){g.dead=true;g.hp=0;explode(g.x,g.y,24,14);addObj({kind:'grave',x:g.x,y:g.y-4,vx:0,vy:-140,r:6,age:0,bounce:0.2,fric:0.6,team:g.team});say(pick(KILL).replace('{n}',g.name));game.dying.shift();game.dieT=0;}
 }
-function gameOver(tm){setState('over');ai=null;
+// one finished match for this device's stats. Skipped when people share one screen: no telling whose win it was
+function saveStats(tm){const me=teams.filter(t=>t.ctl==='local');if(me.length===1)window.KoehlStats?.match({result:!tm?'draw':tm===me[0]?'win':'loss',rivals:teams.filter(t=>t.ctl==='remote').length});}
+function gameOver(tm){setState('over');ai=null;if(net.mode!=='guest')saveStats(tm);
  setTimeout(()=>{if(net.mode==='guest')return;$('#winT').textContent=tm?tm.name+' wins!':"It's a draw!";$('#winT').style.color=tm?tm.color:'';
   $('#winS').textContent=tm?'Still wriggling: '+tm.grubs.filter(g=>!g.dead).map(g=>g.name+' ('+Math.ceil(g.hp)+')').join(', '):'Nobody made it out of the garden.';
   showOver();},1600);}
@@ -936,7 +939,7 @@ function guestSnap(m){
   if(kind==='crate')o.content=a[9]==='health'?'health':'weapon';if(kind==='grave')o.team=teams[a[9]]||teams[0];next.push(o);}
  objs=next;game.crate=objs.find(o=>o.id===d.cr)||null;
  if(Array.isArray(d.e))for(const e of d.e)applyEv(e);
- if(game.state==='over'&&!net.overShown){net.overShown=true;setTimeout(()=>{if(game.state!=='over')return;const alive=teams.filter(tm=>tm.grubs.some(g=>!g.dead));const tm=alive.length===1?alive[0]:null;
+ if(game.state==='over'&&!net.overShown){net.overShown=true;setTimeout(()=>{if(game.state!=='over')return;const alive=teams.filter(tm=>tm.grubs.some(g=>!g.dead));const tm=alive.length===1?alive[0]:null;saveStats(tm);
   $('#winT').textContent=tm?tm.name+' wins!':"It's a draw!";$('#winT').style.color=tm?tm.color:'';$('#winS').textContent=tm?'Still wriggling: '+tm.grubs.filter(g=>!g.dead).map(g=>g.name+' ('+Math.ceil(g.hp)+')').join(', '):'Nobody made it out of the garden.';showOver();},1600);}
 }
 function guestCrater(i,x,y,R,fx){i=num(i,-1);x=num(x);y=num(y);R=clamp(num(R),1,120);if(i<0||i>20000)return;if(!net.cset.has(i)){net.cset.add(i);carve(x,y,R);}if(fx)fxExplode(x,y,R);}

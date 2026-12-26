@@ -10,6 +10,8 @@ Live site: https://koehlgames.vercel.app — every push to `main` goes live in a
 | `games.json` | The list of games. Add one entry per game. |
 | `<game-id>/index.html` | One folder per game. The folder name is the game's id and its web address. |
 | `shared/koehl-room.js` | Online play for every game (host a room, join by code or invite link). |
+| `shared/koehl-stats.js` | Asks each device for a name once and saves every finished match. |
+| `api/stats.js`, `stats/` | The scorekeeper and the stats page at `/stats/`. |
 | `CLAUDE.md` | Rules for any AI bot working in this repo. |
 
 ## Adding a game
@@ -21,7 +23,7 @@ By hand:
 4. Push to `main`.
 
 ## How online play works
-- No server or database of ours and no cost. Phones connect directly using the free PeerJS service.
+- No server of ours and no cost. Phones connect directly using the free PeerJS service.
 - Whoever hosts runs the room; everyone else connects through the host. The host must keep the game open.
 - Some cell networks block direct connections; Wi-Fi is most reliable.
 - Games written for Claude artifact rooms (`window.claude.use('room')`) work here unchanged.
@@ -29,3 +31,4 @@ By hand:
 ## Decisions
 - 2026-12-03: Games are hosted here instead of as Claude artifacts, because Claude only lets people in the owner's organization into artifact rooms.
 - 2026-12-03: No Supabase (would add ~$10/month on the CRK account). Peer-to-peer instead.
+- 2026-12-26: Stats for every game, kept per device, on Neon's Free plan (no card, so no bill). Replaces the Supabase idea. Players name their device once. No sign-ins or PINs: a player with two devices has two entries.

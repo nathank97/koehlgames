@@ -1,0 +1,44 @@
+/* npm install && npm test. Runs the stats service against a throwaway Postgres in memory. */
+const test = require('node:test'), assert = require('node:assert'), crypto = require('crypto');
+const { start } = require('./serve.js');
+let S; test.before(async () => { S = await start(); }); test.after(() => S.stop());
+
+function device() {
+  let cookie = '';
+  const call = async (path, body, headers = {}) => {
+    const r = await fetch(S.url + '/api/stats' + path, { method: body === undefined ? 'GET' : 'POST', headers: { 'Content-Type': 'application/json', ...(cookie && { cookie }), ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const c = r.headers.get('set-cookie'); if (c) { d.set = c; cookie = c.split(';')[0]; } return { status: r.status, ...(await r.json()) };
+  };
+  const d = { call, name: n => call('', { name: n }), win: (game, o = {}) => call('', { match: { id: crypto.randomUUID(), game, result: 'win', ...o } }), board: q => call('?' + (q || '')).then(r => r.board) }; return d;
+}
+
+test('first visitors, all at once, before any tables exist', async () => {
+  const all = await Promise.all([1, 2, 3, 4].map(() => device().call('?me=1'))); for (const r of all) assert.deepEqual(r, { status: 200, known: false, name: '' });
+  assert.deepEqual(await device().board(), []);
+});
+test('a name is asked once and stays with the device in every game', async () => {
+  const a = device(); await a.name("  Nathan's   phone "); assert.deepEqual(await a.call('?me=1'), { status: 200, known: true, name: "Nathan's phone" });
+  await a.win('propwash', { rivals: 2, stats: { kills: 10, deaths: 3, shots: 40, hits: 12 } }); await a.win('propwash', { result: 'loss', stats: { kills: 4, shots: 10, hits: 1 } }); await a.win('grub-wars', { result: 'draw' });
+  const [all] = await a.board(); assert.equal(all.name, "Nathan's phone"); assert.equal(all.me, true); assert.equal(all.played, 3); assert.equal(all.wins, 1); assert.equal(all.draws, 1);
+  const [p] = await a.board('game=propwash'); assert.equal(p.played, 2); assert.equal(p.kills, 14); assert.equal(p.shots, 50); assert.equal(p.hits, 13);
+  const [v] = await a.board('people=1'); assert.equal(v.played, 1);
+  await a.name('Shop computer'); assert.equal((await a.board())[0].name, 'Shop computer'); assert.equal((await a.board())[0].played, 3);
+});
+test('skipping is remembered, and stats are still kept', async () => {
+  const a = device(); await a.name(''); assert.deepEqual(await a.call('?me=1'), { status: 200, known: true, name: '' });
+  await a.win('tic-tac-toe', { rivals: 1 }); assert.match((await a.board('game=tic-tac-toe'))[0].name, /^Device \d+$/);
+});
+test('a match finished before naming still gets asked about later', async () => { const a = device(); await a.win('grub-wars'); assert.equal((await a.call('?me=1')).known, false); });
+test('the same match sent twice counts once', async () => { const a = device(), id = crypto.randomUUID(); await a.name('Twice'); for (let i = 0; i < 3; i++) await a.win('wings-of-fury', { id }); assert.equal((await a.board('game=wings-of-fury'))[0].played, 1); });
+test('best level is the highest, not the total', async () => { const a = device(); for (const level of [2, 5, 3]) await a.win('snow-day-showdown', { stats: { level } }); assert.equal((await a.board('game=snow-day-showdown'))[0].level, 5); });
+test('nobody can see or use another device', async () => {
+  const a = device(), b = device(); await a.name('Mine'); await a.win('frontier-skirmish'); const text = JSON.stringify(await b.board()); const key = a.set.match(/kg_device=([^;]+)/)[1];
+  assert.ok(!text.includes(key)); assert.match(a.set, /HttpOnly/); assert.equal((await b.board('game=frontier-skirmish'))[0].me, false);
+  assert.equal((await a.call('', { name: 'x' }, { origin: 'https://elsewhere.example' })).status, 403);
+});
+test('junk is refused or cleaned', async () => {
+  const a = device(), bad = m => a.call('', { match: { id: crypto.randomUUID(), game: 'propwash', result: 'win', ...m } }).then(r => r.status);
+  assert.equal(await bad({ game: 'not-a-game' }), 400); assert.equal(await bad({ result: 'won' }), 400); assert.equal(await bad({ id: "1'; drop table" }), 400); assert.equal((await a.call('', {})).status, 400);
+  await a.name('<img src=x onerror=alert(1)> and a very long name'); const n = (await a.call('?me=1')).name; assert.ok(n.length <= 20 && !/[<>]/.test(n));
+  assert.equal(await bad({ stats: { kills: -5, shots: 1e12, hits: 'x', evil: 1 }, rivals: 'many' }), 200); const r = (await a.board('game=propwash')).find(x => x.me); assert.equal(r.kills, 0); assert.equal(r.shots, 100000); assert.equal(r.hits, null);
+});
