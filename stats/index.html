@@ -44,11 +44,12 @@ const $=id=>document.getElementById(id),list=$('list');let turn=0;
 const note=t=>{const p=document.createElement('p');p.className='empty';p.textContent=t;list.replaceChildren(p);};
 const add=(to,tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;e.textContent=text;to.append(e);return e;};
 const count=(n,one,many)=>n.toLocaleString()+' '+(n===1?one:many);
+const clock=ms=>{const h=Math.floor(ms/36e5),m=Math.floor(ms/6e4)%60,s=(Math.floor(ms/10)%6000/100).toFixed(2).padStart(5,'0');return (h?h+':'+String(m).padStart(2,'0'):m)+':'+s;};
 function row(r,i){
   const li=document.createElement('li');if(r.me)li.className='me';
   add(li,'span','n',i+1);
   const mid=document.createElement('div'),who=add(mid,'div','who',r.name);if(r.me)add(who,'small','','this device');
-  const m=[count(r.played,'match','matches'),Math.round(r.wins/r.played*100)+'% won'];
+  const vs=r.played-r.runs,m=[];if(vs)m.push(count(vs,'match','matches'),Math.round(r.wins/vs*100)+'% won');if(r.runs)m.push(count(r.runs,'timed run','timed runs'));
   if(r.draws)m.push(count(r.draws,'draw','draws'));
   if($('g').value){
     if(r.level!=null)m.push('best level '+r.level);
@@ -56,7 +57,7 @@ function row(r,i){
     if(r.shots)m.push(Math.min(100,Math.round((r.hits||0)/r.shots*100))+'% accuracy');
   }
   add(mid,'div','more',m.join(' · '));li.append(mid);
-  const w=add(li,'div','w','');add(w,'b','',r.wins.toLocaleString());w.append(r.wins===1?'win':'wins');
+  const w=add(li,'div','w',''),t=$('g').value&&r.time;add(w,'b','',t?clock(t):r.wins.toLocaleString());w.append(t?'best time':r.wins===1?'win':'wins');
   return li;
 }
 async function draw(){

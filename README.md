@@ -31,4 +31,4 @@ By hand:
 ## Decisions
 - 2026-12-03: Games are hosted here instead of as Claude artifacts, because Claude only lets people in the owner's organization into artifact rooms.
 - 2026-12-03: No Supabase (would add ~$10/month on the CRK account). Peer-to-peer instead.
-- 2026-12-26: Stats for every game, kept per device, on Neon's Free plan (no card, so no bill). Replaces the Supabase idea. Players name their device once. No sign-ins or PINs: a player with two devices has two entries.
+- 2026-12-26: Stats for every game, kept per device, on Neon's Free plan (no card, so no bill). Replaces the Supabase idea. It also keeps best times for racing games, so no second database (Upstash was considered) is needed. Players name their device once. No sign-ins or PINs: a player with two devices has two entries.

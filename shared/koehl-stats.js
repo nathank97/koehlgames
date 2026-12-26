@@ -6,6 +6,8 @@
  * In a game's <head>:   <script src="/shared/koehl-stats.js" defer></script>
  * When a match ends, once on every player's own device:
  *   window.KoehlStats?.match({ result: 'win' | 'loss' | 'draw', rivals: 2, mode: 'ffa', stats: { kills, deaths, shots, hits, level } });
+ * For a time trial, once per finished run (time in milliseconds, best time ranks first):
+ *   await window.KoehlStats?.match({ result: 'done', stats: { time: 412350 } });
  *   rivals = how many PEOPLE were on the other side (0 = only the computer). mode and stats are optional.
  * Do not call it when two people share one screen: there is no telling whose win it was.
  * The ?. matters: in a Claude artifact this file does not exist and the game must still work.

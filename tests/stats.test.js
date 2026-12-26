@@ -42,3 +42,9 @@ test('junk is refused or cleaned', async () => {
   await a.name('<img src=x onerror=alert(1)> and a very long name'); const n = (await a.call('?me=1')).name; assert.ok(n.length <= 20 && !/[<>]/.test(n));
   assert.equal(await bad({ stats: { kills: -5, shots: 1e12, hits: 'x', evil: 1 }, rivals: 'many' }), 200); const r = (await a.board('game=propwash')).find(x => x.me); assert.equal(r.kills, 0); assert.equal(r.shots, 100000); assert.equal(r.hits, null);
 });
+test('a time trial ranks by best time and never counts as a win or loss', async () => {
+  const a = device(), b = device(); await a.name('Slow'); await b.name('Fast'); const run = (d, time) => d.win('tic-tac-toe', { result: 'done', stats: { time } });
+  await run(a, 700000); await run(a, 655120.4); await run(b, 612990); await run(b, 640000); await run(b, 0);
+  const l = (await a.board('game=tic-tac-toe')).filter(r => r.time != null); assert.deepEqual(l.map(r => [r.name, r.time, r.runs, r.wins, r.me]), [['Fast', 612990, 3, 0, false], ['Slow', 655120, 2, 0, true]]);
+  assert.equal((await a.board('game=tic-tac-toe'))[0].name, 'Fast'); // ahead of devices with wins but no time
+});
