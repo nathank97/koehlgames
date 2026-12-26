@@ -6,6 +6,7 @@
 <meta name="koehl-game" content="snow-day-showdown">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <script src="/snow-day-showdown/room.js"></script>
+<script src="/shared/koehl-stats.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -626,6 +627,7 @@ function startHost(lv){
 }
 function finish(){ // once, when a round ends
   const q=mySq(),w=S.over.win,won=q?w===q.team:false,st=q?`You landed ${q.hits} hit${q.hits===1?'':'s'} with ${q.thr} throw${q.thr===1?'':'s'}.`:'';
+  if(q)window.KoehlStats?.match({result:w<0?'draw':won?'win':'loss',mode:S.mode,rivals:S.squads.filter(s=>!s.cpu&&s.team!==q.team).length,stats:{hits:q.hits,shots:q.thr,...(S.mode==='coop'?{level:S.level}:{})}});
   if(S.mode==='coop'){
     if(w===0){SFX.win();banner(S.level===6?'You beat all six!':'Level '+S.level+' cleared!',S.level===6?'Bonus levels from here on':st,2600);
       if(role!=='guest'){if(!role&&S.level+1>best[cfg.diff]){best[cfg.diff]=S.level+1;save();drawCfg()}nextT=2.7}return}

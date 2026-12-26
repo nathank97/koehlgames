@@ -6,6 +6,7 @@
 <title>Frontier Skirmish</title>
 <meta name="koehl-game" content="frontier-skirmish">
 <script src="/shared/koehl-room.js"></script>
+<script src="/shared/koehl-stats.js" defer></script>
 <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Libre+Franklin:wght@500;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: a period war-table game, rugged and quick
@@ -443,6 +444,7 @@ function renderLobby(){
 function showMsg(t,s,btns){$('rT').textContent=t;$('rS').textContent=s;const B=$('rB');B.textContent='';btns.forEach(([l,fn],i)=>{const b=document.createElement('button');b.textContent=l;if(i===0)b.className='go';b.onclick=fn;B.append(b)});$('res').hidden=false}
 function showResult(){
   if(mode==='menu'||mode==='lobby')return;
+  window.KoehlStats?.match({result:winner===-1?'draw':winner===myTeam?'win':'loss',rivals:roster.filter(r=>r[4]!==myTeam).length});
   const mine=units.filter(u=>u.team===myTeam).length,theirs=units.length-mine;
   const t=winner===-1?'Draw':winner===myTeam?'Victory':'Defeat',s=winner===myTeam?`${mine} of your side still stand. The field is yours.`:winner===-1?'No one is left standing.':`The enemy holds the field with ${theirs} left.`;
   if(mode==='solo')showMsg(t,s,[['Fight again',startSolo],['Change sides',toMenu]]);
