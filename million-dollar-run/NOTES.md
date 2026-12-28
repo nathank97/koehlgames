@@ -26,7 +26,7 @@
 - Ghost to race: My best (blue) or Record (pink, because gold gets lost among the aspens), set on the leaderboard screen. Split gaps follow whichever ghost the run started with (`S.vs`).
 - Record ghost: the scorekeeper holds one recording per game. `syncRecord` runs each time the board loads: a phone in first place sends its own best run if the recording there is not that one, everyone else fetches it. `setRec` checks a recording before using it. The last one is kept on the phone (`REC_KEY`), so it can be raced with no connection.
 - Times under 2:20 are refused (`minTime` in `games.json`). The fastest simulated run is 2:34.5. Nothing checks how a slower time was driven, so a made-up time of 2:20 or more would be accepted. If Nathan deletes a bad result from the database, its recording goes with it.
-- No weekly board, top speed, vehicle or date on a row.
+- The leaderboard screen lists the ten fastest runs, one line per run (`top=10`), so one driver can hold several places. The finish box compares the run just finished with that list. No weekly board or top speed.
 - If the road or `VEH` changes enough to change run times, old times on the board stop being fair. Tell Nathan, because clearing them is a scorekeeper job.
 - Turning sideways works like Propwash (`size`, `rot`, `pt`).
 - Speed: sunlight and shadows are baked into the land, trees far away use simple shapes, and `watchSpeed` lowers the picture detail by itself (`LEVELS`).

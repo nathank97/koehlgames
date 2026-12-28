@@ -697,11 +697,11 @@ function showGhost() {
 /* ---------- shared leaderboard ----------
    Uses the site's one scorekeeper: shared/koehl-stats.js names the device, saves runs, and keeps any it could not send for next time.
    With no connection, or as a Claude artifact, the game plays the same without a board. */
-const NET = { board: null, state: '', at: -1e9, last: null, turn: 0 }, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), fmtMs = ms => fmt(ms / 1000);
+const NET = { top: null, state: '', at: -1e9, last: null, turn: 0 }, esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`), fmtMs = ms => fmt(ms / 1000);
 const stats = async q => { const r = await fetch('/api/stats?' + q, { signal: AbortSignal.timeout?.(10000) }); if (!r.ok) throw 0; return r.json(); };
 async function refresh(force) {
   if (!force && performance.now() - NET.at < 45000) return showNet(); const t = ++NET.turn; let l = null;
-  try { l = (await stats('game=' + GAME)).board.filter(q => q.time != null); } catch { } if (t !== NET.turn) return; if (l) { NET.board = l; NET.at = performance.now(); } NET.state = l ? '' : 'offline'; showNet(); if (l) syncRecord();
+  try { l = (await stats(`game=${GAME}&top=10`)).top; } catch { } if (t !== NET.turn) return; if (l) { NET.top = l; NET.at = performance.now(); } NET.state = l ? '' : 'offline'; showNet(); if (l) syncRecord();
 }
 async function submit(ms) {
   NET.last = ms; NET.state = 'sending'; showNet(); await Promise.race([window.KoehlStats?.match({ result: 'done', mode: OPT.veh, stats: { time: ms } }), new Promise(r => setTimeout(r, 12000))]); if (NET.last === ms) refresh(true);
@@ -717,7 +717,7 @@ function setRec(p) {       // from another player's phone, so check it before us
   } catch { }
 }
 async function syncRecord() {
-  const top = NET.board?.[0]; if (!top) return; if (REC?.ms === top.time) { REC.name = top.name; REC.me = top.me; return; }
+  const top = NET.top?.[0]; if (!top) return; if (REC?.ms === top.time) { REC.name = top.name; REC.me = top.me; return; }
   const mine = top.me && BEST && Math.round(BEST.t * 1000) === top.time;
   try {
     if (mine) { const data = JSON.stringify({ v: BEST.veh, sp: BEST.sp.map(t => +t.toFixed(3)), g: BEST.g }), r = await fetch('/api/stats', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ replay: { game: GAME, time: top.time, data } }) }); if (r.ok && (await r.json()).ok) setRec({ name: top.name, me: true, time: top.time, data }); }
@@ -726,22 +726,24 @@ async function syncRecord() {
 }
 /* the box beside the finish time */
 function showNet() {
-  const l = NET.board || [], i = l.findIndex(q => q.me), me = l[i], up = l[i - 1], ran = NET.last !== null, saved = !ran || me && me.time <= NET.last; let h = '';
-  if (NET.state === 'sending') h = 'Saving your time…'; else if (!saved && !NET.state && l.length > 99) h = 'Not in the top 100 yet.';
-  else if (NET.state || !saved) h = !window.KoehlStats ? 'The leaderboard isn’t available right now.' : ran ? 'No connection to the leaderboard. Your time is saved on this phone and will be sent later.' : 'No connection to the leaderboard right now.';
-  else if (me) { const now = me.time === NET.last; h = `<b>#${i + 1} on the leaderboard</b><br>` + (up ? `${now ? '' : 'Your best is '}${((cs(me.time / 1000) - cs(up.time / 1000)) / 100).toFixed(2)} s behind ${esc(up.name)}` : `${now ? 'You hold' : 'You still hold'} the record.`); }
+  const l = NET.top || [], ms = NET.last, i = l.findIndex(q => q.me && q.time === ms), up = l[i - 1], tenth = l.length > 9 ? l[9].time : Infinity, gap = q => ((cs(ms / 1000) - cs(q / 1000)) / 100).toFixed(2); let h = '';
+  if (NET.state === 'sending') h = 'Saving your time…'; else if (ms === null) h = '';
+  else if (NET.state || i < 0 && ms < tenth) h = window.KoehlStats ? 'No connection to the leaderboard. Your time is saved on this phone and will be sent later.' : 'The leaderboard isn’t available right now.';
+  else if (i < 0) h = `<b>Not in the top 10</b><br>${gap(tenth)} s off 10th place`;
+  else h = `<b>#${i + 1} on the leaderboard</b><br>` + (up ? `${gap(up.time)} s behind ${up.me ? `your ${fmtMs(up.time)}` : esc(up.name)}` : 'You hold the record.');
   $('rankT').innerHTML = h; $('rank').classList.toggle('none', !h); drawBoard(); menuLine();
 }
 function menuLine() {
-  const r = NET.board?.[0], best = BEST ? `Your best: ${fmt(BEST.t)}, ${VEH[BEST.veh].name}` : '', two = r && !r.me && best;
+  const r = NET.top?.[0], best = BEST ? `Your best: ${fmt(BEST.t)}, ${VEH[BEST.veh].name}` : '', two = r && !r.me && best;
   $('mTop').textContent = two ? best : 'US 550, Ouray to Red Mountain Pass.'; $('mBest').textContent = r ? `Record: ${fmtMs(r.time)}, ${r.me ? 'yours' : r.name}` : best || 'One road, one clock.';
 }
-/* the top 20, and this device's own row when it is further down */
+/* the ten fastest runs, so one driver can hold several places. The run just finished is highlighted. */
+const day = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 function drawBoard() {
-  if ($('board').hidden) return; const l = NET.board || [], rows = l.map((q, k) => k < 20 || q.me ? `<tr${q.me ? ' class="me"' : ''}><td>${k + 1}</td><td class="nm">${esc(q.name)}</td><td>${fmtMs(q.time)}</td><td>${q.runs}</td></tr>` : '').join('');
-  $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Best time</th><th>Runs</th></tr>' + rows : `<tr><td>${NET.board ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.board; $('gRec').disabled = !REC;
+  if ($('board').hidden) return; const l = NET.top || [], now = l.findIndex(q => q.me && q.time === NET.last), rows = l.map((q, k) => `<tr${k === now ? ' class="me"' : ''}><td>${k + 1}</td><td class="nm">${esc(q.name)}</td><td>${fmtMs(q.time)}</td><td>${VEH[q.mode]?.name || ''}</td><td>${day(q.at)}</td></tr>`).join('');
+  $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Time</th><th>Vehicle</th><th>Date</th></tr>' + rows : `<tr><td>${NET.top ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.top; $('gRec').disabled = !REC;
 }
-let boardFrom = 'menu'; function openBoard(f) { boardFrom = f; panel('board'); refresh(); drawBoard(); }
+let boardFrom = 'menu'; function openBoard(f) { boardFrom = f; panel('board'); refresh(); drawBoard(); const b = $('board').querySelector('.scr'), r = b.querySelector('.me'); b.scrollTop = r ? r.offsetTop - b.clientHeight / 2 : 0; }
 /* the site's own name box, not one of ours */
 async function rename() { try { const m = await stats('me=1'); if (await KoehlStats.ask(m.known ? m.name : null) !== null) refresh(true); } catch { NET.state = 'offline'; showNet(); } }
 addEventListener('koehl-named', () => refresh(true));

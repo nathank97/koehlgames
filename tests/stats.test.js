@@ -76,3 +76,10 @@ test('one recording per game: the fastest run, from the device that drove it', a
 test('a site that was set up before recordings existed makes the new table by itself', async () => {
   await S.query('drop table test.replays', []); assert.equal((await device().call('?replay=million-dollar-run')).replay, null);
 });
+test('the fastest runs, one row each, whoever drove them', async () => {
+  const game = 'snow-day-showdown', a = device(), b = device(), c = device(), run = (d, time, mode = '') => d.win(game, { result: 'done', mode, stats: { time } }), top = (d, n) => d.call(`?game=${game}&top=${n}`).then(r => r.top);
+  assert.deepEqual(await top(a, 10), []); await a.name('Ann'); await b.name('Bo'); await run(a, 205000, 'coupe'); await run(a, 200000, 'rally'); await run(b, 203000); await a.win(game, { result: 'win' }); // no time, so not a run
+  const l = await top(a, 10); assert.deepEqual(l.map(r => [r.name, r.me, r.time, r.mode]), [['Ann', true, 200000, 'rally'], ['Bo', false, 203000, ''], ['Ann', true, 205000, 'coupe']]); assert.ok(Date.now() - new Date(l[0].at) < 60000); assert.equal('id' in l[0] || 'key' in l[0], false);
+  for (let i = 0; i < 12; i++) await run(c, 210000 + i * 1000); const m = await top(c, 10); assert.equal(m.length, 10); assert.equal(m[9].time, 216000); assert.match(m[3].name, /^Device \d+$/); assert.equal((await top(c, 'x')).length, 10); assert.equal((await top(c, 1)).length, 1);
+  assert.equal((await a.board('game=' + game)).filter(r => r.time).length, 3); // the one-row-per-device board is unchanged
+});

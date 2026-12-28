@@ -11,6 +11,8 @@
  *                                            the totals plus games: [one such row per game]
  * POST /api/stats { name }                -> name this device (an empty name means "skipped, do not ask again")
  * POST /api/stats { match: {...} }        -> save one finished match for this device
+ * GET  /api/stats?game=<id>&top=10         -> { top: [{ name, me, time, mode, at }] }   the fastest runs, one row per run, so a name can show
+ *                                            more than once. Up to 100. at = when it was saved
  * GET  /api/stats?replay=<id>             -> { replay: { name, me, time, data } or null }   the recorded run to race in that game
  * POST /api/stats { replay: { game, time, data } } -> keep the recording of the fastest run in a game, one per game. { ok: false } unless this
  *                                            device already has that time and nobody is faster. data is any text up to 64 KB; only the game reads it
@@ -87,6 +89,12 @@ function makeHandler(query, schema) {
           const [p] = await db(`select d.id, d.name, (d.key = $2::uuid) is true as me, p.time, p.data from ${P} p join ${D} d on d.id = p.device_id
             where p.game = $1 and exists (select 1 from ${R} r where r.device_id = p.device_id and r.game = p.game and (r.stats->>'time')::int = p.time)`, [String(q.replay), key]);
           return res.status(200).json({ replay: p ? { name: p.name || 'Device ' + p.id, me: p.me, time: p.time, data: p.data } : null });
+        }
+        if (q.game && q.top) {
+          const top = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, (r.stats->>'time')::int as time, r.mode, r.played_at as at
+            from ${R} r join ${D} d on d.id = r.device_id where r.game = $1 and r.stats->>'time' is not null
+            order by 4, r.played_at, r.id limit $2::int`, [String(q.game), Math.max(1, whole(q.top, 100) || 10), key]);
+          return res.status(200).json({ top: top.map(({ id, name, ...r }) => ({ name: name || 'Device ' + id, ...r })) });
         }
         const game = String(q.game || ''), pull = k => `${k === 'level' ? 'max' : k === 'time' ? 'min' : 'sum'}((r.stats->>'${k}')::int)::int as "${k}"`;
         const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, r.game, count(*)::int as played,
