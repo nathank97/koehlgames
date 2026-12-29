@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js')); else root.FSSim = make(root.FSData, root.FSAI); })(typeof self !== 'undefined' ? self : this, function (D, AI) {
   'use strict';
-  const VERSION = 's2-1';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's2-2';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -204,7 +204,9 @@
       fst[f] = 2; ford[f] = 0; fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
       const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t && away2(f, g) < 260 * SUB * 260 * SUB) shaken(g, 80);
     }
+    const SOFT = [100, 100, 65, 74, 80, 84, 87, 90, 90][armies];   // the fewer the armies, the bigger they are and the faster they meet, so blows count for a little less and a battle lasts 5 to 10 minutes
     function hurt(t, dmg, by, shot) {
+      dmg = Math.floor(dmg * SOFT / 100);
       if (hp[t] <= 0) return; if (shot) dmg = Math.floor(dmg * (100 - TYPE[typ[t]].armor) / 100); hp[t] -= dmg; if (hp[t] > 0) return;
       hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1;
       if (evOn) ev.push(EV.DEATH, x[t], y[t], o, typ[t] * 256 + dir[t]);

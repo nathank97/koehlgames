@@ -17,10 +17,10 @@
 
   let view = null, hud = null, net = null, room = null, demo = null, W = 1, H = 1, turned = false;
   /* G.phase: home, setup (choosing), battle. G.people: tag -> { name, seat }. G.levels: what the computer plays each army at when nobody holds it */
-  const G = { phase: 'home', host: true, seats: [], people: new Map(), levels: [], hostWho: WHO, base: '', epoch: 0, moving: false, over: 0, kept: false, k0: 0, d0: 0, peers: new Map(), had: 0, alone: 0, rivals: 0 };
+  const G = { phase: 'home', host: true, seats: [], people: new Map(), levels: [], hostWho: WHO, base: '', epoch: 0, moving: false, over: 0, kept: false, k0: 0, d0: 0, peers: new Map(), sent: new Set(), had: 0, alone: 0, was: '', took: 0, looked: 0, rivals: 0 };
 
   /* ---------- the screen: always sideways ---------- */
-  function fit() { const w = innerWidth, h = innerHeight; turned = h > w && matchMedia('(pointer:coarse)').matches; W = turned ? h : w; H = turned ? w : h; stage.classList.toggle('turned', turned); stage.style.width = W + 'px'; stage.style.height = H + 'px'; stage.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : 'none'; if (view) view.size(W, H); if (hud) hud.size(W, H); }
+  function fit() { const w = innerWidth, h = innerHeight; turned = h > w && matchMedia('(pointer:coarse)').matches; W = turned ? h : w; H = turned ? w : h; stage.classList.toggle('turned', turned); stage.classList.toggle('slim', W < (PC ? 960 : 830)); stage.style.width = W + 'px'; stage.style.height = H + 'px'; stage.style.transform = turned ? `translateX(${w}px) rotate(90deg)` : 'none'; if (view) view.size(W, H); if (hud) hud.size(W, H); }
   const at = e => turned ? { x: e.clientY, y: innerWidth - e.clientX } : { x: e.clientX, y: e.clientY };
   addEventListener('resize', fit); addEventListener('orientationchange', () => setTimeout(fit, 250)); addEventListener('gesturestart', e => e.preventDefault()); document.addEventListener('contextmenu', e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
   let toastT = 0; const toast = (t, ms = 3600) => { $('#toast').textContent = t; clearTimeout(toastT); if (ms) toastT = setTimeout(() => { $('#toast').textContent = ''; }, ms); };
@@ -47,7 +47,7 @@
   /* ---------- setup ---------- */
   const freeColor = () => { for (let c = 0; c < 8; c++) if (!G.seats.some(s => s.color === c)) return c; return 0; };
   const seat = o => Object.assign({ who: '', name: '', nation: 0, mix: 0, team: 0, color: freeColor(), level: 2, more: 0 }, o);
-  function newSetup() { G.host = true; G.hostWho = WHO; const p = store.get('fs-setup') || {}, ok = (v, n) => Number.isInteger(v) && v >= 0 && v < n; G.seats = []; G.seats.push(seat({ who: WHO, name: myName(), nation: ok(p.nation, 4) ? p.nation : 0, mix: ok(p.mix, 3) ? p.mix : 0, level: 0 })); const l = Array.isArray(p.cpus) ? p.cpus.slice(0, 7) : [{ nation: 1, level: 2 }]; for (const c of l) G.seats.push(seat({ nation: ok(c.nation, 4) ? c.nation : 1, mix: ok(c.mix, 3) ? c.mix : 0, level: [1, 2, 3].includes(c.level) ? c.level : 2, more: EXTRA.includes(c.more) ? c.more : 0, team: ok(c.team, 5) ? c.team : 0 })); if (ok(p.team, 5)) G.seats[0].team = p.team; }
+  function newSetup() { G.sent.clear(); G.was = ''; G.host = true; G.hostWho = WHO; const p = store.get('fs-setup') || {}, ok = (v, n) => Number.isInteger(v) && v >= 0 && v < n; G.seats = []; G.seats.push(seat({ who: WHO, name: myName(), nation: ok(p.nation, 4) ? p.nation : 0, mix: ok(p.mix, 3) ? p.mix : 0, level: 0 })); const l = Array.isArray(p.cpus) ? p.cpus.slice(0, 7) : [{ nation: 1, level: 2 }]; for (const c of l) G.seats.push(seat({ nation: ok(c.nation, 4) ? c.nation : 1, mix: ok(c.mix, 3) ? c.mix : 0, level: [1, 2, 3].includes(c.level) ? c.level : 2, more: EXTRA.includes(c.more) ? c.more : 0, team: ok(c.team, 5) ? c.team : 0 })); if (ok(p.team, 5)) G.seats[0].team = p.team; }
   const mySeat = () => G.seats.find(s => s.who === WHO);
   function setup() { G.phase = 'setup'; stopDemoAt = 0; $('#hud').hidden = true; if (hud) hud.close(); show('sSetup'); paint(); dress(); }
   function changed() { if (G.host) { if (room) lobby(); const me = mySeat(); store.set('fs-setup', { nation: me.nation, mix: me.mix, team: me.team, cpus: G.seats.filter(s => !s.who).map(s => ({ nation: s.nation, mix: s.mix, level: s.level, more: s.more, team: s.team })) }); } else if (room) { const m = mySeat(); if (m) room.emit('S', { who: WHO, nation: m.nation, mix: m.mix, color: m.color }); } paint(); }
@@ -60,8 +60,8 @@
     const people = Math.floor(D.PEOPLE / Math.max(1, G.seats.length)); $('#rows').replaceChildren(...G.seats.map((s, k) => {
       const r = document.createElement('div'), mine = s.who === WHO, edit = G.host || mine, own = G.host; r.className = 'row'; const cyc = (key, list) => () => { s[key] = list[(list.indexOf(s[key]) + 1) % list.length]; if (key === 'nation') s.mix = 0; changed(); };
       const c = btn('', 'c' + (edit ? '' : ' flat'), edit ? () => { let q = s.color; do q = (q + 1) % 8; while (G.seats.some(o => o !== s && o.color === q)); s.color = q; changed(); } : null, CNAMES[s.color] + ', change color'), i = document.createElement('i'); i.style.background = COLORS[s.color]; c.append(i);
-      const name = document.createElement('div'); name.className = 'n'; name.textContent = s.who ? (mine ? 'You' : s.name) : 'Computer'; const sm = document.createElement('small'); sm.textContent = `${D.NATIONS[s.nation].armies[s.mix].name}, ${D.army(s.nation, s.mix, people, s.who ? 0 : s.more).reduce((q, [t, k]) => q + k + (D.TYPES[t].cls === 'guns' ? k * 2 : 3), 0)}`; name.append(sm);
-      const cpu = !s.who; r.append(c, name, btn(D.NATIONS[s.nation].name, edit && (cpu || mine) ? '' : 'flat', edit && (cpu || mine) ? cyc('nation', [0, 1, 2, 3]) : null, 'Nation: ' + D.NATIONS[s.nation].name), btn(TEAMS[s.team], own ? '' : 'flat', own ? cyc('team', [0, 1, 2, 3, 4]) : null, TEAMS[s.team]), btn(cpu ? D.LEVELS[s.level] : 'Person', own && cpu ? '' : 'flat', own && cpu ? cyc('level', [1, 2, 3]) : null), btn(cpu ? (s.more ? '+' + s.more + '%' : 'Even') : '', own && cpu ? '' : 'flat', own && cpu ? cyc('more', EXTRA) : null, cpu ? (s.more ? s.more + '% extra soldiers' : 'No extra soldiers') : ''), own && !mine ? btn('✕', '', () => { G.seats.splice(k, 1); changed(); }, 'Remove') : btn('', 'flat', null)); return r;
+      const name = document.createElement('div'); name.className = 'n'; name.textContent = s.who ? (mine ? 'You' : s.name) : W < 700 ? 'CPU' : 'Computer'; const sm = document.createElement('small'); const men = D.army(s.nation, s.mix, people, s.who ? 0 : s.more).reduce((q, [t, k]) => q + k + (D.TYPES[t].cls === 'guns' ? k * 2 : 3), 0); sm.textContent = W < 700 ? men : W < 830 ? men + ' soldiers' : `${D.NATIONS[s.nation].armies[s.mix].name}, ${men}`; name.append(sm);
+      const cpu = !s.who; r.append(c, name, btn(D.NATIONS[s.nation].name, edit && (cpu || mine) ? '' : 'flat', edit && (cpu || mine) ? cyc('nation', [0, 1, 2, 3]) : null, 'Nation: ' + D.NATIONS[s.nation].name), btn(TEAMS[s.team], own ? '' : 'flat', own ? cyc('team', [0, 1, 2, 3, 4]) : null, TEAMS[s.team]), btn(cpu ? D.LEVELS[s.level] : 'Person', own && cpu ? '' : 'flat', own && cpu ? cyc('level', [1, 2, 3]) : null), btn(cpu ? (s.more ? '+' + s.more + '%' : 'Even') : '', own && cpu ? '' : 'flat', own && cpu ? cyc('more', EXTRA) : null, cpu ? (s.more ? s.more + '% extra soldiers' : 'No extra soldiers') : ''), own && !mine ? btn('✕', '', () => { if (s.who) G.sent.add(s.who); G.seats.splice(k, 1); changed(); }, 'Remove') : btn('', 'flat', null)); return r;
     }));
     const sides = new Set(G.seats.map((s, i) => s.team || 'a' + i)).size; $('#tRows').textContent = `${G.seats.length} of 8 armies, and how many soldiers each brings`;
     $('#bAdd').hidden = !G.host; $('#bAdd').disabled = G.seats.length >= 8; $('#bStart').hidden = !G.host; $('#bStart').disabled = sides < 2; $('#tNote').textContent = !G.host ? 'Waiting for the host to start. You can change your nation, army and color.' : sides < 2 ? 'Everybody is on one side. Add an enemy or change the teams.' : room ? 'Friends can also join after the battle starts.' : '';
@@ -76,18 +76,18 @@
 
   /* ---------- the room ---------- */
   function lobby(to) { if (room && G.host) room.emit('L', { phase: G.phase === 'battle' ? 'battle' : 'setup', seats: G.seats, host: WHO, name: myName(), base: G.base, epoch: G.epoch, v: S.VERSION }); }
-  function crowd() { if (room && G.host) room.emit('P', { people: [...G.people].map(([w, p]) => [w, p.name, p.seat]), host: WHO, base: G.base, epoch: G.epoch }); }
+  function crowd() { if (room && G.host) room.emit('P', { people: [...G.people].map(([w, p]) => [w, p.name, p.seat]), host: WHO, base: G.base, epoch: G.epoch, away: G.moving ? 1 : 0 }); }
   function wire() {
     const r = room, off = f => (...a) => { if (room === r) f(...a); };
     if (G.host) {
-      r.on('J', off(m => { if (m.isMe || !m.data) return; const w = String(m.data.who || '').slice(0, 20), name = clean(m.data.name) || 'Player'; if (!w) return; G.peers.set(m.peer, w); if (G.phase === 'setup' && !G.seats.some(s => s.who === w)) { if (G.seats.length >= 8) { const k = G.seats.map(s => !s.who).lastIndexOf(true); if (k < 0) { room.emit('F', { to: m.peer }); return; } G.seats.splice(k, 1); } G.seats.push(seat({ who: w, name, level: 0, nation: G.seats.length % 4 })); toast(name + ' joined'); } lobby(); paint(); }));
+      r.on('J', off(m => { if (m.isMe || !m.data) return; const w = String(m.data.who || '').slice(0, 20), name = clean(m.data.name) || 'Player'; if (!w) return; if (G.sent.has(w) && G.phase === 'setup') { room.emit('F', { to: m.peer, why: 1 }); return; } G.peers.set(m.peer, w); if (G.phase === 'setup' && !G.seats.some(s => s.who === w)) { if (G.seats.length >= 8) { const k = G.seats.map(s => !s.who).lastIndexOf(true); if (k < 0) { room.emit('F', { to: m.peer }); return; } G.seats.splice(k, 1); } G.seats.push(seat({ who: w, name, level: 0, nation: G.seats.length % 4 })); toast(name + ' joined'); } lobby(); paint(); }));
       r.on('S', off(m => { const s = m.data && G.seats.find(q => q.who === m.data.who && q.who === G.peers.get(m.peer)), d = m.data, n = (v, k) => Number.isInteger(v) && v >= 0 && v < k; if (!s || G.phase !== 'setup') return; if (n(d.nation, 4)) s.nation = d.nation; if (n(d.mix, 3)) s.mix = d.mix; if (n(d.color, 8) && !G.seats.some(q => q !== s && q.color === d.color)) s.color = d.color; lobby(); paint(); }));
       r.onPeers(off(ch => { for (const p of ch.left) { const w = G.peers.get(p.peer); G.peers.delete(p.peer); if (w && G.phase === 'setup' && ![...G.peers.values()].includes(w)) { const s = G.seats.find(q => q.who === w); if (s) { G.seats.splice(G.seats.indexOf(s), 1); toast(s.name + ' left'); changed(); } } } }));
     } else {
       r.on('L', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.seats)) return; if (d.v !== S.VERSION) { home('Your page and the host’s page are different versions. Reload both.'); return; } G.hostWho = String(d.host); G.people.set(G.hostWho, { name: clean(d.name) || 'Host', seat: G.people.get(G.hostWho) ? G.people.get(G.hostWho).seat : -1 }); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0;
         G.seats = d.seats.slice(0, 8).map(q => { const n = (v, k) => Number.isInteger(v) && v >= 0 && v < k ? v : 0; return { who: String(q.who || '').slice(0, 20), name: clean(q.name), nation: n(q.nation, 4), mix: n(q.mix, 3), team: n(q.team, 5), color: n(q.color, 8), level: n(q.level, 4), more: n(q.more, 101) }; });
         if (d.phase === 'battle') { if (G.phase !== 'battle') { G.phase = 'battle'; toast('Joining the battle…', 0); show(null); follow(room); } } else if (G.phase !== 'setup') { if (net) net.stop(); net = null; toast(''); setup(); } else paint(); }));
-      r.on('F', off(m => { if (m.data && r.peers().some(p => p.isMe && p.peer === m.data.to)) home('That room is full.'); }));
+      r.on('F', off(m => { if (m.data && r.peers().some(p => p.isMe && p.peer === m.data.to)) home(m.data.why ? 'The host took you out of this battle.' : 'That room is full.'); }));
       r.on('P', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.people)) return; G.people = new Map(d.people.slice(0, 40).filter(Array.isArray).map(([w, n, s]) => [String(w).slice(0, 20), { name: clean(n) || 'Player', seat: Number.isInteger(s) ? s : -1 }])); G.hostWho = String(d.host); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0; if (hud) hud.names(labels()); }));
     }
   }
@@ -96,6 +96,8 @@
     room = r; G.base = code; G.epoch = 0; wire(); const t0 = now(); let said = 0; history.replaceState(null, '', '#room-' + code);
     while (room === r && G.phase === 'joining') { if (r.connected() && now() - said > 3000) { said = now(); r.emit('J', { who: WHO, name: myName() }); } if (now() - t0 > (r.missing > 3 ? 9000 : 40000)) return home(r.missing ? 'Nobody is in room ' + code + '. The battle may be over.' : 'Could not reach the host. Try again.'); await sleep(200); }
   }
+
+  let knocked = 0; setInterval(() => { if (room && !G.host && G.phase === 'setup' && !mySeat() && room.connected() && now() - knocked > 1500) { knocked = now(); room.emit('J', { who: WHO, name: myName() }); } }, 400);   // the setup can arrive before our own hello has: keep saying it until there is a seat for us
 
   /* ---------- the battle ---------- */
   const labels = () => { const sim = net && net.sim; if (!sim) return []; const l = sim.opt.players.map(p => CNAMES[p.color] + ' ' + D.NATIONS[p.nation].name); for (const [w, p] of G.people) if (p.seat >= 0 && l[p.seat] && !(sim.brain[p.seat] && w !== WHO)) l[p.seat] = w === WHO ? 'You' : p.name; return l; };
@@ -166,14 +168,21 @@
       if (back()) break; let r = null;
       if (go >= place) {   // this device's turn to try. Being able to open the room also proves it is not our own internet that is down
         try { r = await KoehlRoom.connect('host', code, ID); } catch (e) { r = null; if (!e || e.code !== 'code-taken') { await sleep(1500); continue; } }
-        if (r) { if (await until(back, 1500) || !here()) { r.leave(); break; } const sim = n.sim, s = n.seat; n.stop(); old.leave(); room = r; G.host = true; G.hostWho = WHO; G.epoch++; G.peers.clear(); G.levels = G.levels.length === sim.armies ? G.levels : sim.opt.players.map(p => p.brain || 2); G.had = now(); G.alone = now(); net = session({ role: 'host', room: r, sim, seat: s }); wire(); lobby(); crowd(); note('took over as host'); hud.log('The host left. This device runs the battle now', 'good'); history.replaceState(null, '', location.pathname + location.search); break; }
+        if (r) { if (await until(back, 1500) || !here()) { r.leave(); break; } const sim = n.sim, s = n.seat; n.stop(); G.was = old.code; G.took = G.looked = now(); old.leave(); room = r; G.host = true; G.hostWho = WHO; G.epoch++; G.peers.clear(); G.levels = G.levels.length === sim.armies ? G.levels : sim.opt.players.map(p => p.brain || 2); G.had = now(); G.alone = now(); net = session({ role: 'host', room: r, sim, seat: s }); wire(); lobby(); crowd(); note('took over as host'); hud.log('The host left. This device runs the battle now', 'good'); history.replaceState(null, '', location.pathname + location.search); break; }
       }
       try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { await sleep(1000); continue; }
       const ok = await until(() => r.connected() || back(), 6500); if (back() || !here()) { r.leave(); break; } if (ok) { switchTo(r, code); break; } r.leave();
     }
     G.moving = false; $('#hNet').hidden = true; if (here() && !back()) { note('no new host'); n.heardAt = now(); }
   }
-  function switchTo(r, code) { const sim = net.sim, old = room; note('follows a new host'); follow(r, sim); room = r; if (old) old.leave(); G.epoch++; G.peers.clear(); wire(); history.replaceState(null, '', '#room-' + code); $('#hNet').textContent = 'Catching up…'; $('#hNet').hidden = false; }
+  function switchTo(r, code, step = 1) { const sim = net.sim, old = room; note('follows a new host'); follow(r, sim); room = r; if (old) old.leave(); G.epoch += step; G.was = ''; G.peers.clear(); wire(); history.replaceState(null, '', '#room-' + code); $('#hNet').textContent = 'Catching up…'; $('#hNet').hidden = false; }
+  /* This device took over, but nobody came along. Perhaps the old host is fine and it was our own connection that broke, as
+   * when a phone goes from Wi-Fi to cellular. Then the others are still playing in the old room, so go back there */
+  async function lookBack() {
+    G.moving = true; const n = net, code = G.was; let r = null, alive = false; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { r = null; }
+    if (r) { r.on('P', m => { if (!m.isMe && m.data && m.data.host !== WHO && !m.data.away) alive = true; }); await until(() => alive || r.missing > 1 || n.seats.size, 6500); }
+    if (net === n && G.phase === 'battle' && alive && !n.seats.size) { switchTo(r, code, -1); note('back with the old host'); hud.log('Back with the others', 'good'); } else if (r) r.leave(); G.moving = false;
+  }
   async function amIReplaced(hold) {   // this device was the host and lost touch. Did the others carry on without it?
     if (G.moving || !room) return; G.moving = true; const n = net, code = nextCode(1); if (hold) { n.paused = true; $('#hNet').textContent = 'Welcome back. Looking for the others…'; $('#hNet').hidden = false; }
     let r = null; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { r = null; } const ok = r && await until(() => r.connected() || r.missing > 1, 6500) && r.connected(); if (net === n && G.phase === 'battle') { if (ok) switchTo(r, code); else { if (r) r.leave(); n.paused = false; $('#hNet').hidden = true; } } else if (r) r.leave(); G.moving = false;
@@ -198,8 +207,9 @@
   /* ---------- the main loop ---------- */
   let last = 0, beat = now(), shownAt = now(), lock = null; async function keepAwake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { } }
   function pulse() {   // also runs from a timer, so the battle goes on when pictures are paused
-    const t = now(), slept = t - beat; beat = t; if (G.phase !== 'battle' || !net) return;
+    const t = now(), slept = t - beat; beat = t; if (G.phase !== 'battle' || !net) return; if (slept > 1500) net.heardAt = t;   // it was this device that stood still, so give the host a moment to be heard again
     if (net.host && slept > 6000 && G.had) { G.had = 0; G.alone = t; note('slept ' + Math.round(slept / 1000) + ' s'); amIReplaced(true); } else if (net.host && room && G.had && !net.seats.size && t - G.had > 8000 && t - G.had < 80000 && t - (G.alone || 0) > 12000) { G.alone = t; amIReplaced(false); }
+    if (net.host && G.was && room && !G.moving && !net.seats.size && t - G.took < 180000 && t - G.looked > 2500 + (t - G.took) / 8) { G.looked = t; lookBack(); }
     net.pump(); settle(); if (!net.host && !G.moving && net.ready && !document.hidden && t - shownAt > 6000 && t - Math.max(net.heard, net.heardAt || 0) > 6000 && !net.sim.winner) handover();
   }
   function frame(t) {

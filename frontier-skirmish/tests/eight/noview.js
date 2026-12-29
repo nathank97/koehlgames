@@ -1,0 +1,3 @@
+// stands in for the renderer in windows that only have to keep up with the battle, so eight fit in one small test machine
+window.FSArt=window.FSArt||{};window.FSView={COLORS:['#c03a2e','#3566b8','#e0ab2b','#2f9a93','#8a4fb5','#dc7426','#e9e3d2','#3d3f49'],NAMES:['Red','Blue','Gold','Teal','Purple','Orange','White','Black'],
+create(){const no=()=>{},pic=()=>{const c=document.createElement('canvas');c.width=c.height=2;return c};return{cam:{x:0,y:0,zoom:1},stats:{cpu:0},me:{bit:255,picked:new Set(),who:0,guide:null},battle:no,before:no,after:no,draw:no,size:no,minimap:no,setLevel:no,mark:no,toField:(x,y)=>[x,y],toScreen:(x,y)=>[x,y],need:no,portrait:pic,level:0,dpr:1,levels:4,SY:.6}}};

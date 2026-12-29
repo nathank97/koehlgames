@@ -1,24 +1,36 @@
 # Frontier Skirmish rebuild, notes
 
 Real-time strategy in the colonial Americas for 1 to 8 armies. Being rebuilt from scratch on the `frontier-rebuild` branch.
-The old game (`index.html`) stays live and untouched until Andrew approves the new one.
+The old game stays live on `main`, untouched, until Andrew approves the new one. On this branch `index.html` is the new game.
 
 ## Where things stand
-- **Stage 1, proof test:** done, waiting for Andrew's phone and computer. Open `/frontier-skirmish/proof.html`.
-- Stage 2 (Battle), stage 3 (Build-up), stage 4 (all nations, balance, sound): not started.
+- **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
+- **Stage 2, Battle:** done, waiting for Andrew's try-out. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
+- Stage 3 (Build-up) and stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
 | File | What it does |
 |---|---|
-| `src/sim.js` | The battle itself: marching, volleys, reloading, hand to hand, morale. Whole numbers only |
+| `src/data.js` | Every number about troops, nations and army mixes. Balance happens here |
+| `src/sim.js` | The battle itself: marching, volleys, cannons, hand to hand, morale, woods, rivers. Whole numbers only |
+| `src/ai.js` | The computer players. Runs inside the battle on every device, so the same strict rules apply |
 | `src/net.js` | Keeps up to 8 devices in the same battle by sharing orders |
-| `src/art.js` | Draws every soldier, horse, tree and patch of grass in code when the page opens |
+| `src/art.js` | Draws every soldier, horse, tree and patch of grass in code |
 | `src/view.js` | Puts the battle on the screen. Reads the battle, never changes it |
-| `src/bots.js` | Simulated players, for the proof test only |
-| `proof.html` | The stage 1 test page. Goes away later |
-| `tests/sim.test.js` | `node frontier-skirmish/tests/sim.test.js`: same orders in, same battle out |
-| `tests/weak-links/` | Real linked windows over imitated weak connections: lost packets, narrow links, dropouts |
-| `tests/eight/` | Eight real browser windows in one battle, half Chrome and half Safari's engine. See the top of `eight.sh` |
+| `src/hud.js` | Buttons, cards, touch, mouse and keyboard |
+| `src/game.js` | Menus, setup, joining, changing hosts, results, stats |
+| `fonts/` | IM Fell Double Pica, under the Open Font License |
+
+## Tests
+Run from the repo's top folder. The browser ones say at the top what they need.
+| Test | What it checks |
+|---|---|
+| `node frontier-skirmish/tests/sim.test.js` | Same orders in, same battle out. Run after any change to `sim.js`, `ai.js` or `data.js` |
+| `node frontier-skirmish/tests/duel.js 160 2` | Computer against computer: win rates and length |
+| `tests/controls.js` | Real touches, mouse and keys |
+| `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results |
+| `tests/weak-links/` | Linked windows over imitated phone connections, dropouts (`dropout.js`), switching tabs and sleeping (`leave.js`) |
+| `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine |
 
 ## Rules that must not be broken
 1. **Nothing in `sim.js` may use `Math.sin`, `Math.cos`, `Math.atan2`, `Math.random`, the clock, or fractions that get stored.** Browsers can differ in the last digit, and one digit is enough to split a match in two. Use the tables and `rnd()` in that file.
@@ -33,6 +45,10 @@ The old game (`index.html`) stays live and untouched until Andrew approves the n
 - Each device plays just late enough that 9 in 10 turns have already arrived.
 - **The fast lane.** The shared room delivers strictly in order, so one lost packet holds up everything behind it. `net.js` opens a second, looser channel on the same connection and repeats whatever was not confirmed. The room is the fallback. Keep it small: when too much went through a narrow phone link, the guest fell behind and never caught up.
 - A device that has been silent for 5 seconds loses its army to the host, and gets it back when it is heard again.
+- **Seats belong to a page, not a connection.** Each page has its own tag, so somebody who reloads or reconnects gets the same army back.
+- **When the host is gone** (6 seconds of silence), the others meet in a new room whose code everybody can work out from the old one. The first in line opens it and carries on from its own copy of the battle. If the old host wakes up, it finds that room and gets its army back.
+- **When it was our own connection that broke**, a device can end up hosting alone. It then looks into the old room every few seconds and goes back (`lookBack` in `game.js`).
+- A match against the computer opens a room through `shared/koehl-live.js`, so friends can drop in and take over a computer army. It can be paused until somebody does.
 
 ## Stage 1 results (2026-12-29)
 Eight simulated players, four Chrome and four Safari-engine (WebKitGTK) windows, about 110 ms round trip with uneven delays, fallen men replaced so the field stayed full.
@@ -53,3 +69,22 @@ Eight simulated players, four Chrome and four Safari-engine (WebKitGTK) windows,
 | 5 to 8% lost | 0.95 / 1.89 s, or never joined | 0.38 / 0.54 s |
 
 Eight linked Chrome windows, the host and three guests on the phone-like link: 10 minutes, 608 of 608 checks matched, orders 0.30 s (0.50 s when both ends were on the poor link).
+
+## Stage 2 results (2026-12-29)
+- Eight players, half Chrome and half Safari's engine, everybody giving orders, 10 minutes: 638 checks across all eight, 636 equal. The other 2 were the fault planted on purpose, repaired within 2 seconds.
+- Eight linked Chrome windows, four of them on phone-like connections, 4 minutes: 241 of 241 equal. Orders take 0.33 s when one end is on the phone-like link, 0.55 s when both are.
+- A connection that dies for 3, 7, 12 or 25 seconds: back in the same battle and army 3 to 8 seconds after it returns.
+- The host's phone locks: another device carries on after about 13 seconds.
+- Processor work with 8 armies on screen, slowed 6 times to act like an old phone: 2 ms a picture, 2.4 ms a battle step.
+- Not tested: a real iPhone, and this stage on a real cellular connection.
+
+Computer against computer, Normal. A fair share is 50% of two, 25% of four, 12.5% of eight:
+| Armies | Middle length | British | Spanish | Iroquois | Aztec |
+|---|---|---|---|---|---|
+| 2 (160 matches) | 5.3 min | 44% | 50% | 48% | 57% |
+| 4 (64) | 6.8 min | 39% | 22% | 16% | 22% |
+| 8 (48) | 8.0 min | 15% | 26% | 1% | 7% |
+
+- For stage 4: with 8 armies the Iroquois hardly ever win. Making them less patient did not help. About 1 match in 100 between computers does not finish in 20 minutes.
+- Each nation in a match takes about 40 MB of graphics memory. Eight nations at once in stage 4 needs a look at phone memory.
+- Easy beat Normal in 24 of 96, Normal beat Hard in 37 of 96, Easy beat Hard in 22 of 96.

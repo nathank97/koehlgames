@@ -1,7 +1,7 @@
 /* The computer players. This runs inside the battle on every device, so it follows the same strict rules as sim.js: whole
  * numbers and the shared luck only. It gives ordinary orders, sees only what a person could see, and gets no extras.
  *
- * Easy   thinks every 3 seconds, sends formations in one by one, never picks its targets
+ * Easy   thinks every 7 seconds, sends formations in one by one, never picks its targets
  * Normal thinks every 2 seconds, picks targets, keeps cannons and horsemen out of trouble, fills up formations
  * Hard   thinks every second, strikes together, uses squares, charges men who are reloading, pulls shaken troops back
  *
@@ -10,7 +10,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js')); else root.FSAI = make(root.FSData); })(typeof self !== 'undefined' ? self : this, function (D) {
   'use strict';
-  const PERIOD = [0, 32, 20, 10];
+  const PERIOD = [0, 70, 20, 10];
   function create(s, K) {
     const { SUB, TYPE, COS, SIN, angle, isqrt, MOVE, ATTACK, CHARGE, SHAPE, REFILL, LINE, SQUARE } = K, { F, fx, fy, fN, fn0, fst, fown, ftyp, ford, ftgt, fmor, fnear, fnd, fsee, fload, floose, fshape, fauto, team, base, out, left, start, am1, am2, am3, am4 } = s;
     const px = v => Math.floor(v / SUB), far = (ax, ay, bx, by) => isqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by));
@@ -29,7 +29,7 @@
       let alive = 0; for (let e = 0; e < s.armies; e++) if (!out[e]) alive++;
       /* which army to go for: the nearest. Weak ones look better. Changes its mind rarely */
       if (am1[o] < 0 || out[am1[o]] || T >= am2[o] && am3[o] === 0) {
-        let best = -1, bd = 9e9; for (let e = 0; e < s.armies; e++) { if (out[e] || team[e] === team[o]) continue; middle(e, bit); const c = mn ? [mx, my] : s.camp(e); let d = far(cx, cy, c[0], c[1]); if (e === am1[o]) d = Math.floor(d * 7 / 10); if (lv === 3 || alive > 2 && lv > 1) d += left[e] * 2; if (d < bd) { bd = d; best = e; } }
+        let best = -1, bd = 9e9; for (let e = 0; e < s.armies; e++) { if (out[e] || team[e] === team[o]) continue; middle(e, bit); const c = mn ? [mx, my] : s.camp(e); let d = far(cx, cy, c[0], c[1]); if (e === am1[o]) d = Math.floor(d * 7 / 10); if (lv === 3 || alive > 2 && lv > 1) d += Math.floor(left[e] * 800 / start[e]); if (d < bd) { bd = d; best = e; } }
         am1[o] = best; if (am3[o] === 0) am2[o] = T + 200;
       }
       const e = am1[o]; if (e < 0) return; middle(e, bit); let tx = mx, ty = my; const seen = mn > 0;
@@ -97,10 +97,10 @@
     function plan(o, free, cx, cy, tx, ty, D0, seen, lv, give, alive) {
       const T = s.tick, TW = s.TW, thick = (i, j) => { let n = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (i + a >= 0 && j + b >= 0 && i + a < TW && j + b < TW) n += s.wood[(j + b) * TW + i + a]; return n; };
       if (am3[o] === 0 || T >= am2[o]) {
-        if (am3[o] > 0 && seen && D0 < 560 && (alive < 3 || s.rnd(3) === 0)) { am3[o] = 0; am2[o] = T + 300; return false; }   // waited long enough and they are close: go
+        if (am3[o] > 0 && seen && D0 < 560 && (alive < 5 || s.rnd(3) === 0)) { am3[o] = 0; am2[o] = T + 300; return false; }   // waited long enough and they are close: go
         let best = -1, bd = 9e9; for (let j = 1; j < TW - 1; j++) for (let i = 1; i < TW - 1; i++) { if (!s.wood[j * TW + i] || thick(i, j) < 6) continue; const x = i * 64 + 32, y = j * 64 + 32, a = far(x, y, tx, ty), b = far(x, y, cx, cy); if (a < 230 || a > D0 + 100 || b > 1500) continue; const d = Math.abs(a - 330) * 2 + b; if (d < bd) { bd = d; best = j * TW + i; } }
-        if (best >= 0 && best + 1 === am3[o] && alive > 2) { am2[o] = T + 300; return true; }   // a good place: let the others wear each other out
-        if (best < 0 || best + 1 === am3[o]) { am3[o] = 0; am2[o] = T + 300; return false; } am3[o] = best + 1; am2[o] = T + 260 + Math.floor(bd / 5) + (lv === 3 ? 120 : 0) + (alive > 2 ? 420 : 0);
+        if (best >= 0 && best + 1 === am3[o] && alive > 4) { am2[o] = T + 300; return true; }   // a good place: let the others wear each other out
+        if (best < 0 || best + 1 === am3[o]) { am3[o] = 0; am2[o] = T + 300; return false; } am3[o] = best + 1; am2[o] = T + 260 + Math.floor(bd / 5) + (lv === 3 ? 120 : 0) + (alive > 4 ? 420 : 0);
         const i0 = best % TW, j0 = Math.floor(best / TW), spots = []; for (let r = 0; r < 9 && spots.length < free.length; r++) for (let j = j0 - r; j <= j0 + r; j++) for (let i = i0 - r; i <= i0 + r; i++) { if (Math.max(Math.abs(i - i0), Math.abs(j - j0)) !== r || i < 1 || j < 1 || i >= TW - 1 || j >= TW - 1 || !s.wood[j * TW + i] || thick(i, j) < 4) continue; if (spots.every(q => Math.abs(q[0] - i) + Math.abs(q[1] - j) > 2)) spots.push([i, j]); }
         const face = angle(tx - i0 * 64, ty - j0 * 64); free.forEach((f, k) => { const q = spots[k % spots.length]; give(MOVE, [f], q[0] * 64 + 32, q[1] * 64 + 32, face); });
       }
