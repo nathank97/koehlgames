@@ -17,6 +17,7 @@ The old game (`index.html`) stays live and untouched until Andrew approves the n
 | `src/bots.js` | Simulated players, for the proof test only |
 | `proof.html` | The stage 1 test page. Goes away later |
 | `tests/sim.test.js` | `node frontier-skirmish/tests/sim.test.js`: same orders in, same battle out |
+| `tests/weak-links/` | Real linked windows over imitated weak connections: lost packets, narrow links, dropouts |
 | `tests/eight/` | Eight real browser windows in one battle, half Chrome and half Safari's engine. See the top of `eight.sh` |
 
 ## Rules that must not be broken
@@ -30,6 +31,8 @@ The old game (`index.html`) stays live and untouched until Andrew approves the n
 - A slow device holds up nobody. It falls behind, then catches up.
 - Once a second each device sends a checksum. If one differs, the host sends it the whole battle (about 45 KB, in pieces). Joining late works the same way.
 - Each device plays just late enough that 9 in 10 turns have already arrived.
+- **The fast lane.** The shared room delivers strictly in order, so one lost packet holds up everything behind it. `net.js` opens a second, looser channel on the same connection and repeats whatever was not confirmed. The room is the fallback. Keep it small: when too much went through a narrow phone link, the guest fell behind and never caught up.
+- A device that has been silent for 5 seconds loses its army to the host, and gets it back when it is heard again.
 
 ## Stage 1 results (2026-12-29)
 Eight simulated players, four Chrome and four Safari-engine (WebKitGTK) windows, about 110 ms round trip with uneven delays, fallen men replaced so the field stayed full.
@@ -40,5 +43,13 @@ Eight simulated players, four Chrome and four Safari-engine (WebKitGTK) windows,
 | 3,200 | 10 min | 630 | 1, planted on purpose, repaired by the next check | 0.20 s typical |
 
 - Processor work with the whole field on screen, slowed 6 times to act like an old phone: 1,600 men use about 23% of a 60-a-second frame, 3,200 about 31%.
-- Not measured here: the graphics chip. The test machine has none, so frame rates on real phones and computers have to come from `proof.html`.
-- Not tested here: real devices linking over the internet or cellular data. Linking through `shared/koehl-room.js` was tested between Chrome windows on one machine only.
+- Real frame rates (Andrew's devices): Android phone 60 at 1,600, 2,400 and 3,200, full quality. Windows computer 209 to 230.
+- First real link between his phone and computer failed: orders took 1.3 to 6 s and the computer stopped at step 339. Imitating a weak link gave the same result. Fixed with the fast lane, half-size joins and sending the oldest missing turns first.
+
+| Imitated link | Before: order delay typical / worst | After |
+|---|---|---|
+| Phone-like: 220 ms round trip, 1% lost | 0.49 / 1.65 s | 0.30 / 0.31 s |
+| 120 kilobits a second, 2 to 3% lost | stopped for good | 0.40 / 0.48 s |
+| 5 to 8% lost | 0.95 / 1.89 s, or never joined | 0.38 / 0.54 s |
+
+Eight linked Chrome windows, the host and three guests on the phone-like link: 10 minutes, 608 of 608 checks matched, orders 0.30 s (0.50 s when both ends were on the poor link).

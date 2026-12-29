@@ -1,0 +1,19 @@
+// Eight linked windows, the host and three others on phone-like links.  node eight-linked.js 600
+// Needs: google-chrome, coturn (Ubuntu package), the npm packages playwright and peer (set NODE_PATH), and this repo served on
+// http://127.0.0.1:8090, for example: npx http-server -p 8090 (from the repo's top folder)
+const dgram=require('dgram'),{chromium}=require('playwright'),{PeerServer}=require('peer'),{spawn}=require('child_process'),os=require('os');
+const IP=Object.values(os.networkInterfaces()).flat().find(a=>a.family==='IPv4'&&!a.internal).address;
+let C={};const cl=new Map();let q={up:0,down:0},n={sent:0,lost:0},burst=0;
+function lossy(){if(burst>0){burst--;return true}if(Math.random()<C.loss){burst=Math.random()*C.burst|0;return true}return false}
+function via(dir,len,f){n.sent++;const now=Date.now();if(now<(C.outUntil||0)||lossy()){n.lost++;return}const ser=C.kbps?len*8/C.kbps:0;q[dir]=Math.max(now,q[dir])+ser;if(q[dir]-now>2500){n.lost++;return}setTimeout(f,q[dir]-now+C.lag+Math.random()*C.jit)}
+const px=dgram.createSocket('udp4');px.on('message',(m,r)=>{const k=r.address+':'+r.port;let u=cl.get(k);if(!u){u=dgram.createSocket('udp4');u.on('message',d=>via('down',d.length,()=>px.send(d,r.port,r.address)));cl.set(k,u)}via('up',m.length,()=>u.send(m,3478,IP))});
+(async()=>{await new Promise(r=>px.bind(3999,'0.0.0.0',r));const t=spawn('turnserver',['-n','-L',IP,'-p','3478','-a','-u','u:p','-r','x','--no-tls','--no-dtls','--allow-loopback-peers','--no-cli','--log-file','stdout'],{stdio:['ignore','pipe','pipe']});const ps=PeerServer({port:9005,path:'/',host:'0.0.0.0'});await new Promise(r=>setTimeout(r,1500));
+const b=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--disable-features=WebRtcHideLocalIpsWithMdns']});
+const mk=async(u,port)=>{const c=await b.newContext({viewport:{width:600,height:300}});await c.addInitScript(([ip,port])=>{window.__PEER_OPTS={host:'127.0.0.1',port:9005,path:'/',config:{iceTransportPolicy:'relay',iceServers:[{urls:`turn:${ip}:${port}`,username:'u',credential:'p'}]}}},[IP,port]);const p=await c.newPage();p.on('pageerror',e=>console.log('ERR',e.message));await p.goto('http://127.0.0.1:8090/frontier-skirmish/proof.html'+u);return p};
+const all={good:{lag:30,jit:10,loss:0,burst:1,kbps:0},cell:{lag:90,jit:40,loss:.01,burst:1,kbps:3000},lossy:{lag:90,jit:60,loss:.05,burst:2,kbps:1500},awful:{lag:120,jit:80,loss:.12,burst:3,kbps:400},drop:{lag:60,jit:20,loss:.01,burst:1,kbps:2000,drop:8000},slow:{lag:120,jit:60,loss:.02,burst:2,kbps:120}};
+
+C=all.cell;const h=await mk('?draw=0&size=1600',3999);await h.waitForTimeout(800);await h.evaluate(()=>FSProof.open('QRST'));const g=[];for(let i=0;i<7;i++){g.push(await mk('?draw=0#room-QRST',i<3?3999:3478));await h.waitForTimeout(1500)}
+const sums=new Map();let same=0,diff=0;const t0=Date.now(),D=+process.argv[2]*1000;while(Date.now()-t0<D){const r=await Promise.all([h,...g].map(p=>p.evaluate(()=>FSProof.net&&FSProof.net.lastSum)));r.forEach((x,i)=>{if(!x)return;let m=sums.get(x[0]);if(!m)sums.set(x[0],m=new Map());m.set(i,x[1]);if(m.size===8&&!m.done){m.done=1;new Set(m.values()).size===1?same++:diff++}});await h.waitForTimeout(300)}
+const x=await h.evaluate(()=>FSProof.measure());console.log('8 linked: seconds seen by all',same+diff,'same',same,'different',diff,'| host step',x.tick,'linked',x.linked,'checks',x.checks,'drifts',x.drifts,'packets lost',(n.lost/n.sent*100).toFixed(1)+'%');
+for(const p of g){const y=await p.evaluate(()=>FSProof.measure());console.log(' guest step',y.tick,'orders',y.delay+'/'+y.delay95,'gaps',y.gap95,y.gapMax,'rtt',y.link&&y.link.rtt,'joins',y.joins,'lost',y.lost,'repairs',y.repairs)}
+await b.close();t.kill();process.exit(0)})();
