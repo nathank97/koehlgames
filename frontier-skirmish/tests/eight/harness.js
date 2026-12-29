@@ -1,0 +1,4 @@
+(()=>{const q=new URLSearchParams(location.search),i=+q.get('i');if(q.get('role')==='host')setTimeout(()=>FSProof.open('TSTA'),1500);let seen=0,l=[];
+const post=(u,d)=>fetch(u,{method:'POST',body:JSON.stringify(d)}).then(r=>r.text()).then(c=>{const s=FSProof.net&&FSProof.net.sim;if(c==='harm'&&s){s.x[7]+=64;s.hp[400]+=1;s.fmor[3]-=5}if(c==='freeze'){const e=Date.now()+6000;while(Date.now()<e);}}).catch(()=>{});
+setInterval(()=>{const n=FSProof.net;if(!n||!n.lastSum||!n.room)return;if(n.lastSum[0]!==seen&&n.lastSum[0]>0){seen=n.lastSum[0];l.push(n.lastSum)}if(l.length>=5||(l.length&&Math.random()<.05)){post('/sum',{i,l});l=[]}},45);
+setInterval(()=>{const n=FSProof.net;if(n&&n.sim)post('/stat',{i,seat:n.seat,m:FSProof.measure(),behind:n.stats.behind,buffer:Math.round(n.stats.buffer),ua:navigator.userAgent.includes('Chrome')?'Chrome':'Safari engine',err:window.__err||0})},5000);addEventListener('error',e=>{window.__err=(window.__err||'')+e.message+' '})})();

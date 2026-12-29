@@ -1,0 +1,2 @@
+const r=JSON.parse(require('fs').readFileSync(process.argv[2]));console.log(`ran ${r.at}s. Seconds all 8 reported: ${r.full}, all equal: ${r.agree}, different: ${r.nbad}`);console.log('different:',JSON.stringify(r.bad));
+for(const k in r.stat){const s=r.stat[k],m=s.m;console.log(k,s.ua,'army',s.seat,'| at step',m.tick,'| fps',m.fps,'| step ms',m.step,'max',m.stepMax,'| order delay',m.delay,'/',m.delay95,'| checks',m.checks,'drifts',m.drifts,'repairs',m.repairs,'| buffer',s.buffer,'behind',s.behind,'| KB/s in',((r.bytes[k]||0)/1024/r.at).toFixed(2),s.err||'')}

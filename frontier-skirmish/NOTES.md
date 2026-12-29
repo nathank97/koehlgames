@@ -17,6 +17,7 @@ The old game (`index.html`) stays live and untouched until Andrew approves the n
 | `src/bots.js` | Simulated players, for the proof test only |
 | `proof.html` | The stage 1 test page. Goes away later |
 | `tests/sim.test.js` | `node frontier-skirmish/tests/sim.test.js`: same orders in, same battle out |
+| `tests/eight/` | Eight real browser windows in one battle, half Chrome and half Safari's engine. See the top of `eight.sh` |
 
 ## Rules that must not be broken
 1. **Nothing in `sim.js` may use `Math.sin`, `Math.cos`, `Math.atan2`, `Math.random`, the clock, or fractions that get stored.** Browsers can differ in the last digit, and one digit is enough to split a match in two. Use the tables and `rnd()` in that file.
@@ -29,3 +30,15 @@ The old game (`index.html`) stays live and untouched until Andrew approves the n
 - A slow device holds up nobody. It falls behind, then catches up.
 - Once a second each device sends a checksum. If one differs, the host sends it the whole battle (about 45 KB, in pieces). Joining late works the same way.
 - Each device plays just late enough that 9 in 10 turns have already arrived.
+
+## Stage 1 results (2026-12-29)
+Eight simulated players, four Chrome and four Safari-engine (WebKitGTK) windows, about 110 ms round trip with uneven delays, fallen men replaced so the field stayed full.
+
+| Soldiers | Length | Checks across all 8 | Mismatches | Orders take effect |
+|---|---|---|---|---|
+| 1,600 | 10 min | 631 | 1, planted on purpose, repaired by the next check | 0.20 s typical |
+| 3,200 | 10 min | 630 | 1, planted on purpose, repaired by the next check | 0.20 s typical |
+
+- Processor work with the whole field on screen, slowed 6 times to act like an old phone: 1,600 men use about 23% of a 60-a-second frame, 3,200 about 31%.
+- Not measured here: the graphics chip. The test machine has none, so frame rates on real phones and computers have to come from `proof.html`.
+- Not tested here: real devices linking over the internet or cellular data. Linking through `shared/koehl-room.js` was tested between Chrome windows on one machine only.
