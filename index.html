@@ -26,14 +26,22 @@ input{text-transform:uppercase;letter-spacing:4px}
 button{background:var(--tom);border-color:var(--tom);cursor:pointer}
 .err{color:#ff9c8a;font-size:14px;grid-column:1/-1;margin:0;min-height:0}
 .empty{opacity:.7}
+.now{background:var(--card);border:3px solid var(--leaf);border-radius:16px;padding:12px 16px;margin:0 0 22px}
+.now h2{margin:0 0 4px}
+.now div{display:flex;align-items:center;gap:12px;padding:8px 0}
+.now div+div{border-top:2px solid var(--edge)}
+.now p{margin:0;flex:1;line-height:1.3;overflow-wrap:anywhere}
+.now small{display:block;opacity:.8;font-size:14px}
+.now button{background:var(--leaf);border-color:var(--leaf);color:#1d2a0e;padding:6px 20px}
 .board{display:inline-block;margin:0 0 20px;color:var(--sun);font-weight:900}
 @media(max-width:480px){.join{grid-template-columns:1fr 1fr}.join select{grid-column:1/-1}}
 </style>
-<script src="/shared/koehl-stats.js" defer></script></head>
+<script src="/shared/koehl-stats.js" defer></script><script src="/shared/koehl-live.js"></script></head>
 <body><main>
 <h1>Koehl Games</h1>
-<p class="sub">Pick a game. To play online, one person hosts inside the game and sends the invite link, or the other types the code below.</p>
+<p class="sub">Pick a game. If somebody is already playing, you can jump into their match. Or host inside a game and send the invite link.</p>
 <a class="board" href="/stats/">See everyone’s stats →</a>
+<section class="now" id="now" aria-live="polite" hidden></section>
 <div class="games" id="games"><p class="empty">Loading games…</p></div>
 <h2>Got a room code?</h2>
 <form class="join" id="join">
@@ -57,6 +65,12 @@ fetch('/games.json',{cache:'no-store'}).then(r=>r.json()).then(list=>{
   document.getElementById('jg').innerHTML=on.map(g=>`<option value="${safeId(g.id)}">${esc(g.name||g.id)}</option>`).join('');
   document.getElementById('join').hidden=!on.length;
 }).catch(()=>{document.getElementById('games').innerHTML='<p class="empty">Could not load the games list. Pull to refresh.</p>';});
+// matches going on right now that have a free spot
+window.KoehlLive?.game(()=>'menu',rooms=>{
+  const box=document.getElementById('now');box.hidden=!rooms.length;box.innerHTML='<h2>Playing now</h2>';
+  for(const r of rooms){const d=document.createElement('div'),p=document.createElement('p'),b=document.createElement('b'),s=document.createElement('small'),j=document.createElement('button');
+    b.textContent=r.name;s.textContent=r.title;p.append(b,' '+KoehlLive.says(r),s);j.type='button';j.textContent='Join';j.setAttribute('aria-label','Join '+r.name+' in '+r.title);j.onclick=()=>KoehlLive.join(r);d.append(p,j);box.append(d);}
+});
 document.getElementById('join').addEventListener('submit',e=>{
   e.preventDefault();
   const id=document.getElementById('jg').value,code=document.getElementById('jc').value.toUpperCase().replace(/[^A-Z0-9]/g,'');

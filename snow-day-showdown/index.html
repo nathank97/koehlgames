@@ -6,6 +6,7 @@
 <meta name="koehl-game" content="snow-day-showdown">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <script src="/snow-day-showdown/room.js"></script>
+<script src="/shared/koehl-live.js"></script>
 <script src="/shared/koehl-stats.js" defer></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bagel+Fat+One&family=Figtree:wght@500;700;800&display=swap" rel="stylesheet">
@@ -580,7 +581,7 @@ const SFX={throw:k=>{if(k===3){noise(.03,3800,1800,.7,1,0,'highpass');tone(740,1
 <script>
 /* ---------- game flow ---------- */
 let S=null,ui='menu',role=null,me='',myN='',cfg={mode:'coop',diff:1,size:1,fill:1,pw:1},aim=0,ctrl='r',best=[1,1,1],hov=-1,paused=false,level=1,overT=0,nextT=0,tally={},acc=0,last=0;
-let room=null,peers=[],lob=null,seats=[],gid=0,snapT=0,seenAt={},hbT=0,inT=0,snapAt=0,wantSide=null,awayMask=0,hostGone=false,waitNote='';
+let room=null,peers=[],lob=null,seats=[],gid=0,snapT=0,seenAt={},hbT=0,inT=0,snapAt=0,wantSide=null,awayMask=0,hostGone=false,waitNote='',door=null,live=false;
 try{const d=JSON.parse(localStorage.getItem('snow-day-showdown')||'{}');if(typeof d.nm==='string')myN=d.nm.slice(0,12);if(d.cfg&&['coop','teams','ffa'].includes(d.cfg.mode))cfg={mode:d.cfg.mode,diff:clamp(d.cfg.diff|0,0,2),size:d.cfg.size===2?2:1,fill:d.cfg.fill===0?0:1,pw:d.cfg.pw===0?0:1};if('rlo'.includes(d.ctrl||'x'))ctrl=d.ctrl;aim=d.aim?1:0;snd=d.snd!==false;if(Array.isArray(d.best))best=best.map((v,i)=>Math.max(1,d.best[i]|0))}catch(e){}
 try{me=sessionStorage.getItem('sds-me')||''}catch(e){}
 if(!me){me=Math.random().toString(36).slice(2,10);try{sessionStorage.setItem('sds-me',me)}catch(e){}}
@@ -614,15 +615,15 @@ function tip(){ // short hints, first rounds only
 function begin(){ // S is ready: put it on screen
   if(ui!=='play')show('play');$('dlg').hidden=true;overT=0;nextT=0;acc=0;drag=null;kb.id=-1;hov=-1;ctl.sel=-1;ctl.ms=null;ctl.ax=null;pads();
   const q=mySq();setView(q?q.corner:0);hudKey='';$('hud').className=S.mode;$('bMenu').setAttribute('aria-label',role?'Leave':'Pause');
-  if(S.mode==='coop'){const n=S.squads[S.squads.length-1].n;banner('Level '+S.level,n+' kids to knock down',1900)}
+  if(S.mode==='coop'){const n=S.squads.filter(q=>q.cpu).reduce((a,q)=>a+q.n,0);banner('Level '+S.level,n+' kids to knock down',1900)}
   else banner(S.mode==='ffa'?'Free-for-all':'Team battle',q?'You have the '+['gold','pink','purple','teal','blue'][q.col]+' coats':'You’re watching this one',1900);
   SFX.go();setTimeout(tip,1900);
 }
-function startSolo(lv){role=null;level=lv||1;const old=S;S=newGame({mode:cfg.mode,diff:cfg.diff,pw:cfg.pw,level,squads:squadsFor(cfg,[{tok:me,nm:myN||'You',sd:0}],level)});carry(old);begin()}
+function startSolo(lv){if(live)leaveQuiet();role=null;level=lv||1;const old=S;S=newGame({mode:cfg.mode,diff:cfg.diff,pw:cfg.pw,level,squads:squadsFor(cfg,[{tok:me,nm:myN||'You',sd:0}],level)});carry(old);begin();openDoor()}
 /* an unused weapon comes along to the next level */
 function carry(o){if(!o||S.mode!=='coop'||S.level!==o.level+1||!o.over||o.over.win!==0)return;for(const q of S.squads){const p=!q.cpu&&o.squads.find(x=>x.tok===q.tok);if(p&&p.w)q.w={...p.w}}}
 function startHost(lv){
-  const ppl=seats.slice(0,4);level=lv||1;gid=Date.now()%1e9;for(const p of ppl)seenAt[p.tok]=performance.now()+4000;
+  seats=seats.filter(s=>s.tok===me||peers.some(p=>p.presence&&p.presence.tok===s.tok));const ppl=seats.slice(0,4);level=lv||1;gid=Date.now()%1e9;for(const p of ppl)seenAt[p.tok]=performance.now()+4000;
   const old=S;S=newGame({mode:cfg.mode,diff:cfg.diff,pw:cfg.pw,level,freeze:1.9,squads:squadsFor(cfg,ppl,level)});carry(old);sendInit();begin();publish();
 }
 function finish(){ // once, when a round ends
@@ -630,7 +631,7 @@ function finish(){ // once, when a round ends
   if(q)window.KoehlStats?.match({result:w<0?'draw':won?'win':'loss',mode:S.mode,rivals:S.squads.filter(s=>!s.cpu&&s.team!==q.team).length,stats:{hits:q.hits,shots:q.thr,...(S.mode==='coop'?{level:S.level}:{})}});
   if(S.mode==='coop'){
     if(w===0){SFX.win();banner(S.level===6?'You beat all six!':'Level '+S.level+' cleared!',S.level===6?'Bonus levels from here on':st,2600);
-      if(role!=='guest'){if(!role&&S.level+1>best[cfg.diff]){best[cfg.diff]=S.level+1;save();drawCfg()}nextT=2.7}return}
+      if(role!=='guest'){if((!role||alone())&&S.level+1>best[cfg.diff]){best[cfg.diff]=S.level+1;save();drawCfg()}nextT=2.7}return}
     SFX.lose();const L=S.level;return endBox('Flattened on level '+L,st,[['Try level '+L+' again',()=>go(L)],...(L>1?[['Start over',()=>go(1)]]:[])])}
   won||(!q&&w>=0)?SFX.win():SFX.lose();
   const who=S.squads.filter(s=>s.team===w).map(s=>s.name).join(' and '),late=S.over.late?'Supper’s ready! ':'';
@@ -639,7 +640,9 @@ function finish(){ // once, when a round ends
   endBox(w<0?'It’s a draw':won?(S.mode==='teams'?'Your side wins!':'You win!'):who+(who.includes(' and ')?' win':' wins'),late+st+(ts?' Wins so far: '+ts+'.':''),[['Play again',()=>go(1)]]);
 }
 const go=l=>role==='host'?startHost(l):startSolo(l);
-function endBox(t,s,b){if(role==='guest')dialog(t,s+' Waiting for '+(lob&&lob.hn||'the host')+' to start the next one.',[['Leave the room',leaveRoom]]);else dialog(t,s,[...b,role==='host'?['Back to the room',backToRoom]:['Change game',()=>show('menu')]])}
+function endBox(t,s,b){if(role==='guest')dialog(t,s+' Waiting for '+(lob&&lob.hn||'the host')+' to start the next one.',[['Leave the room',leaveRoom]]);else dialog(t,s,[...b,role==='host'&&!alone()?['Back to the room',backToRoom]:['Change game',toMenu]])}
+const toMenu=()=>{if(live)leaveRoom();else{shutDoor();show('menu')}};
+const alone=()=>live&&!peers.some(p=>p.presence&&p.presence.tok&&p.presence.tok!==me);
 
 /* ---------- hands on the kids ----------
    ctrl 'r' / 'l': one thumb slides the picked kid, the other (right or left side) charges and throws.
@@ -739,8 +742,8 @@ function hud(){
 }
 $('bSnd').onclick=()=>{snd=!snd;$('bSnd').setAttribute('aria-pressed',snd);audio();save()};$('bSnd').setAttribute('aria-pressed',snd);
 $('bMenu').onclick=()=>{if(!$('dlg').hidden)return;const back=()=>{paused=false;$('dlg').hidden=true};
-  if(role){dialog('Leave the fight?',role==='host'?'You’re the host, so this ends the game for everyone.':'The computer will play your kids.',[['Keep playing',back],['Leave the room',leaveRoom]])}
-  else{paused=true;dialog('Paused','',[['Keep playing',back],['Start over',()=>startSolo(1)],['Change game',()=>show('menu')]])}};
+  if(role&&!alone()){dialog('Leave the fight?',role==='host'?'You’re the host, so this ends the game for everyone.':'The computer will play your kids.',[['Keep playing',back],['Leave the room',leaveRoom]])}
+  else{paused=true;dialog('Paused','',[['Keep playing',back],['Start over',()=>startSolo(1)],['Change game',toMenu]])}};
 document.addEventListener('visibilitychange',()=>{if(document.hidden){drag=null;loose();if(!role&&ui==='play'&&S&&!S.over&&$('dlg').hidden)$('bMenu').click();if(role==='host'&&room)room.emit('pz',1)}else{last=0;if(role==='host'&&room)room.emit('pz',0)}});
 
 /* ---------- main loop ---------- */
@@ -790,16 +793,53 @@ async function openRoom(r,code){
   for(let i=0;i<3&&!rm;i++){try{rm=await KoehlRoom.connect(r,code,GID)}catch(e){ec=e&&e.code;if(ec==='code-taken'&&r==='host')code=KoehlRoom.newCode();else break}}
   $('host').disabled=$('join').disabled=false;$('host').textContent='Host a game';$('join').textContent='Join';
   if(!rm){er.textContent='Couldn’t reach the online service. Check your internet and try again.';return}
-  room=rm;role=r;peers=[];seats=[];lob=null;tally={};wantSide=null;hostGone=false;gid=0;history.replaceState(null,'',location.pathname+location.search+'#room-'+code);
-  if(r==='host')seats=[{tok:me,nm:myN||'Host',sd:0}];
-  room.presence({tok:me,nm:myN||(r==='host'?'Host':'Guest')});
+  shutDoor();room=rm;role=r;live=false;peers=[];seats=[];lob=null;tally={};wantSide=null;hostGone=false;gid=0;history.replaceState(null,'',location.pathname+location.search+'#room-'+code);
+  if(r==='host')seats=[{tok:me,nm:myN||devName()||'Host',sd:0}];
+  room.presence({tok:me,nm:myN||devName()||(r==='host'?'Host':'Guest')});listen(r);
+  $('rc').textContent=code;show('lobby');drawLobby();
+}
+const devName=()=>window.KoehlLive?cleanName(KoehlLive.name()):'';
+function listen(r){
   room.onPeers(onPeers);room.onConnection(ok=>{if(role==='guest'&&!ok&&lob)hostGone=true;drawLobby()});
   const on=(t,f)=>room.on(t,m=>{if(!m.isMe&&m.data!=null)f(m.data,m.peer)});
   if(r==='host'){on('in',hIn);on('thr',hThr);on('hq',hHit);on('hb',(d,p)=>{const t=tokOf(p);if(t)seenAt[t]=performance.now()})}
-  else{on('init',gInit);on('st',gSnap);on('ball',gBall);on('hit',gHit);on('end',gEnd);on('take',d=>{const k=d.g===gid&&S&&S.kids[d.k];if(k&&GOODS[d.t])S.ev.push({e:'take',k,t:d.t|0})});on('up',d=>{const k=d.g===gid&&S&&S.kids[d.k];if(k){k.st=0;k.hp=2;k.fz=0;k.grace=1.3;S.ev.push({e:'up',k})}});on('lobby',()=>{if(ui==='play'){show('lobby');drawLobby()}});on('pz',v=>{waitNote=v?'The host stepped away for a moment':''})}
-  $('rc').textContent=code;show('lobby');drawLobby();
+  else{on('init',gInit);on('seat',gSeat);on('st',gSnap);on('ball',gBall);on('hit',gHit);on('end',gEnd);on('take',d=>{const k=d.g===gid&&S&&S.kids[d.k];if(k&&GOODS[d.t])S.ev.push({e:'take',k,t:d.t|0})});on('up',d=>{const k=d.g===gid&&S&&S.kids[d.k];if(k){k.st=0;k.hp=2;k.fz=0;k.grace=1.3;S.ev.push({e:'up',k})}});on('lobby',()=>{if(ui==='play'){show('lobby');drawLobby()}});on('pz',v=>{waitNote=v?'The host stepped away for a moment':''})}
 }
-function leaveRoom(){const r=room;room=null;role=null;lob=null;seats=[];peers=[];if(r)try{r.leave()}catch(e){}if(/^#room-/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);show('menu')}
+/* ---------- dropping in ----------
+   Whoever shows up while a fight is on gets a spot right away: a computer squad in a team battle or free-for-all, or
+   three more kids on the players' side when it is everyone against the computer. A fight against the computer quietly
+   opens a room (the door) so people on the site can see it and join. It stays an ordinary solo game until somebody does. */
+const present=t=>t===me||peers.some(p=>p.presence&&p.presence.tok===t);
+const spots=()=>!S||S.over?[]:S.mode==='coop'?S.squads.filter(q=>q.team===0&&!present(q.tok)):S.squads.filter(q=>q.cpu||!present(q.tok)).filter(q=>S.kids.some(k=>k.sq===q.i&&k.st!==2));
+const roomLeft=()=>S&&!S.over&&S.mode==='coop'?4-S.squads.filter(q=>q.team===0).length:0;
+function dropIn(){
+  if(role!=='host'||ui!=='play'||!S||S.over)return;let n=0;
+  for(const s of seats.slice(0,4)){if(s.tok===me||S.squads.some(q=>q.tok===s.tok&&!q.cpu))continue;
+    let q=spots().sort((a,b)=>(a.cpu?1:0)-(b.cpu?1:0))[0];
+    if(!q){if(roomLeft()<1)break;const i=S.squads.length,u=S.squads.filter(o=>o.team===0).length;q={away:false,w:null,team:0,corner:0,n:3,col:[0,1,2,4][u],i,hits:0,thr:0,next:1};S.squads.push(q);
+      for(let j=0;j<3;j++){const [x,y]=clampZone(S.mode,0,...canon(0,CX+(200+j*70)*U[0]-(j-1)*110*U[1],CY+(200+j*70)*U[1]+(j-1)*110*U[0])),k=newKid(S,q,x,y);k.grace=1.5;S.kids.push(k)}}
+    Object.assign(q,{tok:s.tok,name:s.nm,cpu:false,away:false,hits:0,thr:0});s.sd=q.team;seenAt[s.tok]=performance.now()+4000;
+    for(const k of S.kids)if(k.sq===q.i){k.held=k.chg=false;k.ch=0;k.aim=null}n++;say(s.nm+(q.team===mySq()?.team?' joined your side!':' joined the other side!'))}
+  if(n){hudKey='';if(paused){paused=false;$('dlg').hidden=true}sendInit();sendSeats()} // init starts the new person, seat tells everyone else
+}
+function sendSeats(){room.emit('seat',{g:gid,sq:S.squads.map(q=>[q.team,q.corner,q.n,q.col,q.name,q.tok||'',q.cpu?1:0]),k:S.kids.map(k=>[Math.round(k.x),Math.round(k.y),k.hp,k.st])})}
+function gSeat(d){ // somebody else dropped in: change the squads without starting over
+  if(d.g!==gid||!S||ui!=='play'||!Array.isArray(d.sq)||!Array.isArray(d.k)||d.sq.length>5||d.k.length>40)return;let at=0;const was=mySq();
+  d.sq.forEach((r,j)=>{let q=S.squads[j];const n=clamp(r[2]|0,0,20);if(!q){q={away:false,w:null,team:r[0]|0,corner:clamp(r[1]|0,0,3),n,col:clamp(r[3]|0,0,4),i:j,hits:0,thr:0,next:1};S.squads.push(q);
+      for(let a=0;a<n;a++){const v=d.k[at+a];if(!v)break;const k=newKid(S,q,+v[0]||0,+v[1]||0);k.hp=v[2]|0;k.st=v[3]|0;k.nx=k.x;k.ny=k.y;S.kids.push(k)}}
+    at+=n;q.name=cleanName(r[4]);q.tok=String(r[5]);q.cpu=!!r[6]});hudKey='';if(!was&&mySq()&&!S.over)begin(); // that was me
+}
+async function openDoor(){
+  if(!window.KoehlLive||door||room)return;
+  door='wait';const r=await KoehlLive.room();if(door!=='wait'||role||ui!=='play'||!r){if(r)r.leave();if(door==='wait')door=null;return}
+  door=r;r.presence({tok:me,nm:myN||devName()||'Host'});
+  r.onPeers(ch=>{if(door!==r||role||ui!=='play'||!ch.peers.some(p=>p.presence&&p.presence.tok&&p.presence.tok!==me))return;
+    room=r;role='host';live=true;seats=[{tok:me,nm:myN||devName()||'Host',sd:mySq()?mySq().team:0}];peers=[];lob=null;tally={};gid=Date.now()%1e9;lastPub='';
+    const q=mySq();if(q)q.name=seats[0].nm;$('bMenu').setAttribute('aria-label','Leave');$('rc').textContent=r.code;listen('host');onPeers(ch)});
+}
+function shutDoor(){const r=door;door=null;if(r&&r!=='wait'&&r!==room)try{r.leave()}catch(e){}}
+function leaveQuiet(){const r=room;room=null;role=null;live=false;door=null;lob=null;seats=[];peers=[];if(r)try{r.leave()}catch(e){}}
+function leaveRoom(){live=false;shutDoor();const r=room;room=null;role=null;lob=null;seats=[];peers=[];if(r)try{r.leave()}catch(e){}if(/^#room-/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);show('menu')}
 function backToRoom(){room.emit('lobby',1);show('lobby');publish();drawLobby()}
 function onPeers(ch){
   peers=ch.peers;
@@ -810,14 +850,14 @@ function onPeers(ch){
       if(!s){const n0=seats.slice(0,4).filter(x=>x.sd===0).length,n1=seats.slice(0,4).length-n0;s={tok:t,nm:'',sd:n1<n0?1:0};seats.push(s)}
       let nm=cleanName(p.presence.nm)||'Guest';while(seats.some(o=>o!==s&&o.nm===nm))nm=nm.slice(0,10)+' '+(2+seats.indexOf(s));if(!s.nm||!s.nm.startsWith(nm.slice(0,8)))s.nm=nm;
       if((p.presence.sd===0||p.presence.sd===1)&&p.presence.sd!==s.ws){s.ws=s.sd=p.presence.sd;evenSides()}}
-    if(ch.joined.length&&ui==='play'&&!S.done)sendInit();
+    if(ui==='play')dropIn();if(ch.joined.length&&ui==='play'&&!S.done)sendInit();
     publish();
   }else{const h=peers.find(p=>p.presence&&p.presence.h===1);if(h&&h.presence.lb){lob=h.presence.lb;hostGone=false}else if(lob)hostGone=true}
   drawLobby();
 }
 function evenSides(){for(const t of [0,1]){const on=seats.slice(0,4).filter(s=>s.sd===t);while(on.length>2)on.pop().sd=1-t}}
 let lastPub='';
-function publish(){if(role!=='host'||!room)return;const lb={cfg:{...cfg},hn:myN||'Host',ph:ui==='play'?1:0,seats:seats.map(s=>[s.tok,s.nm,s.sd])},j=JSON.stringify(lb);if(j===lastPub)return;lastPub=j;room.presence({h:1,lb})}
+function publish(){if(role!=='host'||!room)return;const lb={cfg:{...cfg},hn:myN||devName()||'Host',ph:ui==='play'?1:0,seats:seats.map(s=>[s.tok,s.nm,s.sd])},j=JSON.stringify(lb);if(j===lastPub)return;lastPub=j;room.presence({h:1,lb})}
 function sendInit(){room.emit('init',{g:gid,pw:S.pw?1:0,mode:S.mode,level:S.level,diff:S.diff,time:S.time,fz:S.freeze,sq:S.squads.map(q=>[q.team,q.corner,q.n,q.col,q.name,q.tok||'',q.cpu?1:0]),k:S.kids.map(k=>[Math.round(k.x),Math.round(k.y),k.hp,k.st])})}
 function finishHost(){if(S.mode!=='coop'&&S.over.win>=0){const t={...tally};for(const s of S.squads)if(s.team===S.over.win)t[s.name]=(t[s.name]||0)+1;S.tt=t}room.emit('end',{g:gid,w:S.over.win,late:S.over.late?1:0,st:S.squads.map(q=>[q.hits,q.thr]),t:S.tt||tally})}
 function hostWatch(now){for(const q of S.squads){if(q.cpu||q.tok===me)continue;const a=now-(seenAt[q.tok]||0)>3000;if(a!==q.away){q.away=a;for(const k of S.kids)if(k.sq===q.i){k.held=k.chg=false;k.ch=0;k.m='wait';k.mt=.5}}}}
@@ -893,7 +933,7 @@ function modeArt(k,m){const c=k.getContext('2d'),g=c.createLinearGradient(0,116,
 else{put(40,50,.64,3,D,E,1);put(168,50,.64,2,-D,E,3);put(40,109,.64,1,D,-E,2);put(168,109,.64,0,-D,-E,0,.8)}}
 function drawLobby(){
   if(ui!=='lobby'||!room)return;const host=role==='host',c=host?cfg:lob&&lob.cfg,list=host?seats.map(s=>[s.tok,s.nm,s.sd]):lob?lob.seats:[],ok=room.connected();
-  $('lst').textContent=host?(ok?(list.length<2?'Send the code or the link. Friends show up below when they join.':list.length+' people here.'):'Reconnecting…'):!lob?(room.missing>2?'No game with that code yet. Check the code and that the host still has it open.':'Looking for the room…'):hostGone?'Lost the host. Trying to reconnect…':lob.ph?'A fight is under way. You’ll join the next one.':'You’re in. '+lob.hn+' starts the fight.';
+  $('lst').textContent=host?(ok?(list.length<2?'Send the code or the link. Friends show up below when they join.':list.length+' people here.'):'Reconnecting…'):!lob?(room.missing>2?'No game with that code yet. Check the code and that the host still has it open.':'Looking for the room…'):hostGone?'Lost the host. Trying to reconnect…':lob.ph?'A fight is under way. You’ll be in as soon as there is a spot.':'You’re in. '+lob.hn+' starts the fight.';
   const P=$('pls');P.textContent='';let n=[0,0];
   list.forEach((s,i)=>{const d=document.createElement('div'),a=document.createElement('i'),b=document.createElement('span'),e=document.createElement('em');d.className='pl';b.textContent=s[1]+(s[0]===me?' (you)':'');
     let col=0;if(c&&i<4)col=c.mode==='teams'?[[0,1],[3,2]][s[2]][Math.min(1,n[s[2]]++)]:c.mode==='ffa'?[0,3,1,2][i]:[0,1,2,4][i];
@@ -906,7 +946,7 @@ $('solo').onclick=()=>{audio();startSolo(1)};$('host').onclick=()=>{audio();open
 $('code').onkeydown=e=>{if(e.key==='Enter')openRoom('guest')};$('start').onclick=()=>{audio();startHost(1)};$('leave').onclick=leaveRoom;$('inv').onclick=e=>KoehlRoom.invite(room,e.currentTarget);
 $('nm').value=myN;$('nm').oninput=()=>{myN=cleanName($('nm').value);save()};
 const drawAim=()=>$('aim').querySelectorAll('button').forEach(b=>b.setAttribute('aria-checked',+b.dataset.v===aim));$('aim').onclick=e=>{const v=e.target.dataset.v;if(v!==undefined){aim=+v;save();drawAim()}};drawAim();
-addEventListener('resize',()=>{clearTimeout(layout.t);layout.t=setTimeout(()=>{layout();if(S)setView(vc)},120)});addEventListener('pagehide',()=>{if(room)try{room.leave()}catch(e){}});
+addEventListener('resize',()=>{clearTimeout(layout.t);layout.t=setTimeout(()=>{layout();if(S)setView(vc)},120)});addEventListener('pagehide',()=>{shutDoor();if(room)try{room.leave()}catch(e){}});
 function drawCtl(){
   const o=TOUCH?[['Right thumb','r'],['Left thumb','l'],['One touch','o']]:[['Hold on snow','r'],['One touch','o']],B=$('ctls');B.textContent='';if(!TOUCH&&ctrl==='l')ctrl='r';
   for(const [l,v] of o){const b=document.createElement('button');b.type='button';b.textContent=l;b.setAttribute('role','radio');b.setAttribute('aria-checked',ctrl===v);b.onclick=()=>{ctrl=v;padN=tipN=0;save();drawCtl()};B.append(b)}
@@ -920,6 +960,12 @@ function drawCtl(){
 GOODS.forEach((g,i)=>{const d=document.createElement('div'),a=document.createElement('canvas'),t=document.createElement('span'),b=document.createElement('b'),c=a.getContext('2d');a.width=a.height=96;c.translate(48,50);c.scale(1.75,1.75);goodArt(c,i);b.textContent=g[0];t.append(b,g[1]);d.append(a,t);$('goods').append(d)});
 drawCtl();show('menu');drawCfg();
 const hm=/^#room-([A-Za-z0-9]{4})$/.exec(location.hash);if(hm){$('code').value=hm[1].toUpperCase();if(window.KoehlRoom)openRoom('guest',hm[1])}
+/* tell the site what is going on here, so people can find each other (see /shared/koehl-live.js) */
+window.KoehlLive?.game(()=>{
+  if(role==='guest')return null;if(ui==='menu')return'menu';const r=room||door;if(!r||!r.code)return null;
+  const n=Math.max(1,peers.length);if(ui==='lobby')return{code:r.code,people:n,seats:4,doing:'wait'};
+  return{code:r.code,people:n,seats:S.over?4:Math.min(4,n+(S.mode==='coop'?Math.max(0,roomLeft())+spots().length:spots().length)),doing:n>1?'match':'cpu'};
+});
 requestAnimationFrame(frame);
 </script>
 </body></html>

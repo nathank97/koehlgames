@@ -57,7 +57,7 @@
         var hostId = 'koehl-' + game + '-' + code.toLowerCase();
         var opts = window.__PEER_OPTS || { debug: 0 };
         var H = {}, PH = [], CHS = [], conns = new Map(), roster = new Map(), myPres = {};
-        var myId = null, done = false, resolved = false, retryT = null, hostConn = null, open = false, lastList = [];
+        var myId = null, done = false, resolved = false, retryT = null, tryT = null, hostConn = null, open = false, lastList = [];
 
         function sender(peer) { return { peer: peer, isMe: peer === myId, sameTab: peer === myId, kind: 'viewer', guest: false, by: null }; }
         function list() {
@@ -113,7 +113,7 @@
           function gone() { if (conns.get(c.peer) === c) { conns.delete(c.peer); roster.delete(c.peer); hostRoster(); } }
           c.on('close', gone); c.on('error', gone);
         }
-        function retry() { clearTimeout(retryT); retryT = setTimeout(function () { if (!open && !done) guestConnect(); }, 3000); }
+        function retry() { clearTimeout(retryT); retryT = setTimeout(function () { if (!open && !done && !hostConn) guestConnect(); }, 1200); }
         function guestConnect() {
           if (done || peer.destroyed) return;
           var c = peer.connect(hostId, { reliable: true }); hostConn = c;
@@ -132,7 +132,9 @@
             if (hostConn !== c) return; hostConn = null; setConn(false);
             roster = new Map([[myId, Object.assign({}, myPres)]]); notify(); retry();
           }
-          c.on('close', gone); c.on('error', gone); retry();
+          c.on('close', gone); c.on('error', gone);
+          // one attempt gets 14 seconds. Starting over sooner kept people on slow networks out
+          clearTimeout(tryT); tryT = setTimeout(function () { if (open || done || hostConn !== c) return; hostConn = null; try { c.close(); } catch (e) {} guestConnect(); }, 14000);
         }
 
         function scoped(prefix) {
@@ -192,7 +194,7 @@
         peer.on('open', function () { if (role === 'host' && !open) setConn(true); });
         peer.on('error', function (e) {
           var t = (e && e.type) || 'error';
-          if (t === 'peer-unavailable') { if (role === 'guest') retry(); return; }
+          if (t === 'peer-unavailable') { if (role === 'guest' && !open) { hostConn = null; api.missing = (api.missing || 0) + 1; retry(); } return; }
           if (!resolved) { resolved = true; try { peer.destroy(); } catch (_) {} reject({ code: t === 'unavailable-id' ? 'code-taken' : t }); }
         });
         setTimeout(function () { if (!resolved) { resolved = true; try { peer.destroy(); } catch (_) {} reject({ code: 'timeout' }); } }, 15000);

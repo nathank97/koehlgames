@@ -31,6 +31,7 @@
 - The host sends the full state once a second, so nobody can drift out of step.
 - `room.js` is Propwash's room code plus a second channel that may drop a message but never waits (positions use it) and direct messages. Changes are marked ADDED.
 - A dropped player is noticed after 7 seconds of silence and the computer takes over. Coming back with the same browser gives them their spot back.
+- Dropping in (`door`, `adopt`, `alone` in `net.js`): a match against the computer opens a room in the background. When somebody joins, it becomes a hosted match and they take a computer's spot through `lateJoin`. When the last one leaves it is solo again and can pause.
 - `VERSION` in `config.js`: raise it when online messages change. Old and new copies then refuse to mix.
 
 ## Vehicles, big bombers and gunners

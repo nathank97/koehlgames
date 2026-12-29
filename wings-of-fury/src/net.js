@@ -41,17 +41,29 @@ export function feed(w, e, s, check) {
 }
 
 export class Net {
-  constructor(on) { this.on = on; this.room = null; this.role = ''; this.L = null; this.tok = ''; try { this.tok = localStorage.getItem('wof-tok') || ''; if (!this.tok) { this.tok = Math.random().toString(36).slice(2, 10); localStorage.setItem('wof-tok', this.tok); } } catch (e) { this.tok = Math.random().toString(36).slice(2, 10); } this.offs = []; this.game = null; this.q = []; this.ready = new Set(); this.sendT = 0; this.evT = 0; this.pingT = 0; this.ping = 0; this.pings = []; this.seen = new Map(); this.seenT = 0; this.got = false; }
+  constructor(on) { this.on = on; this.room = null; this.role = ''; this.L = null; this.tok = ''; try { this.tok = localStorage.getItem('wof-tok') || ''; if (!this.tok) { this.tok = Math.random().toString(36).slice(2, 10); localStorage.setItem('wof-tok', this.tok); } } catch (e) { this.tok = Math.random().toString(36).slice(2, 10); } this.offs = []; this.game = null; this.q = []; this.ready = new Set(); this.sendT = 0; this.evT = 0; this.pingT = 0; this.ping = 0; this.pings = []; this.seen = new Map(); this.seenT = 0; this.got = false; this.dr = null; this.hi = []; this.via = false; }
   get live() { return !!this.room; }
   get host() { return this.role === 'host'; }
   async open(role, code, me) {
     this.leave(); let room = null, err = null; for (let i = 0; i < (role === 'host' ? 4 : 1) && !room; i++) { try { room = await KoehlRoom.connect(role, role === 'host' ? KoehlRoom.newCode() : code, GAME); } catch (e) { err = e; if (!e || e.code !== 'code-taken') break; } } if (!room) throw err || { code: 'error' };
-    this.room = room; this.role = role; this.me = { ...me }; const o = this.offs; o.push(room.onDirect((d, p) => this.message(d, p)), room.onFast((b, p) => this.bytes(b, p)), room.onPeers(c => { if (this.host) for (const l of c.left) this.gone(l.peer); }), room.onConnection(up => { if (!up && !this.host && this.L) { this.lostT = setTimeout(() => { if (this.room === room && !room.connected()) this.on.lost('The host left or the connection dropped.'); }, 6000); } else if (up && !this.host) { clearTimeout(this.lostT); this.hello(); } }));
+    this.room = room; this.role = role; this.me = { ...me }; this.hook(room);
     if (this.host) { this.L = { cfg: { ...blankCfg(), ...(this.on.cfg || {}) }, seats: [{ pid: 'host', tok: this.tok, name: me.name, nation: me.nation, type: me.type, load: me.load, team: 0, ready: false }], playing: false, v: 1 }; this.on.lobby(this.L); }
     else { /* wait for the host to answer */ await new Promise((res, rej) => { const t0 = performance.now(), t = setInterval(() => { if (this.room !== room) { clearInterval(t); rej({ code: 'cancelled' }); } else if (this.L) { clearInterval(t); res(); } else if ((room.missing || 0) > 3) { clearInterval(t); rej({ code: 'no-room' }); } else if (performance.now() - t0 > 40000) { clearInterval(t); rej({ code: 'timeout' }); } }, 120); }).catch(e => { this.leave(); throw e; }); } return room;
   }
+  hook(room) { this.offs.push(room.onDirect((d, p) => this.message(d, p)), room.onFast((b, p) => this.bytes(b, p)), room.onPeers(c => { if (this.host) for (const l of c.left) this.gone(l.peer); }), room.onConnection(up => { if (!up && !this.host && this.L) { this.lostT = setTimeout(() => { if (this.room === room && !room.connected()) this.on.lost('The host left or the connection dropped.'); }, 6000); } else if (up && !this.host) { clearTimeout(this.lostT); this.hello(); } })); }
+  /* ------------------------------ dropping in ------------------------------
+   * A match against the computer quietly opens a room (the door, this.dr), so people on the site can see it and join. It stays an ordinary
+   * solo match until somebody says hi. Then it is hosted from here (adopt) and they get a computer's spot the way a late joiner does.
+   * When the last of them leaves, it goes back to being solo (alone). */
+  async door() {
+    if (!window.KoehlLive || this.room) return; if (this.dr) { this.knock(); return; } this.dr = 'wait'; const r = await KoehlLive.room(); if (this.dr !== 'wait' || this.room || !r) { if (r) r.leave(); if (this.dr === 'wait') this.dr = null; return; }
+    this.dr = r; r.onDirect((d, p) => { if (d && d.k === 'hi' && this.dr === r && !this.room) { this.hi.push([d, p]); this.knock(); } });
+  }
+  knock() { const o = !this.room && this.hi.length ? this.on.solo() : null; if (!o) return; this.adopt(o); const l = this.hi; this.hi = []; for (const [d, p] of l) this.message(d, p); }
+  adopt({ game, cfg, me }) { const w = game.world, e = w.player; this.room = this.dr; this.role = 'host'; this.via = true; this.me = { ...me }; e.pid = 'host'; e.name = me.name; /* alone it just says You */ this.L = { cfg: { ...cfg }, seats: [{ pid: 'host', tok: this.tok, ...me, team: e.team, ready: false }], playing: true, v: 1 }; this.ready.clear(); this.seen.clear(); this.hook(this.room); this.attach(game); game.net = this; game.solo = false; game.match.send = v => this.event(v); this.started = true; }
+  alone() { const g = this.game; this.offs.forEach(f => f()); this.offs = []; this.room = null; this.role = ''; this.L = null; this.game = null; this.via = false; this.q = []; this.ready.clear(); this.seen.clear(); if (g) { g.net = null; g.solo = true; if (g.match) g.match.send = () => { }; } }
   hello() { this.room.direct({ k: 'hi', v: VERSION, tok: this.tok, me: this.me }); }
-  leave() { const r = this.room; clearTimeout(this.lostT); this.offs.forEach(f => { try { f(); } catch (e) { } }); this.offs = []; this.room = null; this.L = null; this.role = ''; this.game = null; this.ready.clear(); this.seen.clear(); this.q = []; this.badVersion = false; if (r) try { r.leave(); } catch (e) { } }
+  leave() { const r = this.room, d = this.dr; this.dr = null; this.hi = []; this.via = false; if (d && d !== 'wait' && d !== r) try { d.leave(); } catch (e) { } clearTimeout(this.lostT); this.offs.forEach(f => { try { f(); } catch (e) { } }); this.offs = []; this.room = null; this.L = null; this.role = ''; this.game = null; this.ready.clear(); this.seen.clear(); this.q = []; this.badVersion = false; if (r) try { r.leave(); } catch (e) { } }
   mySeat() { return this.L && this.L.seats.find(s => this.host ? s.pid === 'host' : s.tok === this.tok); }
   publish() { if (!this.host) return; this.L.v++; this.room.direct({ k: 'lobby', L: this.L }); this.on.lobby(this.L); }
   /* change my own choices, or (host only) the match settings */
@@ -73,7 +85,7 @@ export class Net {
     }
   }
   unique(n, self) { let s = n || 'Player', i = 2; while (this.L.seats.some(q => q !== self && q.name === s)) s = n.slice(0, 11) + ' ' + i++; return s; }
-  gone(p) { const s = this.L && this.L.seats.find(q => q.pid === p); this.ready.delete(p); if (this.onReady) this.onReady(); if (!s) return; if (this.game && this.game.match && this.L.playing) { const e = this.game.world.ents.find(e => e && e.pid === p && e.human); if (e) { e.pid = null; e.lostTok = s.tok; this.game.match.leave(e.id, this.L.cfg.fill || this.game.world.ents.filter(q => q && q.team === e.team && !q.gone).length < 2); } } else this.on.say(s.name + ' left the room.'); this.L.seats = this.L.seats.filter(q => q !== s); this.publish(); }
+  gone(p) { const s = this.L && this.L.seats.find(q => q.pid === p); this.ready.delete(p); if (this.onReady) this.onReady(); if (!s) return; if (this.game && this.game.match && this.L.playing) { const e = this.game.world.ents.find(e => e && e.pid === p && e.human); if (e) { e.pid = null; e.lostTok = s.tok; this.game.match.leave(e.id, this.L.cfg.fill || this.game.world.ents.filter(q => q && q.team === e.team && !q.gone).length < 2); } } else this.on.say(s.name + ' left the room.'); this.L.seats = this.L.seats.filter(q => q !== s); this.publish(); if (this.via && this.L.playing && this.L.seats.length < 2) this.alone(); }
   /* somebody shows up while a match is on: give them their old spot, or a computer's */
   lateJoin(s) { const w = this.game.world, E = w.ents.filter(e => e && !e.human && !e.out), e = E.find(e => e.lostTok === s.tok) || E.find(e => e.gone) || E.find(e => e.bot); if (!e || w.over) return; if (e.lostTok !== s.tok) e.from = [e.k, e.d, e.downN, e.crashN, e.bombN, e.bombHitN]; /* taking over a computer: its score so far is not theirs */ e.pid = s.pid; s.team = e.team; this.game.match.take(e.id, { name: s.name, nation: s.nation }); e.pickN = s.nation; e.pickY = e.team === 0 && w.cfg.mode === 'base' || w.cfg.mode === 'dogfight' ? s.type : e.pickY; e.pickL = s.load === 'torp' ? 'torp' : 'std'; this.room.direct({ k: 'start', cfg: w.cfg, roster: w.ents.map(q => ({ name: q.name, nation: q.nation, type: q.type, team: q.team, human: q.human, bot: q.bot, diff: q.diff, from: q.from, load: q.pickL })), you: e.id }, s.pid); }
   /* ------------------------------ starting ------------------------------ */
@@ -82,13 +94,13 @@ export class Net {
   async everyone(ms = 25000) { const need = () => this.L.seats.filter(s => s.pid !== 'host' && !this.ready.has(s.pid)).length; if (need()) await new Promise(r => { const t = setTimeout(r, ms); this.onReady = () => { if (!need()) { clearTimeout(t); r(); } }; }); this.onReady = null; }
   attach(game) { this.game = game; this.q = []; this.synced = false; this.pings = []; this.got = false; const n = performance.now(); for (const k of this.seen.keys()) this.seen.set(k, n + 4000); }
   /* a dropped connection can take a minute to notice on its own, so go by silence instead */
-  silence() { const n = performance.now(); if (this.host) { for (const s of [...this.L.seats]) if (s.pid !== 'host' && this.ready.has(s.pid) && n - (this.seen.get(s.pid) || n) > 7000) { const p = s.pid; this.seen.delete(p); this.gone(p); this.room.drop(p); } } else if (n - (this.seen.get('host') || n) > 12000) this.on.lost('The host left or the connection dropped.'); }
+  silence() { const n = performance.now(), room = this.room; if (this.host) { for (const s of [...this.L.seats]) if (s.pid !== 'host' && this.ready.has(s.pid) && n - (this.seen.get(s.pid) || n) > 7000) { const p = s.pid; this.seen.delete(p); this.gone(p); room.drop(p); } } else if (n - (this.seen.get('host') || n) > 12000) this.on.lost('The host left or the connection dropped.'); }
   /* guests hold until the host says go */
   async first(ms = 40000) { const t = performance.now(); while (this.room && !this.got && performance.now() - t < ms) await new Promise(r => setTimeout(r, 60)); }
   loaded() { if (!this.host && this.room) this.room.direct({ k: 'loaded' }); }
   claim(c) { if (this.room) this.room.direct({ k: 'c', c }); }
   event(v) { this.q.push(v); }
-  backToRoom() { if (this.host) { this.L.playing = false; this.L.seats.forEach(s => { s.ready = false; }); this.room.direct({ k: 'back' }); this.publish(); } }
+  backToRoom() { if (this.host) { this.L.playing = false; this.via = false; this.L.seats.forEach(s => { s.ready = false; }); this.room.direct({ k: 'back' }); this.publish(); } }
 
   /* ------------------------------ every step ------------------------------ */
   tick(dt) {

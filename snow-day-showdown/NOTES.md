@@ -11,5 +11,6 @@ Snowball fight in the spirit of the late-90s browser classics, with its own name
 - Rules live between `SIM-START` and `SIM-END` with no page code, so they can be run in Node to check balance. Settings near the top: `CHARGE`, `MAXHP`, `STUN`, `LIMIT`, `WAVES`, `SKILL`.
 - Everyone sees their own side at the bottom right. The field is mirrored per player (`FLIP`, `vis`).
 - Online: the host runs the computer kids and the score. Each player moves their own kids and decides hits on them, so dodging has no lag. If someone drops for 3 seconds the computer plays for them until they return.
-- `room.js` is a copy of Propwash's room code, which fixes the 3-second rejoin problem in `/shared/koehl-room.js`.
+- Dropping in (`openDoor`, `dropIn`, `gSeat`): whoever shows up during a fight gets a computer squad, or three more kids on the players' side in `coop`. A fight against the computer opens a room in the background and becomes a hosted one (`live`) when somebody joins.
+- `room.js` is a copy of Propwash's room code. The shared one has the same slow-join fix since 2026-12-28.
 - Phones held upright: the field turns sideways by itself.

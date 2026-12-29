@@ -16,6 +16,9 @@
  * GET  /api/stats?replay=<id>             -> { replay: { name, me, time, data } or null }   the recorded run to race in that game
  * POST /api/stats { replay: { game, time, data } } -> keep the recording of the fastest run in a game, one per game. { ok: false } unless this
  *                                            device already has that time and nobody is faster. data is any text up to 64 KB; only the game reads it
+ * GET  /api/stats?rooms=1                 -> { rooms: [{ name, me, game, title, link, code, people, seats, doing }] }   matches with a free spot right now
+ * POST /api/stats { room: { game, code, people, seats, doing } } -> this device is in a match others can join. Send it again every 15 seconds or so: it drops
+ *                                            off the list after 45. people: 0 takes it off now. doing = cpu (against the computer), match or wait
  */
 const crypto = require('crypto');
 const GAMES = require('../../games.json');
@@ -26,6 +29,7 @@ const RESULTS = ['win', 'loss', 'draw', 'done']; // done = finished a run with n
 // Pairs that make a percentage: shots + hits, bombs + bombHits, drones + droneHits. level keeps the highest, time (milliseconds) the lowest, the rest add up.
 const LIMITS = { kills: 1e4, deaths: 1e4, shots: 1e5, hits: 1e5, downed: 1e4, crashed: 1e4, bombs: 1e4, bombHits: 1e4, drones: 1e4, droneHits: 1e4, level: 1e5, time: 864e5 };
 const REPLAY = 65536; // longest recording, in characters
+const DOING = ['cpu', 'match', 'wait'], FRESH = 45; // seconds a match stays on the list without a sign of life
 const COOKIE = 'kg_device', YEAR = 60 * 60 * 24 * 365;
 
 const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 20).trim();
@@ -45,6 +49,14 @@ function cleanReplay(p) {
   return typeof p.data === 'string' && p.data && p.data.length <= REPLAY && !p.data.includes('\u0000') ? { game: p.game, time: p.time, data: p.data } : null;
 }
 
+// a match other people can drop into. One per device
+function cleanRoom(r) {
+  if (!r || typeof r !== 'object' || !/^[A-Z0-9]{4}$/.test(r.code) || !GAMES.some(g => g.id === r.game && g.online)) return null;
+  const people = whole(r.people, 20), seats = whole(r.seats, 20); if (people === null || people && !seats) return null;
+  return { game: r.game, code: r.code, people, seats: seats || 0, doing: DOING.includes(r.doing) ? r.doing : 'match' };
+}
+const linkTo = (id, code) => { const g = GAMES.find(g => g.id === id); return '/' + id + '/' + (/^#[a-z-]+$/.test(g.joinHash || '') ? g.joinHash : '#room-') + code; };
+
 // rows per device and game -> one row per device, with its games inside
 function byDevice(rows) {
   const all = new Map();
@@ -56,14 +68,16 @@ function byDevice(rows) {
 }
 
 function makeHandler(query, schema) {
-  const D = schema + '.devices', R = schema + '.results', P = schema + '.replays';
+  const D = schema + '.devices', R = schema + '.results', P = schema + '.replays', O = schema + '.rooms';
   const SETUP = [
     `create schema if not exists ${schema}`,
     `create table if not exists ${D} (id serial primary key, key uuid unique not null, name text, created_at timestamptz not null default now())`,
     `create table if not exists ${R} (id uuid primary key, device_id int not null references ${D}(id) on delete cascade, game text not null, mode text not null default '',
       result text not null, rivals int not null default 0, stats jsonb not null default '{}', played_at timestamptz not null default now())`,
     `create index if not exists results_game on ${R} (game, device_id)`,
-    `create table if not exists ${P} (game text primary key, device_id int not null references ${D}(id) on delete cascade, time int not null, data text not null)`
+    `create table if not exists ${P} (game text primary key, device_id int not null references ${D}(id) on delete cascade, time int not null, data text not null)`,
+    `create table if not exists ${O} (device_id int primary key references ${D}(id) on delete cascade, game text not null, code text not null, people int not null,
+      seats int not null, doing text not null, seen_at timestamptz not null default now())`
   ];
   // The tables make themselves the first time they are missing.
   async function db(text, params) {
@@ -84,6 +98,11 @@ function makeHandler(query, schema) {
         if (q.me) {
           const [d] = key ? await db(`select name from ${D} where key = $1`, [key]) : [];
           return res.status(200).json({ known: !!d && d.name !== null, name: (d && d.name) || '' });
+        }
+        if (q.rooms) {
+          const open = await db(`select d.id, d.name, (d.key = $1::uuid) is true as me, o.game, o.code, o.people, o.seats, o.doing from ${O} o join ${D} d on d.id = o.device_id
+            where o.seen_at > now() - interval '${FRESH} seconds' and o.people < o.seats order by d.id limit 20`, [key]);
+          return res.status(200).json({ rooms: open.filter(r => GAMES.some(g => g.id === r.game)).map(({ id, name, ...r }) => ({ name: name || 'Device ' + id, ...r, title: GAMES.find(g => g.id === r.game).name, link: linkTo(r.game, r.code) })) });
         }
         if (q.replay) { // only while the run it came from is still on the board, so deleting a result takes its recording away too
           const [p] = await db(`select d.id, d.name, (d.key = $2::uuid) is true as me, p.time, p.data from ${P} p join ${D} d on d.id = p.device_id
@@ -119,13 +138,20 @@ function makeHandler(query, schema) {
           on conflict (game) do update set device_id = excluded.device_id, time = excluded.time, data = excluded.data returning time`, [p.game, p.time, p.data, key]) : [];
         return res.status(200).json({ ok: kept.length > 0 });
       }
+      const room = b.room === undefined ? null : cleanRoom(b.room); if (b.room !== undefined && !room) return res.status(400).json({ error: 'room' });
+      if (room && !room.people) { // over. The code is checked so a page that is closing cannot take down the match the next page just opened
+        if (key) await db(`delete from ${O} o using ${D} d where d.id = o.device_id and d.key = $1 and o.game = $2 and o.code = $3`, [key, room.game, room.code]);
+        return res.status(200).json({ ok: true });
+      }
       const naming = typeof b.name === 'string', match = b.match === undefined ? null : cleanMatch(b.match);
-      if (!naming && !match) return res.status(400).json({ error: 'match' });
+      if (!naming && !match && !room) return res.status(400).json({ error: 'match' });
 
       const id = key || crypto.randomUUID(), name = naming ? cleanName(b.name) : null;
       const [d] = await db(`insert into ${D} (key, name) values ($1, $2) on conflict (key) do update set name = coalesce(excluded.name, ${D}.name) returning id, name`, [id, name]);
       if (match) await db(`insert into ${R} (id, device_id, game, mode, result, rivals, stats) values ($1, $2, $3, $4, $5, $6, $7::jsonb) on conflict (id) do nothing`,
         [match.id, d.id, match.game, match.mode, match.result, match.rivals, JSON.stringify(match.stats)]);
+      if (room) await db(`insert into ${O} (device_id, game, code, people, seats, doing) values ($1, $2, $3, $4, $5, $6)
+          on conflict (device_id) do update set game = excluded.game, code = excluded.code, people = excluded.people, seats = excluded.seats, doing = excluded.doing, seen_at = now()`, [d.id, room.game, room.code, room.people, room.seats, room.doing]);
       const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(req.headers.host || '');
       res.setHeader('Set-Cookie', `${COOKIE}=${id}; Path=/; Max-Age=${YEAR}; HttpOnly; SameSite=Lax${local ? '' : '; Secure'}`);
       return res.status(200).json({ ok: true, name: d.name || '' });

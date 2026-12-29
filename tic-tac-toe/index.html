@@ -5,6 +5,7 @@
 <meta name="koehl-game" content="tic-tac-toe">
 <!-- Koehl Games: gives this page online play. In a Claude artifact this line is not needed. -->
 <script src="/shared/koehl-room.js"></script>
+<script src="/shared/koehl-live.js"></script>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Luckiest+Guy&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
 <style>
@@ -66,6 +67,8 @@ boardEl.addEventListener('click',e=>{const btn=e.target.closest('button[data-i]'
 $('#again').onclick=()=>commit({b:Array(9).fill(''),turn:'X'});
 $('#seats').addEventListener('click',e=>{const b=e.target.closest('button[data-s]');if(!b||b.disabled||!room)return;mySeat=mySeat===b.dataset.s?null:b.dataset.s;room.presence({seat:mySeat});render();});
 render();
+// Lets others see a room with a free seat, and shows you theirs
+window.KoehlLive?.game(()=>!room?'menu':room.role==='host'?{code:room.code,people:peers.length||1,seats:2,doing:peers.length>1?'match':'wait'}:null);
 // Online play: same code works in a Claude artifact and on Koehl Games.
 (async()=>{
   const use=window.claude&&window.claude.use;

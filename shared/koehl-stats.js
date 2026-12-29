@@ -79,7 +79,7 @@
     });
   }
 
-  window.KoehlStats = { match: match, rename: rename, ask: ask };
+  window.KoehlStats = { match: match, rename: rename, ask: ask, send: function (body) { return next(function () { return post(body); }); } }; // send: for koehl-live.js
 
   if (held.length) flush();
   // Ask for a name once. The answer is kept here to save a trip, and on the server in case this browser forgets.

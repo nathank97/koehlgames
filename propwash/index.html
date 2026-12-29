@@ -7,6 +7,7 @@
 <meta name="koehl-game" content="propwash">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <script src="/propwash/room.js"></script>
+<script src="/shared/koehl-live.js"></script>
 <script src="/shared/koehl-stats.js" defer></script>
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:ital,wght@0,500;0,600;0,700;1,800&family=VT323&display=swap" rel="stylesheet">
@@ -1505,20 +1506,21 @@ function makeRoster(people, cfg, solo) {
 }
 /* someone joined or left in the middle of a match: swap them with a computer */
 function patchRoster(people) {
-  const cfg = S.cfg, M = MATCH[cfg.match], teams = cfg.match === 'teams', fill = cfg.fill && cfg.match !== 'duel', here = new Set(people.map(p => p.id)); let R = S.roster.map(r => ({ ...r })), ch = false; const newCpu = () => { let n = 1; while (R.some(r => r.id === 'cpu' + n)) n++; return { id: 'cpu' + n, name: 'CPU ' + n, bot: 1 }; };
+  const cfg = S.cfg, M = MATCH[cfg.match], teams = cfg.match === 'teams', fill = cfg.live || cfg.fill && cfg.match !== 'duel', here = new Set(people.map(p => p.id)); let R = S.roster.map(r => ({ ...r })), ch = false; const newCpu = () => { let n = 1; while (R.some(r => r.id === 'cpu' + n)) n++; return { id: 'cpu' + n, name: 'CPU ' + n, bot: 1 }; };
   for (let i = R.length - 1; i >= 0; i--) if (!R[i].bot && !here.has(R[i].id)) { ch = true; if (fill) { const c = newCpu(); R[i] = { ...c, team: R[i].team, side: teams ? R[i].side : c.id }; } else R.splice(i, 1); }
   for (const p of people) { const have = R.find(r => r.id === p.id); if (have) { if (have.name !== p.name) { have.name = p.name; ch = true; } continue; } const k = R.findIndex(r => r.bot); if (k >= 0) { R[k] = { ...p, team: R[k].team, side: teams ? R[k].side : p.id }; ch = true; } else if (R.length < M.slots) { let t = 0; if (teams) t = R.filter(r => r.team === 0).length <= R.filter(r => r.team === 1).length ? 0 : 1; else while (R.some(r => r.team === t)) t++; R.push({ ...p, team: t, side: teams ? 't' + t : p.id }); ch = true; } }
-  if (ch) { S.rv++; applyRoster(R); }
+  if (ch) { if (S.cfg.live) news(S.roster, R); S.rv++; applyRoster(R); }
 }
+const news = (was, now) => { for (const p of now) if (!p.bot && p.id !== S.myId && !was.some(r => r.id === p.id)) { const me = now.find(r => r.id === S.myId); say(p.name + ' joined', me && me.side === p.side ? 'On your team' : 'Playing against you', 3); } for (const p of was) if (!p.bot && !now.some(r => r.id === p.id)) say(p.name + ' left', 'The computer took over', 2.5); };
 function applyRoster(R) {
-  S.roster = R; const ids = new Set(R.map(r => r.id)), running = S.state === 'play'; for (const [id, a] of S.all) if (!ids.has(id)) { a.dispose(); S.all.delete(id); S.bots.delete(id); }
+  S.roster = R; const ids = new Set(R.map(r => r.id)), running = S.state === 'play' || S.state === 'pause'; for (const [id, a] of S.all) if (!ids.has(id)) { a.dispose(); S.all.delete(id); S.bots.delete(id); }
   for (const r of R) { let a = S.all.get(r.id); if (!a) { a = new Actor(r.team, r.id === S.myId ? 'me' : r.bot && S.host ? 'bot' : 'net'); a.id = r.id; S.all.set(r.id, a); if (a.kind === 'bot') S.bots.set(r.id, new Bot(a)); if (a.kind === 'net') a.pos.set(0, -60, 0); a.side = r.side; if (running && a.kind !== 'net') respawn(a); } a.name = r.name; a.side = r.side; a.setTeam(r.team); }
   S.me = S.all.get(S.myId) || null; buildScore();
 }
 function beginMatch(R, mid, seed, gone = 0) {
   soundStart(); clearMatch(); ME.reset(); S.mid = mid; S.seed = seed; S.began = performance.now() - gone * 1000; S.score = {}; S.win = null; S.phase = 'play'; clearPrizes(); S.el = Math.max(0, gone - 3.4); applyRoster(R); placeAll(seed); S.cd = Math.max(0, 3.4 - gone); S.state = 'play'; show(null); lock(); hud();
 }
-function startSolo() { S.kind = 'solo'; S.host = true; S.myId = 'me'; S.cfg = { match: OPT.match, fill: true, diff: OPT.diff }; S.rv = 1; beginMatch(makeRoster([{ id: 'me', name: 'You' }], S.cfg, true), uid(), Math.random() * 1e9 | 0); }
+function startSolo() { S.kind = 'solo'; S.host = true; S.myId = openDoor(); S.cfg = { match: OPT.match, fill: true, diff: OPT.diff, live: 1 }; S.rv = 1; beginMatch(makeRoster([{ id: S.myId, name: 'You' }], S.cfg, true), uid(), Math.random() * 1e9 | 0); }
 function clearMatch() { for (const a of S.all.values()) a.dispose(); S.all.clear(); S.bots.clear(); S.me = null; S.roster = []; S.win = null; S.feedT = 0; $('lens').getContext('2d').clearRect(0, 0, 4000, 4000); $('lens').style.opacity = 0; BALLS.length = 0; clearPrizes(); $('say').classList.remove('on'); }
 function placeAll(seed) { // spread out across the course, teammates side by side. same answer on every screen
   const r = makeRng(seed), corners = r() < .5 ? [0, 1, 2, 3] : [2, 3, 0, 1], flip = r() < .5, sides = [...new Set(S.roster.map(x => x.side))]; if (flip) { const t = corners[0]; corners[0] = corners[1]; corners[1] = t; }
@@ -1585,7 +1587,7 @@ const clean = (s, n = 12) => String(s ?? '').replace(/[^\p{L}\p{N} ._'-]/gu, '')
 const onSite = () => !!window.KoehlRoom;
 const netErr = t => { $('netmsg').textContent = t; };
 let joining = false;
-addEventListener('pagehide', () => { try { S.room?.leave?.(); } catch (e) {} });
+addEventListener('pagehide', () => { try { shutDoor(); S.room?.leave?.(); } catch (e) {} });
 async function hostGame() { if (joining) return; joining = true; soundStart(); netErr('Opening a room...'); try { let room; for (let i = 0; i < 3 && !room; i++) { try { room = await KoehlRoom.connect('host', KoehlRoom.newCode(), 'propwash'); } catch (e) { if (e?.code !== 'code-taken') throw e; } } if (!room) throw {}; await enterRoom(room, 'host'); } catch (e) { netErr('Could not open a room. Check your internet and try again.'); } joining = false; }
 /* PRE: opened from an invite link, so the connection starts right away while the course is still loading */
 const PRE = { code: '', p: null }; { const q = /^#room-([A-Za-z0-9]{4})$/.exec(location.hash); if (q && onSite()) { PRE.code = q[1].toUpperCase(); PRE.p = KoehlRoom.connect('guest', PRE.code, 'propwash').then(r => { r.presence({ n: myName(), w: 1 }); return r; }, e => ({ failed: e })); } }
@@ -1599,14 +1601,27 @@ async function enterRoom(room, role) {
   S.room = room; S.role = role; S.kind = 'online'; S.phase = 'lobby'; S.mid = ''; S.cfg = { match: OPT.match, fill: OPT.fill === 'yes', diff: OPT.diff }; NET.clocks.clear(); NET.seen = role === 'guest'; NET.lost = 0; const meP = () => room.peers().find(p => p.sameTab) || room.peers().find(p => p.isMe); for (let i = 0; !meP() && i < 60; i++) await new Promise(r => setTimeout(r, 100)); S.myId = meP()?.peer || uid();
   if (!role) await new Promise(r => setTimeout(r, 1200)); S.jt = role === 'host' ? 1 : Math.max(Date.now(), ...room.peers().map(p => num(p.presence?.j) + 1)); room.presence({ j: S.jt, n: myName(), w: null })?.catch?.(() => {}); NET.un?.(); NET.on?.(); NET.un = room.onPeers(netPeers); NET.on = room.on('s', netMsg); netErr(''); S.state = 'lobby'; show('lobby'); netPeers();
 }
-const myName = () => clean(OPT.name) || 'Player';
+const myName = () => clean(OPT.name) || clean(window.KoehlLive?.name()) || 'Player';
+/* Dropping in. A match against the computer quietly opens a room (the door), so people on the site can see it and join. It stays
+   an ordinary solo match until somebody does, then it is hosted from here and they take over a computer (patchRoster). When the
+   last of them leaves it goes back to being solo. */
+const DOOR = { id: '', room: null, un: [] };
+function openDoor() {
+  if (!window.KoehlLive || !onSite()) return 'me'; if (DOOR.id) return DOOR.id; const code = KoehlRoom.newCode(), id = DOOR.id = 'koehl-propwash-' + code.toLowerCase();
+  KoehlLive.room(code).then(r => { if (!r) return; if (DOOR.id !== id || S.room) { r.leave(); return; } DOOR.room = r; r.presence({ j: 1, n: myName() }); DOOR.un = [r.onPeers(() => doorPeers(r)), r.on('s', m => { if (S.kind === 'solo') netMsg(m, true); })]; }); return id;
+}
+function doorPeers(r) { if (S.kind === 'solo' && DOOR.room === r && (S.phase === 'play' || S.phase === 'over') && r.peers().some(p => p.peer !== S.myId && typeof p.presence?.j === 'number')) goLive(r); }
+function goLive(r) { S.room = r; S.role = 'host'; S.kind = 'online'; S.jt = 1; S.hostId = S.myId; S.loading = []; NET.seen = false; NET.lost = 0; NET.gone = false; NET.n = 1; NET.t = NET.h = 0; NET.un = r.onPeers(netPeers); NET.on = r.on('s', netMsg); netPeers(); if (S.state === 'over') endButtons(); }
+function goSolo() { NET.un?.(); NET.on?.(); NET.un = NET.on = null; S.room = null; S.role = ''; S.kind = 'solo'; NET.clocks.clear(); if (S.state === 'over') endButtons(); }
+function shutDoor() { const r = DOOR.room; for (const f of DOOR.un) f(); DOOR.id = ''; DOOR.room = null; DOOR.un = []; if (r && r !== S.room) try { r.leave(); } catch (e) {} }
 function people() { const L = S.room.peers().filter(p => p.kind !== 'agent' && typeof p.presence?.j === 'number' && p.peer !== S.myId && !(S.host && S.phase !== 'lobby' && performance.now() - (NET.clocks.get(p.peer)?.last ?? 1e12) > 9000)).map(p => ({ id: p.peer, name: clean(p.presence.n) || 'Player', j: p.presence.j })); L.push({ id: S.myId, name: myName(), j: S.jt }); L.sort((a, b) => a.j - b.j || (a.id < b.id ? -1 : 1)); S.loading = S.room.peers().filter(p => p.presence?.w && p.peer !== S.myId).map(p => clean(p.presence.n) || 'Player'); const n = {}; for (const p of L) { const k = p.name; n[k] = (n[k] || 0) + 1; if (n[k] > 1) p.name = k + ' ' + n[k]; } return L; }
 function netPeers() {
   if (S.kind !== 'online' || !S.room) return; const L = people(); S.hostId = S.role === 'guest' ? L.find(p => p.j === 1)?.id : S.role === 'host' ? S.myId : L[0].id; S.host = S.hostId === S.myId; S.people = L.map(p => ({ id: p.id, name: p.name })); if (S.hostId) { NET.lost = 0; if (NET.gone) { NET.gone = false; say('', 'Back online', 1.5); } } else if (!NET.lost) { NET.lost = performance.now(); NET.gone = true; say('Connection lost', 'Trying to reconnect', 9); }
   if (S.host && (S.phase === 'play' || S.phase === 'over') && S.phase !== 'lobby') patchRoster(S.people); NET.t = 0; if (S.state === 'lobby') lobby();
+  if (S.cfg?.live && S.host && S.people.length < 2 && S.phase !== 'lobby' && !S.room.peers().some(p => p.peer !== S.myId && typeof p.presence?.j === 'number')) goSolo();
 }
-function hostStart() { if (!S.host) return; const R = makeRoster(S.people, S.cfg, false); if (new Set(R.map(r => r.side)).size < 2) return; S.rv++; beginMatch(R, uid(), Math.random() * 1e9 | 0); NET.t = 0; NET.h = 0; }
-function toLobby() { clearMatch(); S.phase = 'lobby'; S.mid = ''; S.state = 'lobby'; document.exitPointerLock?.(); show('lobby'); lobby(); NET.t = 0; NET.h = 0; }
+function hostStart() { if (!S.host) return; const R = makeRoster(S.people, S.cfg, !!S.cfg.live); if (new Set(R.map(r => r.side)).size < 2) return; S.rv++; beginMatch(R, uid(), Math.random() * 1e9 | 0); NET.t = 0; NET.h = 0; }
+function toLobby() { clearMatch(); if (S.cfg) S.cfg.live = 0; S.phase = 'lobby'; S.mid = ''; S.state = 'lobby'; document.exitPointerLock?.(); show('lobby'); lobby(); NET.t = 0; NET.h = 0; }
 function pack(a) { const d = a.drone; return { i: a.id, p: [r2(a.pos.x), r2(a.pos.y), r2(a.pos.z)], y: [r2(a.yaw), r2(a.face), r2(a.pitch)], s: a.stance, v: r2(a.speed), a: a.climb ? 2 : a.air > .16 ? 1 : 0, o: a.out ? 1 : 0, l: a.life, b: a.by, k: a.reload <= 0 ? 1 : 0, c: a.claims || 0, d: d.on ? [r2(d.p.x), r2(d.p.y), r2(d.p.z), r3(d.q.x), r3(d.q.y), r3(d.q.z), r3(d.q.w), r2(d.v.x), r2(d.v.y), r2(d.v.z), r2(d.out)] : 0, x: [a.crashN, ...a.crashP.map(r2)], w: [a.gun, a.aimT > 0 ? 1 : 0, a.back ? 1 : 0, a.rel > 0 ? 1 : 0], h: a.shotN ? [a.shotN, ...a.shot] : 0, z: a.minis.length ? a.minis.slice(-22).map(m => { const z = [m.id, r2(m.p.x), r2(m.p.y), r2(m.p.z), r1(m.v.x), r1(m.v.y), r1(m.v.z)]; if (m.tid) z.push(S.roster.findIndex(r => r.id === m.tid) + 1); return z; }) : 0, n: a.nades.length ? a.nades.slice(0, 3).map(n => [n.id, r2(n.p.x), r2(n.p.y), r2(n.p.z), n.fired]) : 0, g: a.takes.length ? a.takes : 0 }; }
 function netTick(dt) { // called once per frame, after everyone has moved
   if (!S.room || S.kind !== 'online') return; const T_ = performance.now(); if (NET.lost && T_ - NET.lost > 12000) { leaveRoom('The host left the game.'); return; }
@@ -1620,8 +1635,8 @@ function readHost(H) {
   const R = Array.isArray(H.R) ? H.R.slice(0, 4).filter(r => r && typeof r.id === 'string').map(r => ({ id: r.id.slice(0, 64), name: clean(r.name) || 'Player', bot: r.bot ? 1 : 0, team: clamp(num(r.team) | 0, 0, 3), side: String(r.side).slice(0, 64) })) : []; const mid = String(H.m).slice(0, 12);
   if (mid !== S.mid) { S.rv = num(H.v); beginMatch(R, mid, num(H.s) | 0, clamp(num(H.e), 0, 9999)); } else if (num(H.v) !== S.rv) { S.rv = num(H.v); applyRoster(R); } S.score = {}; for (const k of Object.keys(H.k || {}).slice(0, 6)) S.score[k] = clamp(num(H.k[k]) | 0, 0, 99); if (Math.abs(num(H.l) - S.el) > .4) S.el = num(H.l); if (Array.isArray(H.r)) { const top = S.crateN; S.crates = H.r.slice(0, 6).filter(q => arr(q, 4)).map(q => ({ id: q[0], x: q[1], z: q[2], b: q[3] })); for (const q of S.crates) S.crateN = Math.max(S.crateN, q.id); if (S.crateN > top) crateNews(); } if (Array.isArray(H.a)) for (const q of H.a.slice(-8)) if (Array.isArray(q) && !S.awSeen.has(q[0])) { S.awSeen.add(q[0]); if (q[1] === S.myId && S.me && S.me.takes.includes(q[0])) grant(S.me, clamp(num(q[2]) | 0, 0, PRIZE.length - 1)); } if (H.w && !S.win) { S.win = String(H.w); S.phase = 'over'; S.overT = 2.6; }
 }
-function netMsg(m) {
-  if (m.sameTab || (m.isMe && m.peer === S.myId) || S.kind !== 'online') return; const D = m.data; if (!D || typeof D !== 'object') return; const now = performance.now(), t = num(D.t), k = NET.clocks.get(m.peer) || { off: now - t }, d = now - t; k.last = now; k.off = d < k.off || d - k.off > 3000 ? d : k.off + (d - k.off) * .004; NET.clocks.set(m.peer, k); // the sender's clock, so uneven delivery does not show up as stutter
+function netMsg(m, early) {
+  if (m.sameTab || (m.isMe && m.peer === S.myId) || S.kind !== 'online' && !early) return; const D = m.data; if (!D || typeof D !== 'object') return; const now = performance.now(), t = num(D.t), k = NET.clocks.get(m.peer) || { off: now - t }, d = now - t; k.last = now; k.off = d < k.off || d - k.off > 3000 ? d : k.off + (d - k.off) * .004; NET.clocks.set(m.peer, k); // the sender's clock, so uneven delivery does not show up as stutter
   if (D.H && m.peer === S.hostId && !S.host) readHost(D.H); if (D.m !== S.mid || !Array.isArray(D.A)) return; for (const p of D.A.slice(0, 4)) { if (!p || (p.i !== m.peer && !(m.peer === S.hostId && /^cpu\d+$/.test(p.i)))) continue; const f = S.all.get(p.i); if (f && f.kind === 'net') { f.clock = k; netApply(f, p, t / 1000); } }
 }
 function netApply(f, p, t) {
@@ -1638,7 +1653,7 @@ function netMove(f, dt) {
   const b = f.buf; if (!b?.length) return; const t = (S.now - f.clock.off) / 1000 - .1; let i = b.length - 1; while (i > 0 && b[i - 1].t > t) i--; const B = b[i], A = b[Math.max(0, i - 1)], k = B.t > A.t ? clamp((t - A.t) / (B.t - A.t), 0, 1 + .15 / (B.t - A.t)) : 1, jump = Math.hypot(B.p[0] - A.p[0], B.p[2] - A.p[2]) > 6, L = (a, c) => jump ? c : lerp(a, c, k), ox = f.pos.x, oy = f.pos.y, oz = f.pos.z; f.pos.set(L(A.p[0], B.p[0]), L(A.p[1], B.p[1]), L(A.p[2], B.p[2])); if (f.climb) f.cph += clamp(f.pos.y - oy, -.3, .3) * CLIMBK; f.vel.set(clamp((f.pos.x - ox) / dt, -9, 9), 0, clamp((f.pos.z - oz) / dt, -9, 9)); const s = clamp(k, 0, 1); f.yaw = A.y[0] + angDiff(A.y[0], B.y[0]) * s; f.face += angDiff(f.face, B.y[1]) * (1 - Math.exp(-14 * dt)); f.pitch = lerp(A.y[2], B.y[2], s); f.speed = damp(f.speed, f.netSpeed || 0, 12, dt); f.feet(dt); netMinis(f, A, B, s, dt);
   if (f.drone.on && B.d) { const D = f.drone, a = A.d || B.d, c = B.d, far = Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]) > 8, m = (x, y) => far ? y : lerp(x, y, k); D.prev.copy(D.p); D.p.set(m(a[0], c[0]), m(a[1], c[1]), m(a[2], c[2])); D.q.set(a[3], a[4], a[5], a[6]).slerp(_qa.set(c[3], c[4], c[5], c[6]), s).normalize(); D.v.set(c[7], c[8], c[9]); D.out = clamp(c[10], 0, 1); D.t += dt; }
 }
-function leaveRoom(msg = '') { NET.un?.(); NET.on?.(); NET.un = NET.on = null; const r = S.room; S.room = null; NET.lost = 0; NET.gone = false; if (r) { try { r.presence({ j: null, n: null })?.catch?.(() => {}); } catch (e) {} if (r.leave) try { r.leave(); } catch (e) {} } S.kind = ''; S.role = ''; S.host = true; clearMatch(); S.phase = ''; S.mid = ''; document.exitPointerLock?.(); S.state = 'menu'; if (location.hash) history.replaceState(null, '', location.pathname); show(msg ? 'net' : 'menu'); netErr(msg); }
+function leaveRoom(msg = '') { shutDoor(); NET.un?.(); NET.on?.(); NET.un = NET.on = null; const r = S.room; S.room = null; NET.lost = 0; NET.gone = false; if (r) { try { r.presence({ j: null, n: null })?.catch?.(() => {}); } catch (e) {} if (r.leave) try { r.leave(); } catch (e) {} } S.kind = ''; S.role = ''; S.host = true; clearMatch(); S.phase = ''; S.mid = ''; document.exitPointerLock?.(); S.state = 'menu'; if (location.hash) history.replaceState(null, '', location.pathname); show(msg ? 'net' : 'menu'); netErr(msg); }
 
 /* ============ cameras, picture, on-screen info ============ */
 let post, rt, dynScale = 1;
@@ -1727,13 +1742,14 @@ const SHEETS = ['menu', 'net', 'lobby', 'pause', 'end'];
 function show(id) { for (const s of SHEETS) $(s).hidden = s !== id; $('hud').hidden = !!id && id !== 'pause' && id !== 'end'; $('touch').hidden = !isTouch || !!id; document.body.classList.toggle('playing', !id); if (id) $(id).scrollTop = 0; if (renderer && rt) size(); if (!id && rot && !S.turned) { S.turned = true; say('', 'Turn your phone sideways', 3); } }
 function pause() { if (S.state !== 'play') return; S.state = 'pause'; $('quit').textContent = S.kind === 'online' ? 'Leave the game' : 'Main menu'; show('pause'); document.exitPointerLock?.(); }
 function resume() { if (S.state !== 'pause') return; S.state = 'play'; show(null); lock(); }
-function toMenu() { if (S.kind === 'online') return leaveRoom(); document.exitPointerLock?.(); S.kind = ''; clearMatch(); S.state = 'menu'; show('menu'); }
+function toMenu() { if (S.kind === 'online') return leaveRoom(); document.exitPointerLock?.(); shutDoor(); S.kind = ''; clearMatch(); S.phase = ''; S.state = 'menu'; show('menu'); }
 function finish() {
   S.state = 'over'; document.exitPointerLock?.(); const k = S.win, L = S.roster.filter(r => r.side === k), mine = S.me?.side === k, teams = S.cfg.match === 'teams'; $('endT').textContent = mine ? (teams ? 'Your team wins' : 'You win') : sideName(k) + (teams ? ' wins' : ' wins'); $('end').style.background = TEAM[L[0]?.team || 0].hex; const box = $('endS'); box.textContent = '';
   for (const q of [...new Set(S.roster.map(r => r.side))].sort((a, b) => (S.score[b] || 0) - (S.score[a] || 0))) { const d = document.createElement('div'), n = document.createElement('span'), v = document.createElement('b'); n.textContent = teams ? S.roster.filter(r => r.side === q).map(r => r.name).join(' + ') : sideName(q); v.textContent = String(S.score[q] || 0); d.append(n, v); box.append(d); }
-  const h = S.kind === 'solo' || S.host; $('again').hidden = !h; $('endLobby').hidden = S.kind !== 'online' || !S.host; $('endWait').hidden = h; $('endQuit').textContent = S.kind === 'online' ? 'Leave the game' : 'Main menu'; show('end');
+  endButtons(); show('end');
   const m = S.me; if (m) window.KoehlStats?.match({ result: mine ? 'win' : 'loss', mode: S.cfg.match, rivals: S.roster.filter(r => !r.bot && r.side !== m.side).length, stats: { kills: teams ? m.tagN || 0 : S.score[m.side] || 0, deaths: m.taken, shots: m.shotN || 0, hits: Math.min(m.hitN || 0, m.shotN || 0), downed: m.downN || 0, crashed: m.wreckN || 0, drones: (m.flyN || 0) + (m.miniN || 0), droneHits: m.droneHit || 0 } });
 }
+function endButtons() { const h = S.kind === 'solo' || S.host; $('again').hidden = !h; $('endLobby').hidden = S.kind !== 'online' || !S.host; $('endWait').hidden = h; $('endQuit').textContent = S.kind === 'online' ? 'Leave the game' : 'Main menu'; }
 function again() { if (S.kind === 'solo') startSolo(); else hostStart(); }
 function lobby() { // the waiting room
   const c = S.cfg, h = S.host, code = S.room?.code; $('lbCode').hidden = !code; if (code) $('lbCodeT').textContent = code; $('lbHost').hidden = !h; $('lbStart').hidden = !h; $('lbInfo').textContent = h ? '' : `Waiting for the host to start. Match: ${MATCH[c.match].name}, first to ${MATCH[c.match].win}.`; $('lbFillRow').hidden = $('lbFill').hidden = c.match === 'duel';
@@ -1794,7 +1810,13 @@ async function boot() {
   const q = /^#room-([A-Za-z0-9]{4})$/.exec(location.hash); if (q && onSite()) { show('net'); $('code').value = q[1].toUpperCase(); joinGame(q[1]); }
 }
 function fail(t) { $('loadT').textContent = t; $('bar').parentElement.hidden = true; }
-window.__pw = { S, OPT, get SOLIDS() { return SOLIDS; }, HIDES, SPAWNS, sim, frame, BALLS, GUNS, PRIZE, LADDERS, WINDOWS, WOODS, TREEPOS, COVER, hunter, homeKey, aimSun, STRIKE, clearLine, F_ALL, launchBalls, CR, LOC, grant, crateH, strike, nadeKey, aimPoint, rotated: () => rot, camera: () => camera, scene: () => scene, renderer: () => renderer, groundH, raycast, RAY, V3, ME, KEY, NAV: () => NAV, startSolo, makeRoster, NET, SND, launchKey, findPath, Figure, anyHit, drawFrame, viewCam, sounds, hud, bot: () => [...S.bots.values()][0], hostStart, tags, post: () => post, INDOOR, size };
+/* tell the site what is going on here, so people can find each other (see /shared/koehl-live.js) */
+window.KoehlLive?.game(() => {
+  if (S.state === 'load') return null; if (!S.kind) return joining || S.room ? null : 'menu'; const r = S.room || DOOR.room; if (!r?.code || !S.host) return null;
+  const n = S.kind === 'online' ? (S.people || []).length || 1 : 1; if (S.phase === 'lobby') return { code: r.code, people: n, seats: MATCH[S.cfg.match].slots, doing: 'wait' };
+  const cpu = S.roster.filter(q => q.bot).length, open = S.cfg.live ? 0 : MATCH[S.cfg.match].slots - S.roster.length; return { code: r.code, people: n, seats: n + cpu + open, doing: n > 1 ? 'match' : 'cpu' };
+});
+window.__pw = { S, DOOR, OPT, get SOLIDS() { return SOLIDS; }, HIDES, SPAWNS, sim, frame, BALLS, GUNS, PRIZE, LADDERS, WINDOWS, WOODS, TREEPOS, COVER, hunter, homeKey, aimSun, STRIKE, clearLine, F_ALL, launchBalls, CR, LOC, grant, crateH, strike, nadeKey, aimPoint, rotated: () => rot, camera: () => camera, scene: () => scene, renderer: () => renderer, groundH, raycast, RAY, V3, ME, KEY, NAV: () => NAV, startSolo, makeRoster, NET, SND, launchKey, findPath, Figure, anyHit, drawFrame, viewCam, sounds, hud, bot: () => [...S.bots.values()][0], hostStart, tags, post: () => post, INDOOR, size };
 boot().catch(e => { console.error(e); fail('Something went wrong while loading. Reload the page to try again.'); });
 
 </script>

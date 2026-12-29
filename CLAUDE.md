@@ -8,18 +8,20 @@ A static website (no build step) plus one small service for stats, on Vercel: ht
 - `games.json` — one entry per game (see format below).
 - `<game-id>/index.html` — each game, one folder, preferably one self-contained HTML file (inline CSS/JS).
 - `shared/koehl-stats.js` + `api/stats.js` + `stats/index.html` — stats for every game, kept per device (see Stats below).
+- `shared/koehl-live.js` — who is playing right now, and joining their match (see Joining below). Every online game uses it.
 - `shared/koehl-room.js` (+ `shared/peerjs.min.js`) — online play for all games. Changing it affects every game: test at least Grub Wars and Tic-Tac-Toe online after any change.
 
 ## Adding a game
 1. Folder name = game id: lowercase letters, digits, hyphens (e.g. `space-race`). Put the game at `<id>/index.html`.
 2. In `<head>` add `<meta name="koehl-game" content="<id>">` and, if it plays online, `<script src="/shared/koehl-room.js"></script>`.
 3. Record stats: add `<script src="/shared/koehl-stats.js" defer></script>` in `<head>` and one call where a match ends (see Stats below).
-4. Add a "← All Koehl Games" link to `/` somewhere unobtrusive.
-5. Add to `games.json`:
+4. If it plays online, let people drop into a match that is already going (see Joining below).
+5. Add a "← All Koehl Games" link to `/` somewhere unobtrusive.
+6. Add to `games.json`:
    `{"id":"<id>","name":"Space Race","description":"One sentence.","players":"2–4","online":true,"joinHash":"#room-","by":"<who added it>","added":"YYYY-MM-DD"}`
    `joinHash` is `#room-` for games using the standard online panel; only Grub Wars uses `#join-`.
-6. Only edit your own game folder plus `games.json`. Ask before changing someone else's game or `shared/`.
-7. `git pull --rebase` before pushing, so you don't overwrite the other person's work.
+7. Only edit your own game folder plus `games.json`. Ask before changing someone else's game or `shared/`.
+8. `git pull --rebase` before pushing, so you don't overwrite the other person's work.
 
 ## Online play — use the artifact room API
 Write online games against the same API Claude artifacts use, so one file works both as a Claude artifact and here:
@@ -36,6 +38,22 @@ On this site `claude.use('room')` shows a "Play online" panel (Host / Join code 
 Supported: `emit, on, presence, peers, onPeers, connected, onConnection, join, leave`. Every other capability (`db`, `user`, `sample`, …) resolves `null` here — the game must still work without them.
 Games that need their own lobby can call `KoehlRoom.connect('host'|'guest', CODE, '<id>')` directly (see Grub Wars).
 Topology: the host relays everything; when the same game state matters, let one side (usually the host or whoever made the last move) send the full state and give it a version number so late or repeated messages are ignored. When someone joins late, re-send the current state from `onPeers` `joined`.
+
+## Joining — nobody should be stuck playing the computer alone
+Nathan's rule: when somebody is already playing, everyone else sees it on the home page and on every game's menu, and can join with one tap. This covers matches against the computer too. `shared/koehl-live.js` has the full instructions at the top. In short:
+```html
+<script src="/shared/koehl-live.js"></script>   <!-- after the room script, no defer -->
+```
+```js
+window.KoehlLive?.game(() => onMenu ? 'menu' : hosting ? { code, people, seats, doing } : null);   // asked every second
+const room = await window.KoehlLive?.room();     // when a match against the computer starts. null = not possible, play on
+```
+- The match stays an ordinary solo match (it can still pause) until somebody shows up in `room.onPeers`. Then it becomes a hosted one and they take over a computer player as it stands. When they leave, the computer takes the spot back. When the last one leaves it is solo again.
+- `seats` counts every spot the computer holds. A match is listed only while `people < seats`.
+- A game must join by itself when opened with its invite link. Use `KoehlLive.name()` when the player has not typed a name in your game.
+- Leave the room when the player goes back to the menu.
+- Tic-Tac-Toe has no computer player, so only its hosted rooms show up.
+- The list is one small table in the stats database. Pages stop asking when hidden or untouched for 10 minutes, so the free database can sleep. Keep it that way: Neon's Free plan allows about 400 hours of awake time a month.
 
 ## Stats — one call when a match ends
 ```js

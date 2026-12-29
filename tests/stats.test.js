@@ -83,3 +83,16 @@ test('the fastest runs, one row each, whoever drove them', async () => {
   for (let i = 0; i < 12; i++) await run(c, 210000 + i * 1000); const m = await top(c, 10); assert.equal(m.length, 10); assert.equal(m[9].time, 216000); assert.match(m[3].name, /^Device \d+$/); assert.equal((await top(c, 'x')).length, 10); assert.equal((await top(c, 1)).length, 1);
   assert.equal((await a.board('game=' + game)).filter(r => r.time).length, 3); // the one-row-per-device board is unchanged
 });
+test('who is playing right now, and how to join them', async () => {
+  const a = device(), b = device(), c = device(), put = (d, r) => d.call('', { room: { game: 'grub-wars', code: 'ABCD', people: 1, seats: 2, doing: 'cpu', ...r } }), list = d => d.call('?rooms=1').then(r => r.rooms);
+  assert.deepEqual(await list(a), []); assert.equal((await put(c, { people: 0 })).ok, true); assert.equal(c.set, undefined); // closing something that was never open makes no new device
+  await a.name('Ann'); await put(a); assert.deepEqual(await list(b), [{ name: 'Ann', me: false, game: 'grub-wars', code: 'ABCD', people: 1, seats: 2, doing: 'cpu', title: 'Grub Wars', link: '/grub-wars/#join-ABCD' }]); assert.equal((await list(a))[0].me, true);
+  await put(a, { game: 'propwash', code: 'WXYZ', seats: 4, doing: 'odd' }); const [r, ...more] = await list(b); assert.equal(more.length, 0); assert.equal(r.link, '/propwash/#room-WXYZ'); assert.equal(r.doing, 'match'); // one per device
+  await put(a, { game: 'propwash', code: 'WXYZ', people: 4, seats: 4 }); assert.deepEqual(await list(b), []); // full
+  await put(a, { game: 'propwash', code: 'WXYZ', people: 2, seats: 4 }); await put(b, { game: 'propwash', code: 'WXYZ', people: 0 }); assert.equal((await list(b)).length, 1); // nobody can close another device's match
+  await put(a, { people: 0 }); assert.equal((await list(b)).length, 1); await put(a, { game: 'propwash', code: 'WXYZ', people: 0 }); assert.deepEqual(await list(b), []); // an old page closing late changes nothing
+  await put(b); assert.match((await list(a))[0].name, /^Device \d+$/); await S.query("update test.rooms set seen_at = now() - interval '46 seconds'"); assert.deepEqual(await list(a), []); // gone quiet
+  for (const bad of [{ game: 'million-dollar-run' }, { game: 'nope' }, { code: 'AB' }, { code: '"><b>' }, { people: 'x' }, { people: 1, seats: 0 }]) assert.equal((await put(a, bad)).status, 400);
+  assert.equal((await a.call('', { room: { game: 'grub-wars', code: 'ABCD', people: 1, seats: 2 } }, { origin: 'https://elsewhere.example' })).status, 403);
+  assert.equal((await a.board()).length > 0, true);
+});

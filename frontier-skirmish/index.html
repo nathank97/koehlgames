@@ -6,6 +6,7 @@
 <title>Frontier Skirmish</title>
 <meta name="koehl-game" content="frontier-skirmish">
 <script src="/shared/koehl-room.js"></script>
+<script src="/shared/koehl-live.js"></script>
 <script src="/shared/koehl-stats.js" defer></script>
 <link href="https://fonts.googleapis.com/css2?family=IM+Fell+English+SC&family=Libre+Franklin:wght@500;700&display=swap" rel="stylesheet">
 <style>
@@ -135,7 +136,7 @@ const cv=$('cv'),ctx=cv.getContext('2d');
 let S=1,OX=0,OY=0,dpr=1,bg=null;
 let mode='menu',units=[],proj=[],fx=[],corpses=[],sel=new Set(),time=0,marker=null,box=null,nextId=1,recent=[],shotId=1,ended=false,winner=-2;
 let mySlot=0,myTeam=0,flip=false,roster=[],pF='cont',myName='',mySide=0;
-let room=null,roomTried=false,roomDone=false,peersC=[],myPeer=null,hostH=0,hostPeer=null,leftH=0,lastSnapK=-1,lastSnapAt=0,firstSnap=true,cmdRing=[],cmdQ=0,lastQ={},sendT=0,missing={},dmap=new Map(),seen=new Set();
+let room=null,roomTried=false,roomDone=false,peersC=[],myPeer=null,hostH=0,hostPeer=null,leftH=0,lastSnapK=-1,lastSnapAt=0,firstSnap=true,cmdRing=[],cmdQ=0,lastQ={},sendT=0,missing={},dmap=new Map(),seen=new Set(),door=null,live=false;
 const vx=x=>flip?W-x:x,vy=y=>flip?H-y:y;
 const clean=s=>String(s||'').replace(/[^\p{L}\p{N} ._'-]/gu,'').trim().slice(0,14);
 
@@ -362,6 +363,7 @@ function cmd(c){
 }
 function onRoom(ch){
   peersC=ch.peers;const me=peersC.find(p=>p.sameTab);if(me)myPeer=me.peer;
+  if(mode==='host')lateJoin();
   if(mode==='lobby'||mode==='host'){
     const hosts=peersC.filter(p=>!p.sameTab&&p.presence&&p.presence.h&&p.presence.h!==leftH&&p.presence.st&&p.presence.st.w===-2&&Array.isArray(p.presence.st.p)&&p.presence.st.p.some(r=>r[0]===myPeer));
     if(hosts.length){hosts.sort((a,b)=>a.presence.h-b.presence.h||(a.peer<b.peer?-1:1));const hp=hosts[0];
@@ -369,14 +371,39 @@ function onRoom(ch){
   if(mode==='client'){const hp=peersC.find(p=>p.peer===hostPeer);if(hp&&hp.presence)applySnap(hp.presence.st)}
   if(mode==='lobby')renderLobby();
 }
-function pushMe(){if(room)room.presence({nm:myName||'Soldier',fac:pF,side:mySide,lob:mode==='lobby'?1:0}).catch(()=>{})}
+/* Dropping in: whoever shows up while a battle is on gets an army the computer runs, as it stands right now.
+   A battle against the computer quietly opens a room (the door) so people on the site can see it and join. It stays
+   an ordinary solo battle until somebody does. */
+const cpuArmies=()=>[...new Set(units.filter(u=>u.own<0&&u.hp>0).map(u=>u.own))].sort((a,b)=>a-b);
+function lateJoin(){
+  if(ended)return;
+  for(const p of peersC){if(p.sameTab||!p.presence||p.presence.lob!==1||roster.some(r=>r[0]===p.peer&&!r.gone))continue;
+    const a=cpuArmies();if(!a.length)return;const nm=clean(p.presence.nm)||'Soldier',own=a[0],mine=units.filter(u=>u.own===own),slot=Math.max(-1,...roster.map(r=>r[1]))+1;
+    for(const u of mine){u.own=slot;u.charge=false;u.order='idle';u.tgt=null}
+    const ring=p.presence.cmd;lastQ[p.peer]=Array.isArray(ring)?Math.max(0,...ring.map(c=>+c.q||0)):0;missing[p.peer]=0;
+    roster=roster.filter(r=>r[0]!==p.peer);roster.push([p.peer,slot,nm,mine[0].fk,mine[0].team]);sendT=0;
+    toast(nm+' joined '+(mine[0].team===myTeam?'your side!':'the other side!'))}
+}
+function toast(t){const h=$('hint');h.textContent=t;h.style.opacity=1;clearTimeout(h._t);h._t=setTimeout(()=>{h.style.opacity=0;setTimeout(()=>{if(h.textContent===t)h.textContent=HINT},700)},4000)}
+const HINT=$('hint').textContent;
+async function openDoor(){
+  if(!window.KoehlLive||door||room)return;
+  door='wait';const r=await KoehlLive.room();if(door!=='wait'||mode!=='solo'||room||!r){if(r)r.leave();if(door==='wait')door=null;return}
+  door=r;r.presence({nm:myName||KoehlLive.name()||'Soldier',fac:pF,side:0,lob:0});
+  r.onPeers(ch=>{if(door!==r||mode!=='solo')return;if(!ch.peers.some(p=>!p.sameTab&&p.presence&&p.presence.lob===1))return;
+    const me=ch.peers.find(p=>p.sameTab);if(!me)return;myPeer=me.peer;room=r;live=true;roomTried=roomDone=true;roomCode=r.code;joinAt=performance.now();
+    roster=[[myPeer,0,clean(myName||KoehlLive.name())||'Soldier',pF,0]];lastQ={};missing={};mode='host';hostH=Date.now();sendT=0;
+    room.presence({h:hostH,cmd:null}).catch(()=>{});room.onPeers(onRoom);room.onConnection(()=>{if(mode==='lobby')renderLobby()});onRoom(ch)});
+}
+function shutDoor(){const r=door;door=null;if(r&&r!=='wait'&&r!==room)r.leave()}
+function pushMe(){if(room)room.presence({nm:myName||(window.KoehlLive&&clean(KoehlLive.name()))||'Soldier',fac:pF,side:mySide,lob:mode==='lobby'?1:0}).catch(()=>{})}
 /* Online rooms use the Koehl Games shared room (/shared/koehl-room.js). The room creator is the
    hub: every player's presence goes through it and the full list comes back out. */
 const GAME_ID='frontier-skirmish';let roomCode='',joinErr='',joinAt=0;
 async function openRoom(create,given){
   const code=create?KoehlRoom.newCode():String(given||$('code').value||'').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
   if(!create&&code.length!==4){joinErr='Enter the 4-letter room code.';renderLobby();return}
-  joinErr='';roomTried=true;roomDone=false;renderLobby();
+  joinErr='';roomTried=true;roomDone=false;shutDoor();renderLobby();
   try{if(!window.KoehlRoom)throw{code:'load-failed'};room=await KoehlRoom.connect(create?'host':'guest',code,GAME_ID)}catch(e){room=null;roomTried=false;const c=e&&e.code;
     if(c==='code-taken'&&create)return openRoom(true);
     joinErr=c==='load-failed'?'Could not load online play. Check your internet.':'Connection failed. Try again.';renderLobby();return}
@@ -387,7 +414,7 @@ async function openRoom(create,given){
   if(create)KoehlRoom.invite(room,null);
   setTimeout(()=>{if(mode==='lobby')renderLobby()},8500);
 }
-function closeRoom(){if(room&&room.leave)room.leave();if(/^#room-/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);room=null;roomTried=false;roomDone=false;roomCode='';peersC=[]}
+function closeRoom(){live=false;if(door===room)door=null;shutDoor();if(room&&room.leave)room.leave();if(/^#room-/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);room=null;roomTried=false;roomDone=false;roomCode='';peersC=[]}
 function initRoom(){}
 
 /* ---------- screens ---------- */
@@ -400,7 +427,7 @@ function begin(title){
 function startSolo(){
   mode='solo';roster=[];mySlot=0;myTeam=0;flip=false;labels(pF);
   const e=$('soloE').value;setupBattle([{slot:0,fac:pF,side:0}],e==='rand'?null:e);
-  const foe=units.find(u=>u.team===1);begin(F[pF].name.split(' ')[0]+' vs '+(foe?foe.f.name.split(' ')[0]:''));
+  openDoor();const foe=units.find(u=>u.team===1);begin(F[pF].name.split(' ')[0]+' vs '+(foe?foe.f.name.split(' ')[0]:''));
 }
 function lobbyPeers(){return peersC.filter(p=>p.presence&&p.presence.lob===1&&(p.sameTab||p.kind==='viewer'))}
 function startHost(){
@@ -444,13 +471,14 @@ function renderLobby(){
 function showMsg(t,s,btns){$('rT').textContent=t;$('rS').textContent=s;const B=$('rB');B.textContent='';btns.forEach(([l,fn],i)=>{const b=document.createElement('button');b.textContent=l;if(i===0)b.className='go';b.onclick=fn;B.append(b)});$('res').hidden=false}
 function showResult(){
   if(mode==='menu'||mode==='lobby')return;
-  window.KoehlStats?.match({result:winner===-1?'draw':winner===myTeam?'win':'loss',rivals:roster.filter(r=>r[4]!==myTeam).length});
+  window.KoehlStats?.match({result:winner===-1?'draw':winner===myTeam?'win':'loss',rivals:roster.filter(r=>r[4]!==myTeam&&!r.gone).length});
   const mine=units.filter(u=>u.team===myTeam).length,theirs=units.length-mine;
   const t=winner===-1?'Draw':winner===myTeam?'Victory':'Defeat',s=winner===myTeam?`${mine} of your side still stand. The field is yours.`:winner===-1?'No one is left standing.':`The enemy holds the field with ${theirs} left.`;
   if(mode==='solo')showMsg(t,s,[['Fight again',startSolo],['Change sides',toMenu]]);
+  else if(live&&peersC.length<2)showMsg(t,s,[['Fight again',()=>{closeRoom();startSolo()}],['Change sides',toMenu]]);
   else showMsg(t,s,[['Back to lobby',enterLobby]]);
 }
-function toMenu(){if(mode==='host'&&room)room.presence({st:null,h:null}).catch(()=>{});mode='menu';$('res').hidden=$('lobby').hidden=true;$('menu').hidden=false;pushMe()}
+function toMenu(){if(live||mode==='client'&&!ended)closeRoom();else shutDoor();if(mode==='host'&&room)room.presence({st:null,h:null}).catch(()=>{});mode='menu';$('res').hidden=$('lobby').hidden=true;$('menu').hidden=false;pushMe()}
 
 /* ---------- loop & input ---------- */
 let last=0;
@@ -517,6 +545,15 @@ $('menuBtn').onclick=toMenu;
 new ResizeObserver(resize).observe(cv);
 buildMenu();resize();requestAnimationFrame(loop);
 {const m=/^#room-([A-Za-z0-9]{4})$/.exec(location.hash);if(m){enterLobby();openRoom(false,m[1])}}
+addEventListener('pagehide',()=>{shutDoor();if(room)try{room.leave()}catch(e){}});
+/* tell the site what is going on here, so people can find each other (see /shared/koehl-live.js) */
+window.KoehlLive?.game(()=>{
+  if(mode==='menu'||mode==='lobby'&&!room&&!roomTried)return'menu';
+  if(mode==='solo')return door&&door.code&&!ended?{code:door.code,people:1,seats:1+cpuArmies().length,doing:'cpu'}:null;
+  if(!room||room.role!=='host')return null;const n=Math.max(1,peersC.length);
+  if(mode==='lobby')return{code:room.code,people:n,seats:4,doing:'wait'};
+  return ended?null:{code:room.code,people:n,seats:n+cpuArmies().length,doing:n>1?'match':'cpu'};
+});
 }
 </script>
 </body>

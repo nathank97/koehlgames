@@ -175,6 +175,7 @@ kbd{background:#4a3020;border-radius:4px;padding:0 5px;font:800 12px Nunito}
 </div></div>
 
 <script src="/shared/koehl-room.js"></script>
+<script src="/shared/koehl-live.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
@@ -272,7 +273,7 @@ function findSpot(minD,avoid){for(let t=0;t<500;t++){const x=rnd(70,W-70);let y=
 
 /* ---------- state ---------- */
 let teams=[],grubs=[],objs=[],parts=[],texts=[],wind=0,t=0,paused=false,ai=null,OID=0;
-const net={mode:null,room:null,code:'',myName:'',otherPeer:null,otherName:'',guests:[],inp:{},out:[],snapT:0,craters:[],cset:new Set(),ncHost:0,needT:0,rk:{},edges:[0,0,0],pw:0,chg:false,shotT:0,walkT:0,fellT:0,wv:0,fv:0,tv:0,myW:'rocket',myF:3,myTg:null,pendW:null,pendF:null,lastK:-1,lastInT:0,ready:false,gid:0,overShown:false,helloT:0,crT:{},lastTimer:0};
+const net={mode:null,room:null,code:'',myName:'',otherPeer:null,otherName:'',guests:[],inp:{},out:[],snapT:0,craters:[],cset:new Set(),ncHost:0,needT:0,rk:{},edges:[0,0,0],pw:0,chg:false,shotT:0,walkT:0,fellT:0,wv:0,fv:0,tv:0,myW:'rocket',myF:3,myTg:null,pendW:null,pendF:null,lastK:-1,lastInT:0,ready:false,gid:0,overShown:false,helloT:0,crT:{},lastTimer:0,door:null,live:false};
 function addObj(o){o.id=++OID;objs.push(o);return o;}
 function outEv(e){if(net.mode==='host')net.out.push(e);}
 function play(n){sfx[n]();outEv(['s',n]);}
@@ -292,7 +293,7 @@ function startGame(list){
  list=list||setup.teams.map(s=>({name:s.name,ctl:s.cpu?'cpu':'local'}));
  game.seed=(Math.random()*2e9)|0;game.gid=(Math.random()*2e9)|0;game.per=setup.per;
  water=H-70;genTerrainSeeded(game.seed);objs=[];parts=[];texts=[];grubs=[];net.craters=[];net.out=[];
- teams=list.map((s,i)=>({name:String(s.name||'').trim().slice(0,16)||'Team '+(i+1),ctl:s.ctl,peer:s.peer||null,tn:s.tn||'',cpu:s.ctl==='cpu',color:COLORS[i],ammo:Object.assign({},START_AMMO),cur:-1,grubs:[],lastW:'rocket',st:{k:0,l:0,s:0,h:0}}));
+ teams=list.map((s,i)=>({name:String(s.name||'').trim().slice(0,16)||'Team '+(i+1),ctl:s.ctl,peer:s.peer||null,tn:s.tn||'',was:s.was||null,cpu:s.ctl==='cpu',color:COLORS[i],ammo:Object.assign({},START_AMMO),cur:-1,grubs:[],lastW:'rocket',st:{k:0,l:0,s:0,h:0}}));
  const names=NAMES.slice().sort(()=>Math.random()-0.5);let ni=0;const placed=[];
  for(let r=0;r<setup.per;r++)for(const tm of teams){const s=findSpot(110,placed)||findSpot(40,placed)||{x:rnd(200,W-200),y:200};placed.push(s);const g=makeGrub(tm,s.x,s.y,names[ni++%names.length]);grubs.push(g);tm.grubs.push(g);}
  if(setup.mines)for(let i=0;i<7;i++){const s=findSpot(70,placed);if(!s)continue;placed.push(s);addObj({kind:'mine',x:s.x,y:s.y+4,vx:0,vy:0,r:4,age:0,bounce:0.2,fric:0.5,arm:0,trig:-1});}
@@ -301,6 +302,7 @@ function startGame(list){
  cam.z=1;nextTurn();
  if(net.mode==='host')sendInit();
  $('#tb').hidden=false;$('#tc').hidden=!isTouch;$('#keys').hidden=isTouch;
+ if(!net.mode)openDoor();
 }
 function menuBackdrop(){genTerrain();water=H-70;objs=[];parts=[];texts=[];grubs=[];const placed=[];for(let i=0;i<8;i++){const s=findSpot(120,placed);if(!s)continue;placed.push(s);grubs.push(makeGrub({color:COLORS[i%4],name:''},s.x,s.y,''));}}
 
@@ -787,7 +789,7 @@ $('#fuse').addEventListener('click',e=>{const b=e.target.closest('button[data-f]
 $('#wclose').onclick=()=>{$('#wp').hidden=true;};
 $('#wp').addEventListener('pointerdown',e=>{if(e.target===$('#wp'))$('#wp').hidden=true;});
 $('#kW').onclick=togglePanel;
-function togglePause(){const open=$('#pause').hidden;paused=open&&!net.mode;$('#pause').hidden=!open;$('#restart').hidden=net.mode==='guest';$('#quit').textContent=net.mode?'Leave game':'Main menu';for(const k in keys)keys[k]=false;}
+function togglePause(){const open=$('#pause').hidden;paused=open&&alone();$('#pause').hidden=!open;$('#restart').hidden=net.mode==='guest';$('#quit').textContent=net.mode?'Leave game':'Main menu';for(const k in keys)keys[k]=false;}
 $('#bPause').onclick=()=>{ac();togglePause();};
 $('#resume').onclick=()=>togglePause();
 $('#snd').onclick=()=>{muted=!muted;$('#snd').textContent='Sound: '+(muted?'off':'on');};
@@ -796,7 +798,7 @@ $('#restart').onclick=()=>{$('#pause').hidden=true;paused=false;startGame(net.mo
 $('#quit').onclick=()=>{$('#pause').hidden=true;paused=false;toMenu();};
 $('#again').onclick=()=>{$('#over').hidden=true;startGame(net.mode==='host'?onlineTeams():null);};
 $('#toMenu').onclick=()=>{$('#over').hidden=true;toMenu();};
-function toMenu(){ai=null;leaveOnline();setState('menu');$('#tb').hidden=true;$('#tc').hidden=true;$('#keys').hidden=true;$('#wp').hidden=true;menuBackdrop();renderMenu();$('#menu').hidden=false;}
+function toMenu(){ai=null;leaveOnline();shutDoor();setState('menu');$('#tb').hidden=true;$('#tc').hidden=true;$('#keys').hidden=true;$('#wp').hidden=true;menuBackdrop();renderMenu();$('#menu').hidden=false;}
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function renderMenu(){
  $('#teams').innerHTML=setup.teams.map((tm,i)=>`<div class="trow"><span class="sw" style="background:${COLORS[i]}"></span><input data-i="${i}" value="${esc(tm.name)}" maxlength="16" aria-label="Team ${i+1} name"><button data-cpu="${i}" class="${tm.cpu?'':'on'}">${tm.cpu?'CPU':'Human'}</button>${i>1?`<button class="x" data-rm="${i}" aria-label="Remove team">✕</button>`:''}</div>`).join('');
@@ -831,6 +833,7 @@ function sendInput(force){
 /* host side: net.guests = connected guests in join order; each remote team's .peer says who controls it */
 const MAX_GUESTS=3;
 function onlineTeams(){
+ if(net.live){for(const g of net.guests)if(!teams.some(tm=>tm.peer===g.peer)){const tm=teams.find(q=>q.ctl==='cpu');if(tm)takeOver(tm,g);}return teams.map(tm=>({name:tm.name,ctl:tm.ctl,peer:tm.peer,tn:tm.tn,was:tm.was}));}
  if(!net.guests.length&&teams.length)return teams.map(tm=>({name:tm.name,ctl:tm.ctl,peer:tm.peer,tn:tm.tn}));
  const used=new Set(),uniq=n=>{let v=n,k=2;while(used.has(v.toLowerCase()))v=n.slice(0,14)+' '+k++;used.add(v.toLowerCase());return v;};
  return[{name:uniq(net.myName),ctl:'local'},...net.guests.slice(0,MAX_GUESTS).map(g=>({name:uniq(g.tn),ctl:'remote',peer:g.peer,tn:g.tn}))];
@@ -841,7 +844,33 @@ function seatGuests(fresh){
  const seated=g=>teams.some(tm=>tm.peer===g.peer),sit=(g,tm)=>{if(!tm)return;tm.peer=g.peer;tm.tn=g.tn;if(game.cg&&game.cg.team===tm)net.rk={};};
  for(const g of net.guests)if(!seated(g))sit(g,free().find(tm=>tm.tn===g.tn));
  for(const g of fresh)if(!seated(g))sit(g,free()[0]);
+ if(net.live)for(const g of net.guests)if(!seated(g)){const L=teams.filter(tm=>tm.ctl==='cpu'&&tm.grubs.some(q=>!q.dead)),tm=L.find(q=>q.tn===g.tn)||L[0];if(tm)takeOver(tm,g);}
 }
+/* a person takes a computer's team in the middle of a match, and the computer takes it back when they leave */
+function takeOver(tm,g){
+ if(tm.tn!==g.tn)tm.st={k:0,l:0,s:0,h:0};const used=new Set(teams.filter(q=>q!==tm).map(q=>q.name.toLowerCase()));let v=g.tn,k=2;while(used.has(v.toLowerCase()))v=g.tn.slice(0,14)+' '+k++;
+ tm.was=tm.was||tm.name;tm.name=v;tm.tn=g.tn;tm.peer=g.peer;tm.ctl='remote';tm.cpu=false;
+ if(game.cg&&game.cg.team===tm){ai=null;net.rk={};game.fireQ=game.jumpQ=game.flipQ=false;if(game.state==='aim'&&!game.locked){game.charging=false;game.power=0;game.timer=setup.turn;}}
+}
+function handBack(tm){
+ tm.name=tm.was||tm.name;tm.was=null;tm.peer=null;tm.ctl='cpu';tm.cpu=true;
+ if(game.cg&&game.cg.team===tm&&isPlaying()){net.rk={};if(game.state==='aim'&&!game.locked){game.charging=false;game.power=0;}ai={phase:'think',t:0,c:null,i:0,best:null,walked:0,ctl:{}};}
+}
+/* The door: a match against the computer quietly opens a room, so anyone on the site can see it and join. Nothing about
+   the match changes until somebody does. */
+const alone=()=>!net.mode||net.live&&!net.guests.length;
+async function openDoor(){
+ if(!window.KoehlLive||net.door||!teams.some(tm=>tm.cpu)||teams.filter(tm=>tm.ctl==='local').length!==1)return;
+ net.door='wait';const r=await KoehlLive.room();if(net.door!=='wait'||net.mode||!r){if(r)r.leave();if(net.door==='wait')net.door=null;return;}
+ net.door=r;r.presence({role:'host',tn:teams.length?teams.find(tm=>tm.ctl==='local').name:'Host'});
+ r.onPeers(ch=>{if(net.door===r&&!net.mode&&(isPlaying()||game.state==='over')&&ch.peers.some(p=>!p.isMe&&p.presence&&p.presence.role==='guest'))goLive(r);});
+}
+function goLive(r){
+ const me=teams.find(tm=>tm.ctl==='local');net.unsubs=[];
+ Object.assign(net,{mode:'host',live:true,room:r,code:r.code,myName:me?me.name:'Host',otherPeer:null,otherName:'',guests:[],inp:{},out:[],ready:false,rk:{},crT:{}});
+ paused=false;hostRoom(r,()=>{});
+}
+function shutDoor(){const r=net.door;net.door=null;if(r&&r!=='wait')try{r.leave();}catch(e){}}
 function hostPeers(guests){
  const old=net.guests,fresh=guests.filter(g=>!old.some(o=>o.peer===g.peer)),gone=old.filter(o=>!guests.some(g=>g.peer===o.peer));
  net.guests=guests;
@@ -851,10 +880,11 @@ function hostPeers(guests){
   $('#onStart').disabled=!n;return;
  }
  const teamOf=g=>teams.find(tm=>tm.peer===g.peer);
- for(const g of gone){const tm=teamOf(g);delete net.inp[g.peer];if(tm){if(game.cg&&game.cg.team===tm)net.rk={};note(tm.name+' disconnected. They can rejoin with code '+net.code+'.');}}
+ for(const g of gone){const tm=teamOf(g);delete net.inp[g.peer];if(tm&&net.live){note(tm.name+' left. The computer took over.');handBack(tm);}else if(tm){if(game.cg&&game.cg.team===tm)net.rk={};note(tm.name+' disconnected. They can rejoin with code '+net.code+'.');}}
  if(!fresh.length&&!gone.length)return;
  seatGuests(fresh);
- for(const g of fresh){const tm=teamOf(g);note(tm?tm.name+' is back!':g.tn+' is watching.');}
+ for(const g of fresh){const tm=teamOf(g);note(tm?tm.name+(net.live?' joined your match!':' is back!'):g.tn+' is watching.');}
+ if(net.live&&fresh.length&&!$('#over').hidden)showOver();
  sendInit();
 }
 function sendInit(){if(net.mode!=='host'||!net.room||!teams.length)return;
@@ -915,7 +945,7 @@ function guestCtl(a){
 }
 function guestInit(d){
  if(!d||typeof d!=='object'||!Array.isArray(d.teams)||!Array.isArray(d.grubs))return;
- if(net.ready&&d.gid===net.gid){d.teams.forEach((a,i)=>{if(teams[i]&&Array.isArray(a)){teams[i].ctl=guestCtl(a);teams[i].peer=a[3]||null;}});return;}
+ if(net.ready&&d.gid===net.gid){d.teams.forEach((a,i)=>{if(teams[i]&&Array.isArray(a)){teams[i].name=String(a[0]).slice(0,16);teams[i].ctl=guestCtl(a);teams[i].cpu=a[2]==='cpu';teams[i].peer=a[3]||null;}});return;}
  net.gid=d.gid;net.ready=true;net.overShown=false;net.cset=new Set();net.ncHost=0;net.pendW=net.pendF=null;net.myTg=null;
  water=H-70;genTerrainSeeded(num(d.seed));objs=[];parts=[];texts=[];
  game.per=clamp(num(d.per,3),1,4);
@@ -1064,6 +1094,15 @@ function onlineErr(m){const el=$('#onErr');el.textContent=m;el.hidden=!m;if(m&&i
 function onStatus(m){$('#onStatus').textContent=m;}
 function cleanName(v,d){v=String(v||'').replace(/[\u0000-\u001f]/g,'').trim().slice(0,16);return v||d;}
 function openOnline(){$('#menu').hidden=true;$('#online').hidden=false;$('#onChoose').hidden=false;$('#onWait').hidden=true;onlineErr('');if(!$('#onName').value)$('#onName').value=(setup.teams[0]&&setup.teams[0].name)||'Garden Gang';}
+/* everything the host listens for */
+function hostRoom(r,onErr){
+ const U=f=>{if(typeof f==='function')net.unsubs.push(f);};
+ U(r.onPeers(ch=>hostPeers(ch.peers.filter(p=>!p.isMe&&p.presence&&p.presence.role==='guest').map(p=>({peer:p.peer,tn:cleanName(p.presence.tn,'Compost Crew')}))),onErr));
+ U(r.on('chat',chatIn,onErr));chatReady(true);
+ U(r.on('hello',m=>{if(m.isMe||net.mode!=='host')return;if(isPlaying()||game.state==='over')sendInit();},onErr));
+ U(r.on('in',hostIn,onErr));
+ U(r.on('need',m=>{if(m.isMe||net.mode!=='host')return;const now=performance.now();if(now-(net.crT[m.peer]||0)<250)return;net.crT[m.peer]=now;const from=clamp(num(m.data&&m.data.from)|0,0,net.craters.length);emitSafe('cr',{gid:game.gid,from,l:net.craters.slice(from,from+150)});},onErr));
+}
 async function joinRoom(code,role){
  onlineErr('');$('#onChoose').hidden=true;$('#onWait').hidden=false;$('#onStart').hidden=role!=='host';$('#onStart').disabled=true;$('#onCodeShow').textContent=code;onStatus('Connecting…');
  let r;
@@ -1072,27 +1111,23 @@ async function joinRoom(code,role){
  const lobby=await getLobby();
  if(!lobby){onStatus('');onlineErr("Online play isn't available on this device (code: "+(net.why||'unknown')+"). Open the game from your own Claude invite while signed in, in a web browser at claude.ai.");$('#onChoose').hidden=false;$('#onWait').hidden=true;return;}
  r=lobbyScoped(lobby,code);net.lobby=lobby;}
- leaveOnline();
+ leaveOnline();shutDoor();
  Object.assign(net,{mode:role,room:r,code,myName:cleanName($('#onName').value,role==='host'?'Garden Gang':'Compost Crew'),otherPeer:null,otherName:'',guests:[],inp:{},out:[],ready:false,gid:0,rk:{},helloT:0,needT:0,crT:{}});
  net.unsubs=[];const U=f=>{if(typeof f==='function')net.unsubs.push(f);};
  const onErr=e=>{const c=e&&e.code||'error';if(c==='not_granted'||c==='revoked')onlineErr("This device can't join online games for Grub Wars (code: "+c+"). Make sure you opened your own invite while signed in to Claude, not the public link.");};
  r.presence({role,tn:net.myName}).catch(e=>{onlineErr('Connection problem (code: '+(e&&e.code||'error')+'). Try again.');});
  setTimeout(()=>{if(net.room===r&&r.connected&&!r.connected()&&!net.otherPeer&&!net.guests.length)onStatus('Still connecting… if this stays, check that both of you are signed in to Claude.');},6000);
- U(r.onPeers(ch=>{
-  if(role==='host'){hostPeers(ch.peers.filter(p=>!p.isMe&&p.presence&&p.presence.role==='guest').map(p=>({peer:p.peer,tn:cleanName(p.presence.tn,'Compost Crew')})));return;}
+ if(role==='guest')U(r.onPeers(ch=>{
   const others=ch.peers.filter(p=>!p.isMe&&p.presence&&p.presence.role==='host');
   const pk=others.find(p=>p.peer===net.otherPeer)||others[0]||null,had=net.otherPeer,count=ch.peers.filter(p=>p.presence&&p.presence.role).length;
   net.otherPeer=pk?pk.peer:null;net.otherName=pk?cleanName(pk.presence.tn,'Garden Gang'):'';
    if(!net.ready)onStatus(pk?'Connected to '+net.otherName+' ('+count+' players here). Waiting for them to start…':'Looking for the host…');
    else if(had&&!pk){note('The host disconnected.');setTimeout(()=>{if(net.mode==='guest'&&!net.otherPeer){$('#winT').textContent='Connection lost';$('#winT').style.color='';$('#winS').textContent='The host left the game.';net.overShown=true;showOver();}},6000);}
  },onErr));
- U(r.on('chat',chatIn,onErr));chatReady(true);
+ if(role==='guest'){U(r.on('chat',chatIn,onErr));chatReady(true);}
  $('#onInvite').hidden=!(role==='host'&&(window.KoehlRoom||window.Peer));
  if(role==='host'){
-  onStatus('Waiting for friends to join with this code…');
-  U(r.on('hello',m=>{if(m.isMe||net.mode!=='host')return;if(isPlaying()||game.state==='over')sendInit();},onErr));
-  U(r.on('in',hostIn,onErr));
-  U(r.on('need',m=>{if(m.isMe||net.mode!=='host')return;const now=performance.now();if(now-(net.crT[m.peer]||0)<250)return;net.crT[m.peer]=now;const from=clamp(num(m.data&&m.data.from)|0,0,net.craters.length);emitSafe('cr',{gid:game.gid,from,l:net.craters.slice(from,from+150)});},onErr));
+  onStatus('Waiting for friends to join with this code…');hostRoom(r,onErr);
  }else{
   onStatus('Looking for the host…');
   U(r.on('init',m=>{if(m.isMe||net.mode!=='guest')return;if(net.otherPeer&&m.peer!==net.otherPeer)return;guestInit(m.data);},onErr));
@@ -1101,14 +1136,14 @@ async function joinRoom(code,role){
   emitSafe('hello',{tn:net.myName});net.helloT=performance.now();
  }
 }
-function leaveOnline(){if(net.unsubs){net.unsubs.forEach(f=>{try{f();}catch(e){}});net.unsubs=[];}if(net.room){try{net.room.leave().catch(()=>{});}catch(e){}}net.room=null;net.mode=null;net.ready=false;net.otherPeer=null;net.guests=[];net.inp={};chatReady(false);}
+function leaveOnline(){if(net.unsubs){net.unsubs.forEach(f=>{try{f();}catch(e){}});net.unsubs=[];}if(net.room){try{net.room.leave().catch(()=>{});}catch(e){}}if(net.live)net.door=null;net.room=null;net.mode=null;net.live=false;net.ready=false;net.otherPeer=null;net.guests=[];net.inp={};chatReady(false);}
 $('#onlineBtn').onclick=()=>{ac();openOnline();};
 $('#onInvite').onclick=async()=>{const url=location.origin+location.pathname+'#join-'+net.code;const text='Grub Wars! Tap to join my game (code '+net.code+'): '+url;
  try{if(navigator.share){await navigator.share({title:'Grub Wars',text,url});return;}}catch(e){if(e&&e.name==='AbortError')return;}
  try{await navigator.clipboard.writeText(text);$('#onInvite').textContent='Link copied — paste it to your friend';}catch(e){onStatus('Send your friend this link: '+url);}};
 if(window.KoehlRoom)$('#homeLink').hidden=false;
 if(window.KoehlRoom||window.Peer){$('#onNote').textContent="Host a game, then send up to 3 friends the invite link (or the 4-letter code). Keep this page open on every phone while you play.";
- const m=/^#join-([A-Za-z0-9]{4})$/.exec(location.hash);if(m){openOnline();$('#onCode').value=m[1].toUpperCase();$('#onHost').classList.remove('on');$('#onJoin').classList.add('on');}}
+ const m=/^#join-([A-Za-z0-9]{4})$/.exec(location.hash);if(m){openOnline();$('#onCode').value=m[1].toUpperCase();$('#onHost').classList.remove('on');$('#onJoin').classList.add('on');const nm=window.KoehlLive&&cleanName(KoehlLive.name(),'');if(nm)$('#onName').value=nm;setTimeout(()=>joinRoom(m[1].toUpperCase(),'guest'),0);}}
 setInterval(()=>{if(!net.room||$('#online').hidden||$('#onWait').hidden)return;let c=false,here=0,all=0;try{c=net.room.connected();here=net.room.peers().length;all=net.lobby?net.lobby.peers().length:0;}catch(e){}
  $('#onDiag').textContent='Link: '+(c?'connected':'not connected')+' · in this game: '+here+(net.lobby?' · on this page: '+all:'')+(net.why?' · '+net.why:'');},1000);
 $('#onHost').onclick=()=>{ac();let c='';for(let i=0;i<4;i++)c+=CODE_CH[Math.random()*CODE_CH.length|0];joinRoom(c,'host');};
@@ -1116,6 +1151,16 @@ $('#onJoin').onclick=()=>{ac();const c=$('#onCode').value.toUpperCase().replace(
 $('#onCode').addEventListener('keydown',e=>{if(e.key==='Enter')$('#onJoin').click();});
 $('#onStart').onclick=()=>{if(net.mode!=='host'||!net.guests.length)return;$('#online').hidden=true;startGame(onlineTeams());};
 $('#onBack').onclick=()=>{leaveOnline();$('#online').hidden=true;$('#menu').hidden=false;};
+addEventListener('pagehide',()=>{shutDoor();if(net.room&&window.KoehlRoom)try{net.room.leave();}catch(e){}});
+/* tell the site what is going on here, so people can find each other (see /shared/koehl-live.js) */
+window.KoehlLive?.game(()=>{
+ const on=isPlaying()||game.state==='over',up=tm=>tm.ctl==='cpu'&&(game.state==='over'||tm.grubs.some(g=>!g.dead));
+ if(!on&&net.mode!=='host')return net.mode?null:'menu';
+ if(net.mode==='guest')return null;const n=1+net.guests.length;
+ if(!on)return{code:net.code,people:n,seats:4,doing:'wait'};
+ if(net.live||!net.mode)return net.door&&net.door.code?{code:net.door.code,people:n,seats:n+teams.filter(up).length,doing:n>1?'match':'cpu'}:null;
+ return{code:net.code,people:n,seats:teams.length,doing:'match'};
+});
 
 /* ---------- loop ---------- */
 let last=performance.now(),acc=0;
