@@ -43,7 +43,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .sign.wide{width:min(700px,calc(100% - 24px));bottom:12px;gap:8px}.hd,.ft{display:flex;align-items:center;gap:12px}.ft{font-weight:800}.ft .seg{width:208px}.ft .lk{margin-left:auto}.hd h2{margin:0;font:900 25px/1 var(--f);letter-spacing:-.01em;flex:1}.hd .go{width:92px;min-height:44px;font-size:20px;padding:3px 0 0}
 .sign .scr{flex:1 1 0;min-height:90px;overflow-y:auto;border-top:3px solid var(--k);border-bottom:3px solid var(--k);overscroll-behavior:contain}#bRows{width:100%;border-collapse:collapse;font-weight:800;font-variant-numeric:tabular-nums}#bRows td,#bRows th{text-align:left;padding:5px 8px 2px;white-space:nowrap}#bRows th{position:sticky;top:0;background:var(--y);font-size:14px}#bRows tr:nth-child(odd) td{background:rgba(21,19,15,.07)}#bRows tr.me td{background:var(--k);color:var(--y)}#bRows td:only-child{white-space:normal;background:none;padding:14px 8px}#bNote{font-size:14px;line-height:1.25}
 .one{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-#bRows .nm{max-width:300px;overflow:hidden;text-overflow:ellipsis}
+#bRows .nm{width:100%;max-width:0;overflow:hidden;text-overflow:ellipsis}
 .big{font:900 clamp(46px,calc(var(--vh)*17),74px)/.95 var(--f);letter-spacing:-.03em;font-variant-numeric:tabular-nums}
 .facts{display:grid;grid-template-columns:auto auto;gap:0 16px;justify-content:start;line-height:1.1}.facts b{font-weight:900}
 /* driving */
@@ -738,7 +738,7 @@ function menuLine() {
   $('mTop').textContent = two ? best : 'US 550, Ouray to Red Mountain Pass.'; $('mBest').textContent = r ? `Record: ${fmtMs(r.time)}, ${r.me ? 'yours' : r.name}` : best || 'One road, one clock.';
 }
 /* the ten fastest runs, so one driver can hold several places. The run just finished is highlighted. */
-const day = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const day = d => new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });   // in the viewer's own time zone
 function drawBoard() {
   if ($('board').hidden) return; const l = NET.top || [], now = l.findIndex(q => q.me && q.time === NET.last), rows = l.map((q, k) => `<tr${k === now ? ' class="me"' : ''}><td>${k + 1}</td><td class="nm">${esc(q.name)}</td><td>${fmtMs(q.time)}</td><td>${VEH[q.mode]?.name || ''}</td><td>${day(q.at)}</td></tr>`).join('');
   $('bRows').innerHTML = rows ? '<tr><th>#</th><th>Name</th><th>Time</th><th>Vehicle</th><th>Date</th></tr>' + rows : `<tr><td>${NET.top ? 'No runs yet. Go set the first one.' : NET.state === 'offline' ? 'Can’t reach the leaderboard. Check your connection and try again.' : 'Loading…'}</td></tr>`; $('bWho').hidden = !window.KoehlStats || !NET.top; $('gRec').disabled = !REC;
