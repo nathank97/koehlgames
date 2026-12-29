@@ -5,7 +5,7 @@
  * A slow device or a bad connection holds up nobody else: it falls behind, then hurries to catch up.
  *
  * Messages, all through the shared Koehl room:
- *   hi  guest -> host   "I'm here", with the version of the rules
+ *   hi  guest -> host   "I'm here", with the version of the rules and who this is
  *   go  host -> guest   which army is yours, and the settings of the battle
  *   z   host -> guest   the whole battle packed up (about 45 KB, in small pieces). Only for joining late or repairing
  *   o   guest -> host   orders
@@ -19,7 +19,7 @@
  * of a second. It is kept small, about 2 KB a second each way, because phone connections choke when too much is pushed through.
  * If a device has no fast lane, its turns go through the room instead and the game still works.
  */
-(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./sim.js')); else root.FSNet = make(root.FSSim); })(typeof self !== 'undefined' ? self : this, function (S) {
+(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./sim.js'), require('./data.js')); else root.FSNet = make(root.FSSim, root.FSData); })(typeof self !== 'undefined' ? self : this, function (S, D) {
   'use strict';
   const STEP = 1000 / S.TPS, CHECK = 10, PIECE = 1000;
   const clock = () => performance.now();
@@ -45,9 +45,15 @@
   const ready = l => l && l.ch && l.ch.readyState === 'open' && l.ch.bufferedAmount < 6000, post = (l, d) => { try { l.ch.send(JSON.stringify(d)); } catch (_) { } };
 
   /* room = null means playing alone. Then this is just the host with nobody listening. */
+  /* the settings of a battle come from somebody else's device, so look before using them */
+  const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
+  const sound = q => !!q && int(q.seed, 0, 4294967295) && int(q.map, 1280, 4096) && q.map % 64 === 0 && int(q.people, 1, D.PEOPLE) && (q.river === undefined || int(q.river, 0, 1)) && Array.isArray(q.players) && int(q.players.length, 1, D.SEATS)
+    && q.players.every(p => p && int(p.nation, 0, D.NATIONS.length - 1) && int(p.mix, 0, D.NATIONS[p.nation].armies.length - 1) && int(p.team, 0, 7) && int(p.color, 0, 7) && int(p.brain, 0, 3) && int(p.more, 0, 100));
+
+  /* o.sim: carry on with a battle that is already going (another device was the host until now) */
   function create(o) {
-    const host = o.role !== 'guest', room = o.room || null, H = {};
-    const me = { host, room, seat: host ? 0 : -1, sim: null, opt: null, alpha: 0, ready: false, seats: new Map(), waiting: false, version: true,
+    const host = o.role !== 'guest', H = {}; let room = o.room || null;
+    const me = { host, get room() { return room; }, seat: o.seat !== undefined ? o.seat : host ? 0 : -1, sim: null, opt: null, paused: false, who: o.who || '', alpha: 0, ready: false, seats: new Map(), waiting: false, version: true,
       stats: { delays: [], gaps: [], gapMax: 0, checks: 0, drifts: 0, repairs: 0, joins: 0, lost: 0, behind: 0, buffer: 0 } };
     const st = me.stats, late = [], sent = [], sums = new Map(), off = [];
     let queue = new Map(), pend = [], open = [], seq = 0, t0 = 0, made = 0, play = 0, last = 0, due = null, got = 0, parts = null, asked = 0, said = 0, stuck = 0, heardT = 0, battle = 0, coming = 0, stopped = false;
@@ -57,7 +63,7 @@
     function begin(opt) { Object.assign(st, { delays: [], gaps: [], gapMax: 0, checks: 0, drifts: 0, repairs: 0 }); me.opt = opt; me.sim = S.create(opt); queue.clear(); sums.clear(); sent.length = 0; tell('onBattle', me.sim); }
     function step(list) {
       tell('beforeStep'); const now = clock(); me.sim.step(list); const T = me.sim.tick;
-      for (const x of list) if (x[0] === me.seat && sent.length) { st.delays.push(now - sent.shift()); if (st.delays.length > 400) st.delays.shift(); }
+      for (const x of list) if (x[0] === me.seat && sent.length) { const d = now - sent.shift(); if (typeof document === 'undefined' || !document.hidden) st.delays.push(d); if (st.delays.length > 400) st.delays.shift(); }
       if (T % CHECK === 0) { const h = me.sim.hash(); if (host) { sums.set(T, h); sums.delete(T - CHECK * 30); } else { emit('c', [T, h, battle]); said = now; } me.lastSum = [T, h]; }
       tell('afterStep');
     }
@@ -105,10 +111,11 @@
     function listen() { const now = clock(); for (const [p, s] of me.seats) if (now - (heard.get(p) || now) > QUIET) { me.seats.delete(p); away.set(p, s); tell('onSeats'); } }
     if (host) {
       me.fresh = () => { book.clear(); acks.clear(); jobs.clear(); for (const l of links) l.when.clear(); };
+      const wire = () => {
       on('hi', m => {
         if (m.isMe || !me.sim) return; const d = m.data || {};
         if (d.v !== S.VERSION) { emit('go', { to: m.peer, v: S.VERSION }); return; }
-        hear(m.peer); seqs.set(m.peer, Number.isInteger(d.s) ? d.s : 0); able.set(m.peer, !!d.c); if (!me.seats.has(m.peer)) { const taken = new Set(me.seats.values()); let s = 1; while (taken.has(s) && s < me.opt.armies) s++; if (s >= me.opt.armies) return; me.seats.set(m.peer, s); tell('onSeats'); }
+        hear(m.peer); seqs.set(m.peer, Number.isInteger(d.s) ? d.s : 0); able.set(m.peer, !!d.c); if (!me.seats.has(m.peer)) { const s = o.seatFor(d, m.peer); me.seats.set(m.peer, s); tell('onSeats'); }
         bringUp(m.peer, 'join');
       });
       on('o', m => { if (m.isMe) return; hear(m.peer); if (Array.isArray(m.data)) takeOrders(m.peer, m.data[0], m.data[1]); });
@@ -125,15 +132,18 @@
         else tell('onAgree', { seat: me.seats.get(m.peer), tick: T });
       });
       if (room) off.push(room.onPeers(ch => { for (const p of ch.left) { away.delete(p.peer); heard.delete(p.peer); jobs.delete(p.peer); if (me.seats.delete(p.peer)) tell('onSeats'); } }));
+      };
+      if (room) wire();
+      me.attach = q => { room = q; wire(); };   // a match against the computer opens its door
     }
 
     /* ---------- guest ---------- */
-    function hello() { asked = said = clock(); parts = null; emit('hi', { v: S.VERSION, c: canSqueeze ? 1 : 0, s: open.length ? open[0][0] - 1 : seq }); }
+    function hello() { asked = said = clock(); parts = null; emit('hi', { v: S.VERSION, c: canSqueeze ? 1 : 0, who: o.who, name: o.name, s: open.length ? open[0][0] - 1 : seq }); }
     if (!host) {
       const mine = m => m.data && myId() === m.data.to;
       const myId = () => { const p = room.peers().find(q => q.isMe); return p && p.peer; };
       let had = null; const go = d => { if (!d || d.id !== undefined && (d.id === had || parts && parts.id === d.id)) return; if (d.v !== S.VERSION) { me.version = false; tell('onVersion'); return; }
-        const q = d.opt, ok = (v, a, b) => Number.isInteger(v) && v >= a && v <= b; if (!q || !ok(q.armies, 1, 8) || !ok(q.per, 1, 2000) || !ok(d.n, 1, 400) || !ok(d.seat, 0, 7)) return;
+        if (!sound(d.opt) || !int(d.n, 1, 400) || !int(d.seat, -1, 7)) return;
         parts = { id: d.id, n: d.n, list: [], have: 0, at: clock(), tick: d.tick, c: d.c, opt: d.opt, battle: d.battle, why: d.why }; me.seat = d.seat; };
       on('go', m => { if (mine(m)) go(m.data); });
       on('z', m => { if (mine(m)) piece(m.data.id, m.data.i, m.data.d); });
@@ -141,7 +151,7 @@
         if (!parts || id !== parts.id || !Number.isInteger(i) || i < 0 || i >= parts.n || typeof text !== 'string' || parts.list[i] !== undefined) return; parts.at = clock(); parts.list[i] = text; if (++parts.have < parts.n) return;
         const p = parts; let whole = p.list.join(''); if (p.c) try { whole = await through(whole, new DecompressionStream('deflate-raw')); } catch (_) { whole = ''; }
         if (parts !== p || stopped) return; had = p.id; parts = null; const keep = coming === p.battle ? new Map(queue) : new Map(); if (coming !== p.battle) { coming = p.battle; got = 0; late.length = 0; }
-        if (!me.sim || battle !== p.battle) { battle = p.battle; begin(p.opt); }
+        if (!me.sim || battle !== p.battle) { battle = p.battle; if (me.sim && JSON.stringify(me.opt) === JSON.stringify(p.opt)) sent.length = 0; else begin(p.opt); }
         if (!me.sim.load(whole)) { hello(); return; }
         queue = keep; for (const n of queue.keys()) if (n <= me.sim.tick) queue.delete(n);
         sent.length = 0; st.joins++; play = me.sim.tick; if (p.why === 'repair') st.repairs++; me.ready = true; late.splice(0, late.length - 2); tell('onReady', p.why);
@@ -172,7 +182,7 @@
     me.pump = function () {
       if (stopped || host && !me.sim) return; const now = clock();
       if (host) {
-        if (!last) { t0 = now - made * STEP; } let want = (now - t0) / STEP;
+        if (me.paused) { last = 0; return; } if (!last) { t0 = now - made * STEP; } let want = (now - t0) / STEP;
         if (want - made > 12) { t0 = now - (made + 3) * STEP; want = made + 3; }   // this device was asleep. Carry on from here
         while (made < Math.floor(want)) hostTurn();
         deliver(now); me.alpha = want - Math.floor(want); last = now; return;
@@ -195,6 +205,7 @@
     me.start = opt => { battle = 1 + Math.floor(Math.random() * 1e9); pend = []; begin(opt); made = 0; last = 0; play = 0; me.ready = true; me.fresh(); for (const p of me.seats.keys()) bringUp(p, 'join'); };
     Object.defineProperty(me, 'heard', { get: () => heardT || clock() });   // when the last turn got here
     me.stop = () => { stopped = true; lane = null;  off.forEach(f => { try { f(); } catch (e) { } }); };
+    if (o.sim) { me.sim = o.sim; me.opt = o.sim.opt; if (host) { battle = 1 + Math.floor(Math.random() * 1e9); made = me.sim.tick; me.ready = true; } }
     if (!host) hello();
     return me;
   }

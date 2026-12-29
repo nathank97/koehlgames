@@ -90,7 +90,7 @@
         const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110;
         for (const k of cross) { const a = (tall ? j : i) * 64 + 32 - k.v, b = (tall ? i : j) * 64 + 32 - k.u; if (a * a + b * b < 230 * 230) near = true; }
         for (let o = 0; o < armies; o++) { const [sx, sy] = camp(o), a = i * 64 + 32 - sx, b = j * 64 + 32 - sy; if (a * a + b * b < 300 * 300) near = true; }
-        wood[j * TW + i] = v > 645 && !near ? 1 : 0;
+        wood[j * TW + i] = v > 660 && !near ? 1 : 0;
       }
     })();
     function camp(o) {   // where an army starts, in pixels: a ring around the middle, with teammates side by side
