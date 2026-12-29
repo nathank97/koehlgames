@@ -7,9 +7,9 @@
  *   - Nothing outside step() may change a number in here. Players change things only by sending orders to step().
  *   - hash() boils the whole battle down to one number. Same number on two devices = same battle.
  */
-(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.FSSim = make(); })(typeof self !== 'undefined' ? self : this, function () {
+(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js')); else root.FSSim = make(root.FSData, root.FSAI); })(typeof self !== 'undefined' ? self : this, function (D, AI) {
   'use strict';
-  const VERSION = 's1-2';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's2-1';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -28,46 +28,45 @@
   const turn = (from, to) => ((to - from + 128) & 255) - 128;   // shortest way round, -128 to 127
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-  /* ---------- the troops ---------- */
-  const MUSKET = 0, OFFICER = 1, DRUMMER = 2, FLAG = 3, PIKE = 4, HORSE = 5;
-  // hp, walk and run speed (64ths of a pixel per step), hand-to-hand damage, steps between blows, reach, and spacing side to side and front to back in pixels
-  const TYPE = [
-    { hp: 100, walk: 290, run: 520, dmg: 30, every: 11, reach: 17, gap: 15, deep: 18 },
-    { hp: 160, walk: 290, run: 540, dmg: 42, every: 8, reach: 16, gap: 15, deep: 18 },
-    { hp: 90, walk: 290, run: 520, dmg: 14, every: 12, reach: 14, gap: 15, deep: 18 },
-    { hp: 110, walk: 290, run: 520, dmg: 22, every: 11, reach: 16, gap: 15, deep: 18 },
-    { hp: 125, walk: 280, run: 520, dmg: 44, every: 11, reach: 24, gap: 15, deep: 18 },
-    { hp: 190, walk: 560, run: 1020, dmg: 58, every: 10, reach: 22, gap: 24, deep: 42 }
-  ];
-  const RANGE = 300;                                       // musket range in pixels
-  const ACC = [[0, 640], [45, 560], [110, 330], [190, 170], [300, 60]];   // distance -> chance out of 1000. Hits harder up close
-  const RELOAD = 95, AIM = 11, MAXR = 40;                  // steps to reload, steps to take aim, how far men look for a fight (pixels)
+  /* ---------- fixed numbers of the rules ---------- */
+  const TYPE = D.TYPES, OFFICER = D.OFFICER, DRUMMER = D.DRUMMER, FLAG = D.FLAG;
+  const ACC = [[[0, 600], [45, 500], [110, 290], [200, 185], [320, 90], [400, 45], [460, 15]], [[0, 190], [60, 165], [140, 105], [280, 55], [340, 20]]];   // muskets, bows: distance -> chance out of 1000
+  const AIM = 11, MAXR = 40;                               // steps to take aim, how far men look for a fight (pixels)
   const LINE = 0, COLUMN = 1, SQUARE = 2;
-  const MOVE = 1, ATTACK = 2, CHARGE = 3, SHAPE = 4, HALT = 5;
+  const HOLD = 0, DEFEND = 1, CHASE = 2;
+  const MOVE = 1, ATTACK = 2, CHARGE = 3, SHAPE = 4, HALT = 5, STANCE = 6, REFILL = 7, BRAIN = 9;
   const ACT = { STAND: 0, WALK: 1, RUN: 2, AIM: 3, FIRE: 4, LOAD: 5, FIGHT: 6 };
-  const EV = { SHOT: 1, DEATH: 2, BLOW: 3, ROUT: 4, VOLLEY: 5 };
+  const EV = { SHOT: 1, DEATH: 2, BLOW: 3, ROUT: 4, VOLLEY: 5, CANNON: 6, ARROW: 7, HIT: 8, OUT: 9, RALLY: 10 };
+  const HALFW = 58, BANK = 62;                             // half the width of the river, and how far past the water a crossing begins and ends
 
+  /* opt: { seed, map (size in pixels), players: [{ nation, mix, team, more, brain }], people (fair share each) } */
   function create(opt) {
-    const seed = opt.seed >>> 0 || 1, armies = opt.armies, per = opt.per, refill = !!opt.refill, size = opt.map || 3584;
-    const N = armies * per, FSIZE = 40, FP = Math.max(1, Math.floor(per / FSIZE)), F = armies * FP, W = size * SUB, TW = size / 64;
+    const seed = opt.seed >>> 0 || 1, armies = opt.players.length, size = opt.map || 3200;
+    const lists = opt.players.map(p => D.army(p.nation, p.mix, opt.people, p.more)), F = lists.reduce((n, l) => n + l.length, 0), W = size * SUB, TW = size / 64;
+    const heads = ([t, n]) => TYPE[t].cls === 'guns' ? n : n + 3, N = lists.reduce((n, l) => n + l.reduce((m, x) => m + heads(x), 0), 0), base = [];
+    lists.reduce((n, l, o) => { base[o] = n; return n + l.length; }, 0); base.push(F);
     const I = n => new Int32Array(n);
 
     /* what every soldier is doing */
     const own = I(N), typ = I(N), frm = I(N), slot = I(N), x = I(N), y = I(N), dir = I(N), hp = I(N), act = I(N), actT = I(N), rel = I(N), foe = I(N), wait = I(N), join = I(N);
-    /* what every formation is doing */
+    /* what every formation is doing. ftyp is the troop type, fn0 its full size, fpx/fpy/fpd the post it returns to, fsee which teams can see it */
     const fown = I(F), ftyp = I(F), fst = I(F), fx = I(F), fy = I(F), fdir = I(F), fshape = I(F), fcols = I(F), ford = I(F), fdx = I(F), fdy = I(F), fdd = I(F), ftgt = I(F), fmor = I(F), fvol = I(F), fvt = I(F),
-      fvf = I(F), fstill = I(F), flag = I(F), fnear = I(F), fnd = I(F), fhot = I(F), fdirty = I(F), fload = I(F), fmov = I(F), frun = I(F), fcalm = I(F);
-    const kills = I(armies), deaths = I(armies), team = I(armies), hx = I(armies), hy = I(armies), M = I(4);   // M: step number, luck, spare, spare
-    const ALL = [M, own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, fdd, ftgt, fmor, fvol, fvt, fvf, fstill, flag, fnear, fnd, fhot, fdirty, fload, fmov, frun, fcalm, kills, deaths, team, hx, hy];
+      fvf = I(F), fstill = I(F), flag = I(F), fnear = I(F), fnd = I(F), fhot = I(F), fdirty = I(F), fload = I(F), fmov = I(F), frun = I(F), fcalm = I(F),
+      fn0 = I(F), floose = I(F), fstance = I(F), fpx = I(F), fpy = I(F), fpd = I(F), fcr = I(F), fnar = I(F), fsee = I(F), frev = I(F), fwood = I(F), fruns = I(F), fauto = I(F), fsteps = I(F);
+    /* what every army is doing. brain: 0 a person, 1 to 3 the computer. am1 to am4 are the computer's notes to itself */
+    const kills = I(armies), deaths = I(armies), team = I(armies), hx = I(armies), hy = I(armies), ex = I(armies), ey = I(armies), start = I(armies), out = I(armies), brain = I(armies), am1 = I(armies), am2 = I(armies), am3 = I(armies), am4 = I(armies), nation = I(armies), M = I(4);   // M: step number, luck, winning team + 1, step it ended
+    const ALL = [M, own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, fdd, ftgt, fmor, fvol, fvt, fvf, fstill, flag, fnear, fnd, fhot, fdirty, fload, fmov, frun, fcalm,
+      fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fsee, frev, fwood, fruns, fauto, fsteps, kills, deaths, team, hx, hy, ex, ey, start, out, brain, am1, am2, am3, am4, nation];
 
     /* worked out fresh every step, so never saved or compared */
-    const fN = I(F), fA = I(F + 1), fL = I(N), GC = 48 * SUB, GW = Math.ceil(W / GC), gA = I(GW * GW + 1), gL = I(N), gCell = I(N), used = new Uint8Array(4096);
+    const fN = I(F), fA = I(F + 1), fL = I(N), GC = 48 * SUB, GW = Math.ceil(W / GC), gA = I(GW * GW + 1), gL = I(N), gCell = I(N), used = new Uint8Array(4096), left = I(armies);
     const ev = []; let evOn = true, living = 0;
 
     function rnd(n) { let r = M[1]; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; M[1] = r; return (r >>> 0) % n; }
 
-    /* ---------- the land: heights and woods, grown from the seed ---------- */
-    const hgt = I((TW + 1) * (TW + 1)), wood = new Uint8Array(TW * TW);
+    /* ---------- the land: heights, woods and perhaps a river, grown from the seed ---------- */
+    const hgt = I((TW + 1) * (TW + 1)), wood = new Uint8Array(TW * TW), RN = size / 32, riv = I(RN + 2), cross = [];   // riv: middle of the river for every 32 pixels along it
+    let wet = 0, tall = 0;   // is there a river, and does it run up and down (1) or side to side (0)
     (function land() {
       let r = (seed * 7 + 12345) | 0; const lr = n => { r ^= r << 13; r ^= r >>> 17; r ^= r << 5; return (r >>> 0) % n; };
       const field = (n, step) => {   // smooth bumps: random numbers on a coarse grid, filled in between
@@ -79,59 +78,95 @@
         }
         return o;
       };
-      const n = TW + 1, big = field(n, 14), mid = field(n, 6), w1 = field(n, 8), w2 = field(n, 3), c = TW / 2;
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) hgt[j * n + i] = clamp(Math.floor(((big[j * n + i] * 3 + mid[j * n + i]) / 4 - 470) * 150 / 554), 0, 110);
+      const n = TW + 1, big = field(n, 14), mid = field(n, 6), w1 = field(n, 8), w2 = field(n, 3), c = TW / 2, bends = field(RN + 2, 26), at = lr(1024);
+      for (let k = 0; k < 6; k++) lr(9);
+      wet = opt.river === undefined ? (lr(100) < 55 ? 1 : 0) : opt.river; tall = lr(2);
+      const mean = Math.floor(size / 2) + Math.floor((at - 512) * size / 5000);
+      for (let v = 0; v < RN + 2; v++) riv[v] = mean + Math.floor((bends[v] - 512) * size / 5200);
+      if (wet) { const k = size > 3300 ? 4 : 3, gap = Math.floor(size / k); for (let i = 0; i < k; i++) { const v = Math.floor(gap * i + gap / 2 + (lr(1024) - 512) * gap / 3000), bridge = (i + tall) % 2; cross.push({ v, u: riv[Math.floor(v / 32)], bridge, half: bridge ? 46 : 105 }); } }
+      const off = (px, py) => wet ? Math.abs((tall ? px : py) - riv[clamp(Math.floor((tall ? py : px) / 32), 0, RN)]) : 9999;
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const h = clamp(Math.floor(((big[j * n + i] * 3 + mid[j * n + i]) / 4 - 470) * 150 / 554), 0, 110), q = off(i * 64, j * 64); hgt[j * n + i] = q < 130 ? 0 : q < 400 ? Math.floor(h * (q - 130) / 270) : h; }
       for (let j = 0; j < TW; j++) for (let i = 0; i < TW; i++) {
-        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 50 ? 400 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open;
-        wood[j * TW + i] = v > 680 ? 1 : 0;
+        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110;
+        for (const k of cross) { const a = (tall ? j : i) * 64 + 32 - k.v, b = (tall ? i : j) * 64 + 32 - k.u; if (a * a + b * b < 230 * 230) near = true; }
+        for (let o = 0; o < armies; o++) { const [sx, sy] = camp(o), a = i * 64 + 32 - sx, b = j * 64 + 32 - sy; if (a * a + b * b < 300 * 300) near = true; }
+        wood[j * TW + i] = v > 645 && !near ? 1 : 0;
       }
     })();
+    function camp(o) {   // where an army starts, in pixels: a ring around the middle, with teammates side by side
+      const order = opt.players.map((p, i) => i).sort((a, b) => opt.players[a].team - opt.players[b].team || a - b), k = order.indexOf(o), a = Math.floor(k * 256 / armies + (armies === 2 ? 128 : 224)) & 255, rad = Math.floor(size * (armies < 3 ? 36 : 37) / 100);
+      let px = Math.floor(size / 2 + COS[a] * rad / 1024), py = Math.floor(size / 2 + SIN[a] * rad / 1024);
+      if (wet) { const m = riv[clamp(Math.floor((tall ? py : px) / 32), 0, RN)], q = (tall ? px : py) - m; if (Math.abs(q) < 330) { const to = clamp(m + (q < 0 ? -330 : 330), 260, size - 260); if (tall) px = to; else py = to; } }
+      return [px, py];
+    }
     function heightAt(px, py) {
       const i = clamp(Math.floor(px / CELL), 0, TW - 1), j = clamp(Math.floor(py / CELL), 0, TW - 1), u = clamp(px - i * CELL, 0, CELL), v = clamp(py - j * CELL, 0, CELL), p = j * (TW + 1) + i;
       return Math.floor(((hgt[p] * (CELL - u) + hgt[p + 1] * u) * (CELL - v) + (hgt[p + TW + 1] * (CELL - u) + hgt[p + TW + 2] * u) * v) / (CELL * CELL));
     }
     const woodAt = (px, py) => wood[clamp(Math.floor(py / CELL), 0, TW - 1) * TW + clamp(Math.floor(px / CELL), 0, TW - 1)];
 
+    /* the river. How far from its middle a spot is (minus on one bank, plus on the other), and what is there: 0 land, 1 water, 2 ford, 3 bridge */
+    function side(px, py) { const u = tall ? px : py, v = Math.floor((tall ? py : px) / SUB), k = clamp(Math.floor(v / 32), 0, RN), t = clamp(v - k * 32, 0, 32); return Math.floor(u / SUB) - Math.floor((riv[k] * (32 - t) + riv[k + 1] * t) / 32); }
+    function water(px, py) {
+      if (!wet) return 0; const s = side(px, py); if (s > HALFW || s < -HALFW) return 0;
+      const v = Math.floor((tall ? py : px) / SUB); for (let k = 0; k < cross.length; k++) { const d = v - cross[k].v; if (d <= cross[k].half && d >= -cross[k].half) return cross[k].bridge ? 3 : 2; } return 1;
+    }
+    /* the way from here to there. Straight, unless the river is in between: then by way of a crossing. Answers in wx, wy */
+    let wx = 0, wy = 0;
+    function nearest(px, py, tx, ty) { const at = q => Math.floor((tall ? q[1] : q[0]) / SUB), a = at([px, py]), b = at([tx, ty]); let best = 0, bd = 9e9; for (let k = 0; k < cross.length; k++) { const d = Math.abs(cross[k].v - a) + Math.abs(cross[k].v - b); if (d < bd) { bd = d; best = k; } } return best; }
+    function way(px, py, tx, ty, k, spread) {
+      wx = tx; wy = ty; if (!wet) return false; const s = side(px, py), e = side(tx, ty), inside = s < HALFW + 8 && s > -HALFW - 8; if ((s < 0) === (e < 0) && !inside) return false;
+      const c = cross[k < 0 ? nearest(px, py, tx, ty) : k], v = Math.floor((tall ? py : px) / SUB), lane = clamp(spread, -c.half + 14, c.half - 14), near = Math.abs(v - c.v) <= c.half - 4 && Math.abs(s) < HALFW + BANK + 26, to = e < 0 ? -1 : 1;
+      const u = c.u + (near ? to : s < 0 ? -1 : 1) * (HALFW + BANK), q = c.v + lane; if (tall) { wx = u * SUB; wy = q * SUB; } else { wx = q * SUB; wy = u * SUB; } return true;
+    }
+    function dry(px, py) {   // the nearest spot to stand that is not in or right beside the river
+      wx = px; wy = py; if (!wet) return; const s = side(px, py), m = HALFW + 46; if (s > m || s < -m) return; const by = (s < 0 ? -m - s : m - s) * SUB; if (tall) wx = clamp(px + by, 0, W - 1); else wy = clamp(py + by, 0, W - 1);
+    }
+
     /* ---------- where each man stands in his formation: forward (sa) and right (sb) of the middle ---------- */
     let sa = 0, sb = 0, sd = 0;   // answers of place()
-    function place(f, s, t) {
-      const g = TYPE[ftyp[f]].gap * SUB, h = TYPE[ftyp[f]].deep * SUB, c = fcols[f]; sd = fdir[f];
-      if (t === OFFICER || t === DRUMMER || t === FLAG) {   // leaders walk in front, and stand behind the men when they fight
-        const n = fN[f], ranks = Math.ceil(n / c), out = fshape[f] === SQUARE ? 0 : fmov[f] ? 20 * SUB : -((ranks - 1) * h + 16 * SUB);
-        sa = out; sb = t === FLAG ? 0 : t === OFFICER ? g * 2 : -g * 2; return;
+    const ranksFor = n => n > 90 ? 4 : n > 44 ? 3 : 2;
+    function place(f, s, role) {
+      const T = TYPE[ftyp[f]], g = T.gap * SUB, h = T.deep * SUB, thin = fnar[f], c = thin ? Math.min(fcols[f], T.cls === 'foot' ? 5 : T.cls === 'horse' ? 3 : 1) : fcols[f]; sd = fdir[f];
+      if (role) {   // leaders walk in front, and stand behind the men when they fight
+        const n = fN[f], ranks = Math.ceil(n / c), o = fshape[f] === SQUARE && !thin ? 0 : fmov[f] ? 20 * SUB : -((ranks - 1) * h + 17 * SUB);
+        sa = o; sb = role === FLAG ? 0 : (role === OFFICER ? g * 2 : -g * 2); if (thin) sb = Math.floor(sb * 2 / 3); return;
       }
-      if (fshape[f] === SQUARE) {
-        const n = fN[f], side = Math.max(2, Math.ceil(n / 4)), q = s & 3, k = s >> 2, half = (side * g) >> 1, along = k * g - half + (g >> 1);
+      if (fshape[f] === SQUARE && !thin) {
+        const n = fN[f], sideN = Math.max(2, Math.ceil(n / 4)), q = s & 3, k = s >> 2, half = (sideN * g) >> 1, along = k * g - half + (g >> 1);
         if (q === 0) { sa = half; sb = along; } else if (q === 1) { sa = -along; sb = half; sd = (sd + 64) & 255; }
         else if (q === 2) { sa = -half; sb = -along; sd = (sd + 128) & 255; } else { sa = along; sb = -half; sd = (sd + 192) & 255; }
         return;
       }
       const r = Math.floor(s / c), k = s - r * c;
       sa = -r * h; sb = k * g - ((c - 1) * g >> 1);
-      if (r & 1) sb += g >> 2;
+      if (floose[f]) { sa += ((s * 37) % 40 - 20) * SUB; sb = Math.floor(sb * 13 / 10) + ((s * 53) % 30 - 15) * SUB; } else if (r & 1) sb += g >> 2;
     }
-    function shapeUp(f, sh) { const n = Math.max(fN[f], 8); fshape[f] = sh; fcols[f] = sh === COLUMN ? (ftyp[f] === HORSE ? 3 : 4) : Math.max(4, Math.ceil(n / 2)); fdirty[f] = 1; }
+    function shapeUp(f, sh) {
+      const n = Math.max(fN[f], 6), cls = TYPE[ftyp[f]].cls; if (cls === 'guns') sh = LINE; if (cls === 'horse' && sh === SQUARE) sh = LINE;
+      fshape[f] = sh; fcols[f] = cls === 'guns' ? Math.max(1, fN[f]) : sh === COLUMN ? (cls === 'horse' ? 3 : 4) : Math.max(4, Math.ceil(n / ranksFor(n))); fdirty[f] = 1;
+    }
 
-    /* ---------- set up the armies in a ring, facing the middle ---------- */
+    /* ---------- set up the armies, facing the middle ---------- */
     (function muster() {
-      M[1] = (seed ^ 0x5bd1e995) | 0 || 1;
-      const mid = W >> 1, rad = Math.floor(W * (opt.ring || 38) / 100);
+      M[1] = (seed ^ 0x5bd1e995) | 0 || 1; const mid = size / 2;
       for (let o = 0, i = 0; o < armies; o++) {
-        team[o] = opt.teams ? opt.teams[o] : o; const mix = opt.mixes ? opt.mixes[o % opt.mixes.length] : [MUSKET, MUSKET, MUSKET, PIKE, HORSE];   // what each formation of this army is made of
-        const a = Math.floor(o * 256 / armies + 32) & 255, face = (a + 128) & 255;
-        hx[o] = mid + Math.floor(COS[a] * rad / 1024); hy[o] = mid + Math.floor(SIN[a] * rad / 1024);
-        for (let k = 0; k < FP; k++) {
-          const f = o * FP + k, row = Math.floor(k / 5), col = k % 5, right = (face + 64) & 255, off = (col - 2) * 230 * SUB, back = row * 130 * SUB, t = mix[k % mix.length];
-          fown[f] = o; ftyp[f] = t; fst[f] = 1; fdir[f] = face; fmor[f] = 1000; ftgt[f] = fnear[f] = -1; fnd[f] = 99999; fdd[f] = -1;
-          fx[f] = clamp(hx[o] + Math.floor((COS[right] * off - COS[face] * back) / 1024), 40 * SUB, W - 40 * SUB);
-          fy[f] = clamp(hy[o] + Math.floor((SIN[right] * off - SIN[face] * back) / 1024), 40 * SUB, W - 40 * SUB);
-          const cnt = k === FP - 1 ? per - FSIZE * (FP - 1) : FSIZE; fN[f] = cnt - 3;
-          fshape[f] = LINE; fcols[f] = Math.ceil((cnt - 3) / 2);
-          for (let s = 0; s < cnt; s++, i++) {
-            const lead = s >= cnt - 3 && t !== HORSE; own[i] = o; frm[i] = f; typ[i] = lead ? OFFICER + (s - (cnt - 3)) : t; slot[i] = lead ? 0 : s;
-            place(f, slot[i], typ[i]); const C = COS[face], S = SIN[face];
+        const P = opt.players[o], list = lists[o], nat = D.NATIONS[P.nation]; nation[o] = P.nation; team[o] = P.team; brain[o] = P.brain | 0; am1[o] = -1; am4[o] = o * 3;
+        const [cx, cy] = camp(o), face = angle(mid - cx, mid - cy), right = (face + 64) & 255; hx[o] = cx * SUB; hy[o] = cy * SUB;
+        { const m = Math.max(1, Math.max(Math.abs(cx - mid), Math.abs(cy - mid))); ex[o] = clamp(Math.floor(mid + (cx - mid) * mid / m), 0, size - 1) * SUB; ey[o] = clamp(Math.floor(mid + (cy - mid) * mid / m), 0, size - 1) * SUB; }   // the way off the field
+        const rows = [[], [], []]; list.forEach((x, k) => { const c = TYPE[x[0]].cls; rows[c === 'guns' ? 1 : c === 'horse' ? 2 : 0].push(k); });   // foot in front, guns behind, horses at the back
+        const width = k => { const n = list[k][1], T = TYPE[list[k][0]]; return (T.cls === 'guns' ? n : Math.ceil(n / ranksFor(n))) * T.gap + 46; };
+        const spot = []; let back = 0; for (const row of rows) for (let q = 0; q < row.length; q += 5) { const part = row.slice(q, q + 5), all = part.reduce((s, k) => s + width(k), 0); let at = -all / 2; for (const k of part) { const w = width(k); spot[k] = [Math.floor(at + w / 2), back]; at += w; } back += 115; }
+        for (let k = 0; k < list.length; k++) {
+          const f = base[o] + k, [t, cnt] = list[k], T = TYPE[t], guns = T.cls === 'guns';
+          fown[f] = o; ftyp[f] = t; fst[f] = 1; fdir[f] = fpd[f] = face; fmor[f] = 1000; ftgt[f] = fnear[f] = fcr[f] = -1; fnd[f] = 99999; fdd[f] = -1; fn0[f] = heads(list[k]); fstance[f] = DEFEND; fsee[f] = 255;
+          fx[f] = clamp(hx[o] + Math.floor((COS[right] * spot[k][0] - COS[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB); fy[f] = clamp(hy[o] + Math.floor((SIN[right] * spot[k][0] - SIN[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB);
+          dry(fx[f], fy[f]); fx[f] = fpx[f] = wx; fy[f] = fpy[f] = wy; fN[f] = cnt; fcols[f] = guns ? cnt : Math.max(4, Math.ceil(cnt / ranksFor(cnt)));
+          for (let s = 0; s < fn0[f]; s++, i++) {
+            const lead = s >= cnt ? s - cnt : -1; own[i] = o; frm[i] = f; typ[i] = lead >= 0 ? nat.leaders[lead] : t; slot[i] = lead >= 0 ? 0 : s;
+            place(f, slot[i], TYPE[typ[i]].role); const C = COS[face], S = SIN[face];
             x[i] = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1); y[i] = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1);
-            dir[i] = face; hp[i] = TYPE[typ[i]].hp; foe[i] = -1; rel[i] = t === MUSKET && !lead ? rnd(20) : 0;
+            dir[i] = face; hp[i] = TYPE[typ[i]].hp; foe[i] = -1; rel[i] = T.shot && lead < 0 ? rnd(12) : 0; start[o]++;
           }
         }
       }
@@ -139,7 +174,7 @@
 
     /* ---------- once a step ---------- */
     function sortMen() {
-      fN.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) fN[frm[i]]++;
+      fN.fill(0); left.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) { fN[frm[i]]++; left[own[i]]++; }
       let a = 0; for (let f = 0; f < F; f++) { fA[f] = a; a += fN[f]; } fA[F] = living = a;
       const at = fA.slice(0, F); for (let i = 0; i < N; i++) if (hp[i] > 0) fL[at[frm[i]]++] = i;
       gA.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) { const c = Math.floor(y[i] / GC) * GW + Math.floor(x[i] / GC); gCell[i] = c; gA[c + 1]++; }
@@ -147,93 +182,125 @@
       for (let i = N - 1; i >= 0; i--) if (hp[i] > 0) gL[--gA[gCell[i] + 1]] = i;   // afterwards gA[c+1] is where square c starts
     }
     function closeRanks(f) {   // men from the back fill the gaps in front
-      const a = fA[f], n = fN[f]; let m = 0; for (let k = 0; k < n; k++) { const t = typ[fL[a + k]]; if (t !== OFFICER && t !== DRUMMER && t !== FLAG) m++; }
+      const a = fA[f], n = fN[f]; let m = 0; for (let k = 0; k < n; k++) if (!TYPE[typ[fL[a + k]]].role) m++;
       if (m > used.length) return; used.fill(0, 0, m);
-      for (let k = 0; k < n; k++) { const i = fL[a + k], t = typ[i]; if (t === OFFICER || t === DRUMMER || t === FLAG) continue; if (slot[i] < m && !used[slot[i]]) used[slot[i]] = 1; else slot[i] = -1; }
+      for (let k = 0; k < n; k++) { const i = fL[a + k]; if (TYPE[typ[i]].role) continue; if (slot[i] >= 0 && slot[i] < m && !used[slot[i]]) used[slot[i]] = 1; else slot[i] = -1; }
       let free = 0; for (let k = 0; k < n; k++) { const i = fL[a + k]; if (slot[i] >= 0) continue; while (used[free]) free++; slot[i] = free; used[free] = 1; }
-      if (fshape[f] === LINE && m < fcols[f] && m >= 8) fcols[f] = Math.ceil(m / 2);
+      if (TYPE[ftyp[f]].cls === 'guns') fcols[f] = Math.max(1, m); else if (fshape[f] === LINE && m < fcols[f] && m >= 8) fcols[f] = Math.ceil(m / 2);
       fdirty[f] = 0;
     }
-    function look(f) {   // the nearest enemy formation. Running ones count as twice as far
-      let best = -1, bd = 9e15; const t = team[fown[f]];
-      for (let g = 0; g < F; g++) { if (fN[g] === 0 || team[fown[g]] === t) continue; const dx = fx[g] - fx[f], dy = fy[g] - fy[f]; let d = dx * dx + dy * dy; if (fst[g] === 2) d *= 4; if (d < bd) { bd = d; best = g; } }
+    function away2(f, g) { const dx = fx[g] - fx[f], dy = fy[g] - fy[f]; return dx * dx + dy * dy; }
+    function sees(f) {   // men in woods stay unseen until an enemy comes close or they give themselves away
+      if (frev[f] > 0 || fwood[f] * 2 < fN[f]) { fsee[f] = 255; return; }
+      const t = team[fown[f]], R = TYPE[ftyp[f]].spot * SUB; let m = 1 << t; for (let g = 0; g < F; g++) if (fN[g] > 0 && team[fown[g]] !== t && away2(f, g) < R * R) m |= 1 << team[fown[g]]; fsee[f] = m;
+    }
+    function look(f) {   // the nearest enemy formation in sight. Running ones count as twice as far
+      let best = -1, bd = 9e15; const t = team[fown[f]], bit = 1 << t;
+      for (let g = 0; g < F; g++) { if (fN[g] === 0 || team[fown[g]] === t || !(fsee[g] & bit)) continue; let d = away2(f, g); if (fst[g] === 2) d *= 4; if (d < bd) { bd = d; best = g; } }
       fnear[f] = best; fnd[f] = best < 0 ? 99999 : Math.floor(isqrt(bd) / SUB);
     }
-    function shaken(f, by) { if (fst[f] !== 1 || fN[f] === 0) return; fmor[f] = Math.max(0, fmor[f] - by); fcalm[f] = 40; if (fmor[f] < 230) rout(f); }
+    function shaken(f, by) { if (fst[f] !== 1 || fN[f] === 0) return; fmor[f] = Math.max(0, fmor[f] - Math.floor(by * TYPE[ftyp[f]].nerve / 100)); fcalm[f] = 40; if (fmor[f] < 230) rout(f); }
     function rout(f) {
-      fst[f] = 2; ford[f] = 0; fvol[f] = 0; ftgt[f] = -1; fcalm[f] = 90; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
-      const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t) { const dx = fx[g] - fx[f], dy = fy[g] - fy[f]; if (dx * dx + dy * dy < 260 * SUB * 260 * SUB) shaken(g, 90); }
+      fst[f] = 2; ford[f] = 0; fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
+      const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t && away2(f, g) < 260 * SUB * 260 * SUB) shaken(g, 80);
     }
-    function hurt(t, dmg, by) {
-      if (hp[t] <= 0) return; hp[t] -= dmg; if (hp[t] > 0) return;
-      hp[t] = 0; const f = frm[t], o = own[t]; deaths[o]++; kills[own[by]]++; fdirty[f] = 1; wait[t] = 6 + rnd(10);
+    function hurt(t, dmg, by, shot) {
+      if (hp[t] <= 0) return; if (shot) dmg = Math.floor(dmg * (100 - TYPE[typ[t]].armor) / 100); hp[t] -= dmg; if (hp[t] > 0) return;
+      hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1;
       if (evOn) ev.push(EV.DEATH, x[t], y[t], o, typ[t] * 256 + dir[t]);
-      const from = angle(x[by] - fx[f], y[by] - fy[f]), side = Math.abs(turn(fdir[f], from)) > 64 && fshape[f] !== SQUARE ? 2 : 1, lead = typ[t] === OFFICER ? 120 : typ[t] === FLAG || typ[t] === DRUMMER ? 60 : 0;
-      shaken(f, 34 * side + lead);
+      const from = angle(x[by] - fx[f], y[by] - fy[f]), flank = Math.abs(turn(fdir[f], from)) > 64 && (fshape[f] !== SQUARE || fnar[f]);
+      shaken(f, Math.floor(1450 / Math.max(6, fn0[f])) * (flank ? 17 : 10) / 10 + (r === OFFICER ? 110 : r ? 55 : 0) | 0);
     }
-    function chance(px) { for (let k = 1; k < ACC.length; k++) if (px <= ACC[k][0]) { const a = ACC[k - 1], b = ACC[k]; return a[1] + Math.floor((b[1] - a[1]) * (px - a[0]) / (b[0] - a[0])); } return 0; }
+    function chance(px, k) { const A = ACC[k]; for (let q = 1; q < A.length; q++) if (px <= A[q][0]) { const a = A[q - 1], b = A[q]; return a[1] + Math.floor((b[1] - a[1]) * (px - a[0]) / (b[0] - a[0])); } return 0; }
     function shoot(i, g) {
-      rel[i] = RELOAD + rnd(30); act[i] = ACT.FIRE; actT[i] = 4;
-      if (g < 0 || fN[g] === 0) return;
+      const T = TYPE[typ[i]]; rel[i] = T.reload + rnd(Math.floor(T.reload / 3)); act[i] = ACT.FIRE; actT[i] = T.shot === 3 ? 7 : 4;
+      if (g < 0 || fN[g] === 0) return; frev[frm[i]] = 40;
       let best = -1, bd = 9e15; for (let k = 0; k < 3; k++) { const j = fL[fA[g] + rnd(fN[g])], dx = x[j] - x[i], dy = y[j] - y[i], d = dx * dx + dy * dy; if (hp[j] > 0 && d < bd) { bd = d; best = j; } }
       if (best < 0) return;
-      dir[i] = angle(x[best] - x[i], y[best] - y[i]); if (evOn) ev.push(EV.SHOT, x[i], y[i], own[i], dir[i]);
-      const px = Math.floor(isqrt(bd) / SUB), up = clamp(heightAt(x[i], y[i]) - heightAt(x[best], y[best]), -60, 60); let p = chance(px); p += Math.floor(p * up / 200); if (woodAt(x[best], y[best])) p >>= 1;
-      if (rnd(1000) < p) hurt(best, 70 + rnd(70), i);
+      const px = Math.floor(isqrt(bd) / SUB); dir[i] = angle(x[best] - x[i], y[best] - y[i]);
+      if (T.shot === 3) { cannon(i, g, best, px); return; }
+      if (evOn) ev.push(T.shot === 2 ? EV.ARROW : EV.SHOT, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
+      const up = clamp(heightAt(x[i], y[i]) - heightAt(x[best], y[best]), -60, 60); let p = Math.floor(chance(px, T.shot - 1) * T.acc / 100); p += Math.floor(p * up / 200); if (woodAt(x[best], y[best])) p >>= 1;
+      if (floose[frm[i]]) p = Math.floor(p * 8 / 10); if (rnd(1000) < p) hurt(best, T.shot === 2 ? 48 + rnd(50) : 105 + rnd(90), i, 1);
     }
+    function cannon(i, g, j, px) {   // up close a spray of small shot, farther off a ball that skips through the ranks
+      const T = TYPE[typ[i]]; let hits = 0; if (evOn) ev.push(EV.CANNON, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
+      if (px < 190) { for (let k = 0; k < 10; k++) { const m = fL[fA[g] + rnd(fN[g])]; if (hp[m] > 0 && rnd(100) < 46 - Math.floor(px / 8)) hurt(m, 60 + rnd(60), i, 1); } return; }
+      const e = Math.floor(px * 100 / (15 * T.acc)), C = COS[dir[i]], S = SIN[dir[i]], off = (rnd(2 * e + 1) - e) * SUB, bx = x[j] - Math.floor(S * off / 1024), by = y[j] + Math.floor(C * off / 1024), a = fA[g], n = fN[g];
+      if (evOn) ev.push(EV.HIT, bx, by, own[i], dir[i]);
+      for (let k = 0; k < n && hits < 6; k++) { const m = fL[a + k]; if (hp[m] <= 0) continue; const dx = x[m] - bx, dy = y[m] - by, along = Math.floor((dx * C + dy * S) / 1024), side_ = Math.floor((dy * C - dx * S) / 1024); if (along > -34 * SUB && along < 125 * SUB && side_ < 11 * SUB && side_ > -11 * SUB && rnd(100) < 50) { hits++; hurt(m, 130 + rnd(80), i, 0); } }
+      shaken(g, 16);
+    }
+    function post(f) { fpx[f] = fx[f]; fpy[f] = fy[f]; fpd[f] = fdir[f]; }
 
     function lead(f) {   // decide what one formation does this step
-      const n = fN[f], ty = TYPE[ftyp[f]], S = M[0];
-      if (n === 0) { fst[f] = refill ? fst[f] : 0; if (!refill) return; }
+      const n = fN[f], T = TYPE[ftyp[f]], S = M[0], o = fown[f];
+      if (n === 0) { fst[f] = 0; return; }
       if (fdirty[f] && (S + f) % 8 === 0) closeRanks(f);
-      if ((S + f) % 4 === 0) look(f);
+      if (frev[f] > 0) frev[f]--; if ((S + f) % 5 === 0) sees(f); if ((S + f) % 4 === 0) look(f);
       if (fcalm[f] > 0) fcalm[f]--; else if ((S + f) % 5 === 0) {   // calm down: faster with an officer, a drummer and a flag
-        let up = 4; const a = fA[f]; for (let k = 0; k < n; k++) { const t = typ[fL[a + k]]; if (t === OFFICER) up += 6; else if (t === DRUMMER || t === FLAG) up += 3; }
-        fmor[f] = Math.min(1000, fmor[f] + up);
+        let up = 4; const a = fA[f]; for (let k = 0; k < n; k++) { const r = TYPE[typ[fL[a + k]]].role; if (r === OFFICER) up += 6; else if (r) up += 3; }
+        fmor[f] = Math.min(1000, fmor[f] + (fst[f] === 2 ? up * 3 : up));
       }
-      fhot[f] = fnd[f] < 230 ? 1 : 0;
-      let sp = 0, wantX = 0, wantY = 0, run = 0;
-      if (fst[f] === 2) {   // running away: toward home until they calm down
-        if (fmor[f] >= 520 && fcalm[f] === 0) { fst[f] = 1; ford[f] = 0; fdirty[f] = 1; fdir[f] = fnear[f] >= 0 ? angle(fx[fnear[f]] - fx[f], fy[fnear[f]] - fy[f]) : fdir[f]; }
-        else { wantX = hx[fown[f]]; wantY = hy[fown[f]]; const dx = wantX - fx[f], dy = wantY - fy[f]; if (dx * dx + dy * dy > 90 * SUB * 90 * SUB) { sp = ty.run; run = 1; } }
-      } else if (ford[f] === MOVE) { wantX = fdx[f]; wantY = fdy[f]; sp = ty.walk; }
-      else if (ford[f] === ATTACK || ford[f] === CHARGE) {
-        const g = ftgt[f];
-        if (g < 0 || fN[g] === 0) { ford[f] = 0; ftgt[f] = -1; }
-        else {
-          const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB), gun = ftyp[f] === MUSKET && ford[f] === ATTACK;
-          if (d > (gun ? RANGE * 7 / 10 : 26)) { wantX = fx[g]; wantY = fy[g]; run = !gun && d < 420 ? 1 : 0; sp = run ? ty.run : ty.walk; }
+      if (!floose[f] && (S + f) % 10 === 0 && T.cls !== 'guns' && (n <= 6 || n * 4 < fn0[f])) { floose[f] = 1; fshape[f] = LINE; fvol[f] = 0; shapeUp(f, LINE); }   // too few left to hold a formation
+      fhot[f] = fnd[f] < 260 ? 1 : 0;
+      let sp = 0, tx = 0, ty = 0, run = 0, mode = 0;
+      if (fst[f] === 2) {   // running away, off the field unless they calm down first
+        if (!out[o] && fruns[f] < 5 && fmor[f] >= 460 + 50 * fruns[f] && fcalm[f] === 0 && fnd[f] > 240) { fst[f] = 1; ford[f] = 0; fdirty[f] = 1; if (fnear[f] >= 0) fdir[f] = angle(fx[fnear[f]] - fx[f], fy[fnear[f]] - fy[f]); fstance[f] = DEFEND; post(f); if (evOn) ev.push(EV.RALLY, fx[f], fy[f], o, f); }
+        else { tx = ex[o]; ty = ey[o]; const dx = tx - fx[f], dy = ty - fy[f]; if (dx * dx + dy * dy > 20 * SUB * 20 * SUB) { run = fcalm[f] > 0 || out[o] ? 1 : 0; sp = run ? T.run : T.walk; } }
+      } else {
+        const t = team[o], bit = 1 << t; mode = ford[f];
+        if (mode === 0 && (S + f) % 4 === 0) {   // no orders: do what the stance says
+          const g = fnear[f];
+          if (fstance[f] === CHASE) { if (g >= 0 && fnd[f] < 760) { fauto[f] = 1; ftgt[f] = g; } else if (fauto[f]) { fauto[f] = 0; ftgt[f] = -1; post(f); } }
+          else if (fstance[f] === DEFEND && !T.shot && !floose[f]) {   // step out to meet them, then go back to the post
+            let close = 0; if (g >= 0) { const dx = fx[g] - fpx[f], dy = fy[g] - fpy[f], R = (fauto[f] ? 270 : 210) * SUB; close = dx * dx + dy * dy < R * R ? 1 : 0; }
+            if (close) { fauto[f] = 1; ftgt[f] = g; } else if (fauto[f]) { fauto[f] = 0; ftgt[f] = -1; ford[f] = MOVE; fdx[f] = fpx[f]; fdy[f] = fpy[f]; fdd[f] = fpd[f]; mode = MOVE; }
+          } else if (fauto[f]) { fauto[f] = 0; ftgt[f] = -1; }
+        }
+        if (mode === 0 && fauto[f]) mode = T.shot ? ATTACK : CHARGE;
+        if (mode === MOVE) { tx = fdx[f]; ty = fdy[f]; sp = T.walk; }
+        else if (mode === ATTACK || mode === CHARGE) {
+          const g = ftgt[f]; if (g >= 0 && fN[g] > 0 && (fsee[g] & bit)) fsteps[f] = 0; else fsteps[f]++;
+          if (g < 0 || fN[g] === 0 || fsteps[f] > 40) { ford[f] = 0; ftgt[f] = -1; fauto[f] = 0; fsteps[f] = 0; mode = 0; post(f); }
+          else {
+            const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB), gun = T.shot > 0 && mode === ATTACK;
+            if (d > (gun ? Math.floor(T.range * (T.shot === 1 ? 78 : 86) / 100) : 22)) { tx = fx[g]; ty = fy[g]; run = !gun && T.cls !== 'guns' && d < (T.cls === 'horse' ? 420 : 230) ? 1 : 0; sp = run ? T.run : T.walk; }
+          }
         }
       }
       if (sp > 0) {
-        const dx = wantX - fx[f], dy = wantY - fy[f], d = isqrt(dx * dx + dy * dy), a = angle(dx, dy), off = turn(fdir[f], a);
-        if (!fmov[f] && Math.abs(off) > 90 && fshape[f] !== SQUARE) {   // about face: the back rank becomes the front
+        const far = way(fx[f], fy[f], tx, ty, fcr[f], 0); let last = 1;
+        if (far) { if (fcr[f] < 0) { fcr[f] = nearest(fx[f], fy[f], tx, ty); way(fx[f], fy[f], tx, ty, fcr[f], 0); } last = 0; const a = wx - fx[f], b = wy - fy[f]; fnar[f] = a * a + b * b < 330 * SUB * 330 * SUB ? 1 : 0; if (fnar[f] && run && fst[f] === 1 && T.cls !== 'horse') { run = 0; sp = T.walk; } } else { fcr[f] = -1; if (fnar[f] && flag[f] < 30) fnar[f] = 0; }
+        const dx = wx - fx[f], dy = wy - fy[f], d = isqrt(dx * dx + dy * dy), a = angle(dx, dy), off = turn(fdir[f], a), sq = fshape[f] === SQUARE && !fnar[f];
+        if (!fmov[f] && Math.abs(off) > 90 && !sq) {   // about face: the back rank becomes the front
           fdir[f] = (fdir[f] + 128) & 255; const c = fcols[f], full = Math.ceil(n / c) * c; for (let k = 0; k < n; k++) { const i = fL[fA[f] + k]; slot[i] = Math.max(0, full - 1 - slot[i]); } fdirty[f] = 1;
-        } else if (fshape[f] !== SQUARE) fdir[f] = (fdir[f] + clamp(off, -4, 4)) & 255;
-        if (woodAt(fx[f], fy[f])) sp = Math.floor(sp * 6 / 10);
-        const left = Math.abs(turn(fdir[f], a)); if (left > 24 && fshape[f] !== SQUARE) sp >>= 2;   // wheel first, then step off
-        if (flag[f] > 46 && fst[f] === 1) sp = 0; else if (flag[f] > 24) sp >>= 1;        // wait for the men to keep up
-        if (d <= sp || d < 64) { fx[f] = wantX; fy[f] = wantY; if (ford[f] === MOVE) { ford[f] = 0; if (fdd[f] >= 0) fdir[f] = fdd[f]; } }
+        } else if (!sq) fdir[f] = (fdir[f] + clamp(off, -5, 5)) & 255;
+        const w = water(fx[f], fy[f]); if (w === 2) sp = Math.floor(sp * 6 / 10); else if (woodAt(fx[f], fy[f])) sp = Math.floor(sp * T.woods / 100);
+        const turnLeft = Math.abs(turn(fdir[f], a)); if (turnLeft > 24 && !sq) sp >>= 2;   // wheel first, then step off
+        const lag = fnar[f] ? 70 : 46; if (flag[f] > lag && fst[f] === 1) sp = 0; else if (flag[f] > lag >> 1) sp >>= 1;        // wait for the men to keep up
+        if (d <= sp || d < 64) { fx[f] = wx; fy[f] = wy; if (last && mode === MOVE) { ford[f] = 0; if (fdd[f] >= 0) fdir[f] = fdd[f]; post(f); } }
         else if (sp > 0) {
-          const nx = fx[f] + Math.trunc(dx * sp / d), ny = fy[f] + Math.trunc(dy * sp / d), climb = heightAt(nx, ny) - heightAt(fx[f], fy[f]);
-          const k = climb > 1 ? 7 : 10; fx[f] = clamp(fx[f] + Math.trunc(dx * sp * k / (d * 10)), 0, W - 1); fy[f] = clamp(fy[f] + Math.trunc(dy * sp * k / (d * 10)), 0, W - 1);
+          const nx = fx[f] + Math.trunc(dx * sp / d), ny = fy[f] + Math.trunc(dy * sp / d), climb = heightAt(nx, ny) - heightAt(fx[f], fy[f]), k = climb > 1 ? 7 : 10;
+          fx[f] = clamp(fx[f] + Math.trunc(dx * sp * k / (d * 10)), 0, W - 1); fy[f] = clamp(fy[f] + Math.trunc(dy * sp * k / (d * 10)), 0, W - 1);
         }
-        if (fst[f] === 1 && sp > 0 && d > 110 * SUB) {   // steer around friends instead of marching through them
-          let px = 0, py = 0; const t = team[fown[f]], R = 165 * SUB;
+        if (fst[f] === 1 && sp > 0 && !far && d > 110 * SUB) {   // steer around friends instead of marching through them
+          let px = 0, py = 0; const t = team[o], R = 150 * SUB;
           for (let g = 0; g < F; g++) { if (g === f || fN[g] === 0 || fst[g] !== 1 || team[fown[g]] !== t) continue; const ax = fx[f] - fx[g], ay = fy[f] - fy[g], q = ax * ax + ay * ay; if (q >= R * R) continue; const l = isqrt(q); if (l < 64) { px += f > g ? 1000 : -1000; continue; } px += Math.trunc(ax * 1000 / l); py += Math.trunc(ay * 1000 / l); }
-          if (px || py) { fx[f] = clamp(fx[f] + Math.trunc(clamp(px, -1000, 1000) * sp * 7 / 10000), 0, W - 1); fy[f] = clamp(fy[f] + Math.trunc(clamp(py, -1000, 1000) * sp * 7 / 10000), 0, W - 1); }
+          if (px || py) { const nx = clamp(fx[f] + Math.trunc(clamp(px, -1000, 1000) * sp * 6 / 10000), 0, W - 1), ny = clamp(fy[f] + Math.trunc(clamp(py, -1000, 1000) * sp * 6 / 10000), 0, W - 1); if (!water(nx, ny)) { fx[f] = nx; fy[f] = ny; } }
         }
         fmov[f] = 1; fstill[f] = 0; fvol[f] = 0;
-      } else { fmov[f] = 0; if (fstill[f] < 9999) fstill[f]++; }
+      } else { fmov[f] = 0; if (fnar[f] && !water(fx[f], fy[f])) fnar[f] = 0; if (fstill[f] < 9999) fstill[f]++; }
       frun[f] = run;
 
-      if (ftyp[f] !== MUSKET || fst[f] !== 1 || fmov[f]) return;   // everything below is about firing volleys
-      const g = ford[f] === ATTACK && ftgt[f] >= 0 ? ftgt[f] : fnear[f]; if (g < 0 || fN[g] === 0) { fvol[f] = 0; return; }
-      if (fvol[f] === 0) {
-        const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB); if (d > RANGE) return;
-        const off = turn(fdir[f], angle(dx, dy)); if (fshape[f] !== SQUARE && Math.abs(off) > 10) { fdir[f] = (fdir[f] + clamp(off, -5, 5)) & 255; return; }
-        if (fstill[f] > 6 && fload[f] * 10 >= (n - 3) * 6) { fvol[f] = 1; fvt[f] = AIM; fvf[f] = g; }
-      } else if (--fvt[f] <= 0) { if (fvol[f] === 1) { fvol[f] = 2; fvt[f] = 6; if (evOn) ev.push(EV.VOLLEY, fx[f], fy[f], fown[f], fload[f]); } else fvol[f] = 0; }
+      if (!T.shot || fst[f] !== 1 || fmov[f] || mode === CHARGE) { fvol[f] = 0; return; }   // everything below is about shooting
+      const g = mode === ATTACK && ftgt[f] >= 0 ? ftgt[f] : fnear[f]; if (g < 0 || fN[g] === 0 || !(fsee[g] & 1 << team[o])) { fvol[f] = 0; return; }
+      if (fvol[f] === 0 || fvol[f] === 3) {
+        const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB), reach = T.range + clamp(heightAt(fx[f], fy[f]) - heightAt(fx[g], fy[g]), -40, 60); if (d > reach) { fvol[f] = 0; return; }
+        const off = turn(fdir[f], angle(dx, dy)); if (fshape[f] !== SQUARE && Math.abs(off) > 14) { fdir[f] = (fdir[f] + clamp(off, -5, 5)) & 255; if (Math.abs(off) > 34) { fvol[f] = 0; return; } }
+        if (fstill[f] < 6 || T.volley && !floose[f] && d > 265 && fmov[g] && !TYPE[ftyp[g]].shot) return; fvf[f] = g;   // let a charge come close before the volley
+        if (!T.volley || floose[f]) fvol[f] = 3; else if (fload[f] * 10 >= (n - 3) * 6) { fvol[f] = 1; fvt[f] = AIM; }
+      } else if (--fvt[f] <= 0) { if (fvol[f] === 1) { fvol[f] = 2; fvt[f] = 6; if (evOn) ev.push(EV.VOLLEY, fx[f], fy[f], o, fload[f]); } else fvol[f] = 0; }
     }
 
     function fight(i, reach) {   // find somebody to hit, and keep from standing on top of each other
@@ -246,86 +313,118 @@
           if (d < bd && team[own[j]] !== t) { bd = d; best = j; }
         }
       }
-      if (px || py) { x[i] = clamp(x[i] + clamp(px, -2, 2) * 90, 0, W - 1); y[i] = clamp(y[i] + clamp(py, -2, 2) * 90, 0, W - 1); }
+      if (px || py) { const nx = clamp(x[i] + clamp(px, -2, 2) * 90, 0, W - 1), ny = clamp(y[i] + clamp(py, -2, 2) * 90, 0, W - 1); if (water(nx, ny) !== 1) { x[i] = nx; y[i] = ny; } }
       return best;
     }
 
     function walkTo(i, tx, ty_, sp) {
-      const dx = tx - x[i], dy = ty_ - y[i], d2 = dx * dx + dy * dy; if (d2 <= sp * sp) { x[i] = tx; y[i] = ty_; return d2 > 40 * 40 ? 1 : 0; }
-      const d = isqrt(d2); x[i] = clamp(x[i] + Math.trunc(dx * sp / d), 0, W - 1); y[i] = clamp(y[i] + Math.trunc(dy * sp / d), 0, W - 1); return 1;
+      const dx = tx - x[i], dy = ty_ - y[i], d2 = dx * dx + dy * dy; let nx = tx, ny = ty_; if (d2 > sp * sp) { const d = isqrt(d2); nx = clamp(x[i] + Math.trunc(dx * sp / d), 0, W - 1); ny = clamp(y[i] + Math.trunc(dy * sp / d), 0, W - 1); }
+      if (wet && water(nx, ny) === 1 && water(x[i], y[i]) !== 1) {   // not into the water: along the bank
+        if (tall) { nx = x[i]; ny = clamp(y[i] + (dy < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dy) < sp) ny = ty_; } else { ny = y[i]; nx = clamp(x[i] + (dx < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dx) < sp) nx = tx; }
+        if (water(nx, ny) === 1) { const o = (side(x[i], y[i]) < 0 ? -1 : 1) * sp; nx = clamp(tall ? x[i] + o : x[i], 0, W - 1); ny = clamp(tall ? y[i] : y[i] + o, 0, W - 1); }   // a bend in the way: step back from it
+      }
+      x[i] = nx; y[i] = ny;
     }
 
     function men(f) {
       const n = fN[f]; if (n === 0) { flag[f] = 0; fload[f] = 0; return; }
-      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], T = M[0], away = fst[f] === 2, charging = ford[f] === CHARGE, hot = fhot[f]; let late = 0, count = 0, load = 0;
+      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], Z = M[0], away = fst[f] === 2, F_ = TYPE[ftyp[f]], charging = ford[f] === CHARGE || fauto[f] && !F_.shot || ford[f] === ATTACK && !F_.shot, hot = fhot[f]; let late = 0, count = 0, load = 0, trees = 0;
       for (let k = 0; k < n; k++) {
         const i = fL[a + k]; if (hp[i] <= 0) continue;
-        const t = typ[i], ty = TYPE[t]; if (wait[i] > 0) wait[i]--; if (actT[i] > 0) actT[i]--;
+        const T = TYPE[typ[i]], inWood = woodAt(x[i], y[i]); if (inWood) trees++; if (wait[i] > 0) wait[i]--; if (actT[i] > 0) actT[i]--;
         if (hot && !away) {   // hand to hand
           let e = foe[i]; if (e >= 0 && (hp[e] <= 0 || team[own[e]] === team[own[i]])) e = foe[i] = -1;
-          if ((T + i) % 3 === 0) e = foe[i] = fight(i, charging ? MAXR : ty.reach + 12);
+          if ((Z + i) % 3 === 0) e = foe[i] = fight(i, charging ? MAXR : T.reach + 12);
           if (e >= 0) {
-            const dx = x[e] - x[i], dy = y[e] - y[i], d2 = dx * dx + dy * dy, r = ty.reach * SUB;
+            const dx = x[e] - x[i], dy = y[e] - y[i], d2 = dx * dx + dy * dy, r = T.reach * SUB;
             if (d2 > MAXR * SUB * MAXR * SUB * 2) foe[i] = -1;
             else {
-              dir[i] = angle(dx, dy);
-              if (d2 > r * r) { walkTo(i, x[e], y[e], ty.run); act[i] = ACT.RUN; }
-              else { act[i] = ACT.FIGHT; if (wait[i] <= 0) { wait[i] = ty.every + rnd(4); let dm = Math.floor(ty.dmg * (60 + rnd(80)) / 100); if (t === HORSE && typ[e] === PIKE) dm >>= 1; if (t === PIKE && typ[e] === HORSE) dm *= 2; if (evOn && (i & 3) === 0) ev.push(EV.BLOW, x[i], y[i], own[i], t); hurt(e, dm, i); } }
+              const rushed = T.charge && rel[i] >= 12; dir[i] = angle(dx, dy);
+              if (d2 > r * r) { walkTo(i, x[e], y[e], T.run); act[i] = ACT.RUN; }
+              else {
+                act[i] = ACT.FIGHT;
+                if (wait[i] <= 0) {
+                  const E = TYPE[typ[e]], ef = frm[e], ready = E.brace && Math.abs(turn(dir[e], angle(-dx, -dy))) < 48 || fshape[ef] === SQUARE && E.cls === 'foot'; let dm = Math.max(1, Math.floor(T.dmg * (60 + rnd(80)) / 950));
+                  if (T.cls === 'horse') { if (ready) dm >>= 1; else if (rushed) dm += Math.floor(T.charge * (50 + rnd(60)) / 100); } else if (E.cls === 'horse' && (T.brace || fshape[f] === SQUARE)) dm *= 2;
+                  wait[i] = T.every * 2 + rnd(6); if (T.charge) rel[i] = 0; frev[f] = 30; if (evOn && (i & 3) === 0) ev.push(EV.BLOW, x[i], y[i], own[i], typ[i]); hurt(e, dm, i, 0);
+                }
+              }
               count++; continue;
             }
           }
         }
-        place(f, slot[i], t); if (away) { sa = sa * 2 + (((i * 37) % 60) - 30) * SUB; sb = sb * 2 + (((i * 53) % 80) - 40) * SUB; }
-        const tx = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1), tyy = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1);
-        const dx = tx - x[i], dy = tyy - y[i], d2 = dx * dx + dy * dy, near = d2 < 9 * SUB * 9 * SUB;
+        place(f, slot[i], T.role); if (away) { sa = sa * 2 + (((i * 37) % 60) - 30) * SUB; sb = sb * 2 + (((i * 53) % 80) - 40) * SUB; }
+        let tx = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1), ty = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1); const face = sd;
+        let dx = tx - x[i], dy = ty - y[i], d2 = dx * dx + dy * dy; const lag = join[i] ? 0 : isqrt(d2); if (lag > 380 * SUB) join[i] = 1;   // the formation does not wait for stragglers. They run to catch up
+        if (wet && d2 > 900) { if (water(tx, ty) === 1) { dry(tx, ty); tx = wx; ty = wy; } if (way(x[i], y[i], tx, ty, fcr[f], ((slot[i] % 7) - 3) * 14)) { tx = wx; ty = wy; } dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
+        if (away && (x[i] < 50 * SUB || y[i] < 50 * SUB || x[i] > W - 50 * SUB || y[i] > W - 50 * SUB)) { const ax = ex[own[i]] - x[i], ay = ey[own[i]] - y[i]; if (ax * ax + ay * ay < 420 * SUB * 420 * SUB) { hp[i] = 0; deaths[own[i]]++; fdirty[f] = 1; continue; } }   // off the field for good
+        const steady = T.shot && !fmov[f] && !away && d2 < 36 * SUB * SUB;   // shuffling to keep in line does not stop a man from loading
         if (d2 > 30 * 30) {
-          let sp = away || frun[f] ? ty.run : near ? ty.walk : Math.floor(ty.walk * 14 / 10); if (away || frun[f]) { if (!near) sp = Math.floor(sp * 11 / 10); } if (join[i]) sp = ty.run;
-          if (woodAt(x[i], y[i])) sp = Math.floor(sp * 7 / 10);
-          walkTo(i, tx, tyy, sp); if (d2 > 4 * SUB * 4 * SUB) dir[i] = near && !away ? fdir[f] : angle(dx, dy); else if (fmov[f]) dir[i] = sd;
-          act[i] = sp > ty.walk * 13 / 10 ? ACT.RUN : ACT.WALK;
-        } else {
-          dir[i] = sd; act[i] = fmov[f] ? ACT.WALK : ACT.STAND;
-          if (t === MUSKET && !fmov[f]) {
+          const near = d2 < 9 * SUB * 9 * SUB; let sp = frun[f] ? T.run : near ? F_.walk : Math.floor(F_.walk * 14 / 10); if (frun[f] && !near) sp = Math.floor(sp * 11 / 10); if (join[i]) sp = T.run;
+          if (F_.cls === 'guns' && !frun[f]) sp = Math.floor(F_.walk * (near ? 10 : 13) / 10);
+          if (inWood) sp = Math.floor(sp * (T.role ? F_.woods : T.woods) / 100); else if (wet && water(x[i], y[i]) === 2) sp = Math.floor(sp * 6 / 10);
+          const ox = x[i], oy = y[i]; walkTo(i, tx, ty, Math.max(sp, 40)); if (d2 > 4 * SUB * 4 * SUB) dir[i] = near && !away ? fdir[f] : angle(dx, dy); else if (fmov[f]) dir[i] = face;
+          act[i] = ox === x[i] && oy === y[i] ? ACT.STAND : sp > T.walk * 13 / 10 ? ACT.RUN : ACT.WALK; if (T.charge) rel[i] = act[i] === ACT.RUN ? Math.min(20, rel[i] + 1) : 0;   // a horse needs a run-up to hit hard
+        } else { dir[i] = face; act[i] = fmov[f] ? ACT.WALK : ACT.STAND; }
+        if (steady) {
+          {
             if (actT[i] > 0) act[i] = ACT.FIRE;
             else if (rel[i] > 0) { rel[i]--; act[i] = ACT.LOAD; }
-            else { load++; if (fvol[f] === 1) act[i] = ACT.AIM; else if (fvol[f] === 2) { act[i] = ACT.AIM; if (fvt[f] === 1 + (i * 7) % 6) shoot(i, fvf[f]); } }
+            else { load++; const v = fvol[f]; if (v === 1) act[i] = ACT.AIM; else if (v === 2) { act[i] = ACT.AIM; if (fvt[f] === 1 + (i * 7) % 6) shoot(i, fvf[f]); } else if (v === 3) { act[i] = ACT.AIM; if ((Z + i * 7) % 9 === 0) shoot(i, fvf[f]); } }
           }
         }
-        if (join[i]) { if (d2 < 50 * SUB * 50 * SUB) join[i] = 0; } else { late += isqrt(d2); count++; }
+        if (join[i]) { if (d2 < 50 * SUB * 50 * SUB) join[i] = 0; } else { late += lag; count++; }
       }
-      flag[f] = count ? Math.floor(late / (count * SUB)) : 0; fload[f] = load;
+      flag[f] = count ? Math.floor(late / (count * SUB)) : 0; fload[f] = load; fwood[f] = trees;
     }
 
-    function replace() {   // only in the proof test: fresh men walk in so the field stays full
-      for (let i = 0; i < N; i++) if (hp[i] <= 0 && --wait[i] <= 0) {
-        const o = own[i], f = frm[i]; hp[i] = TYPE[typ[i]].hp; x[i] = clamp(hx[o] + (rnd(240) - 120) * SUB, 0, W - 1); y[i] = clamp(hy[o] + (rnd(160) - 80) * SUB, 0, W - 1);
-        rel[i] = 0; foe[i] = -1; join[i] = 1; act[i] = actT[i] = wait[i] = 0; fdirty[f] = 1; if (typ[i] === MUSKET || typ[i] === PIKE || typ[i] === HORSE) slot[i] = 4000;
-        if (fst[f] === 0) fst[f] = 1;
-      }
+    /* one tap: loose men nearby (and smaller formations picked at the same time) fill up a damaged formation of the same troops */
+    function refill_(f, picked) {
+      const o = fown[f], T = TYPE[ftyp[f]]; if (T.cls === 'guns' || fst[f] !== 1) return 0; let need = fn0[f] - fN[f], got = 0; const R = 480 * SUB; if (need <= 0) return 0;
+      const from = []; for (let g = 0; g < F; g++) if (g !== f && fown[g] === o && ftyp[g] === ftyp[f] && fN[g] > 0 && fst[g] === 1 && (floose[g] || picked.indexOf(g) >= 0 && fN[g] < fN[f]) && away2(f, g) < R * R) from.push(g);
+      const have = [0, 0, 0, 0]; for (let k = 0; k < fN[f]; k++) have[TYPE[typ[fL[fA[f] + k]]].role]++;
+      for (const g of from) for (let k = 0; k < fN[g] && need > 0; k++) { const i = fL[fA[g] + k]; if (hp[i] <= 0 || frm[i] !== g) continue; const r = TYPE[typ[i]].role; if (r && have[r]) { typ[i] = ftyp[f]; hp[i] = Math.min(hp[i], T.hp); } else have[r]++; frm[i] = f; slot[i] = 4000; join[i] = 1; foe[i] = -1; need--; got++; }
+      if (!got) return 0; const lead_ = D.NATIONS[nation[o]].leaders; for (let r = 1; r <= 3; r++) if (!have[r] && have[0] > 12) for (let k = 0; k < fN[f]; k++) { const i = fL[fA[f] + k]; if (!TYPE[typ[i]].role && hp[i] > 0) { typ[i] = lead_[r - 1]; slot[i] = 0; have[r]++; break; } }   // somebody steps up to lead
+      sortMen(); if (fN[f] * 3 > fn0[f]) floose[f] = 0; closeRanks(f); shapeUp(f, fshape[f]); fmor[f] = Math.min(1000, fmor[f] + 120); return got;
     }
 
     /* ---------- orders: the only way in. They come from other people's devices, so check everything ---------- */
     const whole = v => typeof v === 'number' && Number.isInteger(v);
     function order(o) {   // [who, what, [formations], ...numbers]
       if (!Array.isArray(o) || !whole(o[0]) || !whole(o[1]) || !Array.isArray(o[2])) return;
-      const who = o[0], what = o[1], list = o[2].slice(0, F).filter(f => whole(f) && f >= 0 && f < F && fown[f] === who && fst[f] === 1 && fN[f] > 0), n = list.length; if (!n) return;
+      const who = o[0], what = o[1];
+      if (what === BRAIN) { const s = o[2][0]; if (who === 255 && whole(s) && s >= 0 && s < armies && whole(o[3]) && o[3] >= 0 && o[3] <= 3) { brain[s] = o[3]; am1[s] = -1; am2[s] = am3[s] = 0; } return; }   // only the host sends this one: a person comes or goes
+      const seen = new Set(), list = o[2].slice(0, F).filter(f => whole(f) && f >= 0 && f < F && fown[f] === who && fst[f] === 1 && fN[f] > 0 && !seen.has(f) && seen.add(f)), n = list.length; if (!n) return;
       if (what === MOVE) {
-        if (!whole(o[3]) || !whole(o[4])) return; const face = whole(o[5]) && o[5] >= 0 ? o[5] & 255 : -1, tx = clamp(o[3], 0, size) * SUB, ty_ = clamp(o[4], 0, size) * SUB;
-        let mx = 0, my = 0; for (const f of list) { mx += fx[f]; my += fy[f]; } mx = Math.floor(mx / n); my = Math.floor(my / n);
-        for (const f of list) { ford[f] = MOVE; ftgt[f] = -1; fdx[f] = clamp(tx + (n > 1 ? fx[f] - mx : 0), 30 * SUB, W - 30 * SUB); fdy[f] = clamp(ty_ + (n > 1 ? fy[f] - my : 0), 30 * SUB, W - 30 * SUB); fdd[f] = face; }
+        if (!whole(o[3]) || !whole(o[4])) return; let face = whole(o[5]) && o[5] >= 0 ? o[5] & 255 : -1; const tx = clamp(o[3], 0, size) * SUB, ty = clamp(o[4], 0, size) * SUB;
+        const go = (f, px, py) => { dry(clamp(px, 40 * SUB, W - 40 * SUB), clamp(py, 40 * SUB, W - 40 * SUB)); ford[f] = MOVE; fauto[f] = 0; ftgt[f] = -1; fcr[f] = -1; fdx[f] = wx; fdy[f] = wy; fdd[f] = face; };
+        if (n === 1) { go(list[0], tx, ty); return; }
+        let mx = 0, my = 0; for (const f of list) { mx += fx[f]; my += fy[f]; } mx = Math.floor(mx / n); my = Math.floor(my / n); if (face < 0) face = angle(tx - mx, ty - my);
+        const right = (face + 64) & 255, C = COS[right], S = SIN[right], pos = f => Math.floor(((fx[f] - mx) * C + (fy[f] - my) * S) / 1024), row = f => TYPE[ftyp[f]].cls === 'foot' ? 0 : 1, wide = f => fcols[f] * TYPE[ftyp[f]].gap + 46;
+        const rows = [list.filter(f => !row(f)), list.filter(row)], lines = []; for (const r of rows) { r.sort((a, b) => pos(a) - pos(b) || a - b); const per = r.length > 6 ? Math.ceil(r.length / 2) : 6; const parts = []; for (let k = 0; k * per < r.length; k++) parts.push([]); r.forEach((f, k) => parts[k % parts.length].push(f)); lines.push(...parts); }
+        lines.forEach((l, k) => { const all = l.reduce((s, f) => s + wide(f), 0); let at = -Math.floor(all / 2); for (const f of l) { const w = wide(f), b = (at + (w >> 1)) * SUB, a = -k * 105 * SUB; at += w; go(f, tx + Math.floor((a * COS[face] + b * C) / 1024), ty + Math.floor((a * SIN[face] + b * S) / 1024)); } });
       } else if (what === ATTACK || what === CHARGE) {
-        const g = o[3]; if (!whole(g) || g < 0 || g >= F || fN[g] === 0 || team[fown[g]] === team[who]) return; for (const f of list) { ford[f] = what; ftgt[f] = g; }
-      } else if (what === SHAPE) { if (o[3] === LINE || o[3] === COLUMN || o[3] === SQUARE) for (const f of list) shapeUp(f, o[3]); }
-      else if (what === HALT) for (const f of list) { ford[f] = 0; ftgt[f] = -1; }
+        const g = o[3]; for (const f of list) { const t = whole(g) && g >= 0 ? g : fnear[f]; if (t < 0 || t >= F || fN[t] === 0 || team[fown[t]] === team[who] || !(fsee[t] & 1 << team[who])) continue; ford[f] = what; ftgt[f] = t; fauto[f] = 0; fsteps[f] = 0; fcr[f] = -1; }
+      } else if (what === SHAPE) { if (o[3] === LINE || o[3] === COLUMN || o[3] === SQUARE) for (const f of list) if (!floose[f]) shapeUp(f, o[3]); }
+      else if (what === HALT) for (const f of list) { ford[f] = 0; ftgt[f] = -1; fauto[f] = 0; post(f); }
+      else if (what === STANCE) { if (o[3] === HOLD || o[3] === DEFEND || o[3] === CHASE) for (const f of list) { fstance[f] = o[3]; if (!ford[f]) post(f); } }
+      else if (what === REFILL) for (const f of list.sort((a, b) => fN[b] - fN[a] || a - b)) if (fN[f] > 0) refill_(f, list);
+    }
+
+    function referee() {   // which armies are finished, and has somebody won?
+      for (let o = 0; o < armies; o++) { if (out[o]) continue; let stand = 0; for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) stand++; const few = left[o] * 100 < start[o] * 9 || left[o] < 5; if (few || !stand && left[o] * 100 < start[o] * 30) { out[o] = Math.max(1, M[0]); if (evOn) ev.push(EV.OUT, hx[o], hy[o], o, 0); for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) rout(f); } }
+      if (M[2]) return; let who = 0, n = 0; for (let o = 0; o < armies; o++) if (!out[o] && who !== team[o] + 1) { who = team[o] + 1; n++; }
+      if (n < 2 && opt.players.some(p => p.team !== opt.players[0].team)) { M[2] = n ? who : 255; M[3] = M[0]; }
     }
 
     function step(orders) {
       ev.length = 0; sortMen();
       if (orders) for (const o of orders) order(o);
       M[0]++;
+      if (!M[2]) for (let o = 0; o < armies; o++) if (brain[o] && !out[o] && M[0] >= am4[o]) mind.think(o);
       for (let f = 0; f < F; f++) lead(f);
       for (let f = 0; f < F; f++) men(f);
-      if (refill) replace();
+      if (M[0] % 10 === 0) referee();
     }
 
     function hash() {
@@ -339,15 +438,16 @@
       let s = ''; for (let i = 0; i < p; i += 8190) s += btoa(String.fromCharCode.apply(null, b.subarray(i, Math.min(p, i + 8190)))); return s;
     }
     function load(s) {
-      const raw = atob(s); let p = 0; const got = ALL.map(A => new Int32Array(A.length));
+      let raw = ''; try { raw = atob(s); } catch (e) { return false; } let p = 0; const got = ALL.map(A => new Int32Array(A.length));
       for (const A of got) for (let i = 0; i < A.length; i++) { let v = 0, sh = 0, c; do { if (p >= raw.length) return false; c = raw.charCodeAt(p++); v |= (c & 127) << sh; sh += 7; } while (c > 127); A[i] = (v >>> 1) ^ -(v & 1); }
       ALL.forEach((A, k) => A.set(got[k])); sortMen(); return true;
     }
-    function alive() { let n = 0; for (let i = 0; i < N; i++) if (hp[i] > 0) n++; return n; }
-    sortMen();
-    return { N, F, FP, W, size, TW, armies, per, seed, step, hash, save, load, alive, heightAt, woodAt, hgt, wood, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; },
-      own, typ, frm, x, y, dir, hp, act, actT, rel, fown, ftyp, fst, fx, fy, fdir, fshape, ford, ftgt, fmor, fnear, fnd, fN, kills, deaths, hx, hy, team };
+    const self = { N, F, W, size, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
+      own, typ, frm, x, y, dir, hp, act, actT, rel, wait, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, ftgt, fmor, fnear, fnd, fN, fA, fL, fn0, floose, fstance, fsee, fload, fvol, fmov, fauto, fhot, fwood, frev, flag, fnar, fcr, slot, foe, join, kills, deaths, left, start, out, brain, nation, hx, hy, team, am1, am2, am3, am4, rnd, order, away2, dry: (px, py) => { dry(px, py); return [wx, wy]; } };
+    const mind = AI.create(self, { SUB, TYPE, COS, SIN, angle, isqrt, turn, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE });
+    sortMen(); return self;
   }
 
-  return { VERSION, TPS, SUB, create, angle, isqrt, COS, SIN, TYPE, RANGE, ACT, EV, MUSKET, OFFICER, DRUMMER, FLAG, PIKE, HORSE, LINE, COLUMN, SQUARE, MOVE, ATTACK, CHARGE, SHAPE, HALT };
+  const mapFor = n => n < 3 ? 3200 : n < 5 ? 3456 : 3840;   // how big the field is for so many armies
+  return { VERSION, TPS, SUB, create, mapFor, angle, isqrt, turn, COS, SIN, TYPE, ACT, EV, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, BRAIN };
 });
