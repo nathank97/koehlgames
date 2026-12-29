@@ -109,11 +109,22 @@ const hooks = {
     if (me.host) { const taken = new Set(me.seats.values()); for (let i = 0; i < bots.length; i++) if (!taken.has(i)) { const o = bots[i](); if (i === 0) me.order(o); else if (o.length) setTimeout(() => me.orderFor(o), 30 + Math.random() * 90); } }
     else if (me.ready && me.seat >= 0) me.order(bots[me.seat]());
   },
-  onReady() { say(''); if (run) run.wait = performance.now() + 1500; }, onSeats() { if (room) linkCard(true); }, onVersion() { say('The two devices have different versions of this page. Reload both.'); }, onDrift() { }
+  onReady(why, me) { note('caught up at step ' + me.sim.tick + ' (' + why + ')'); say(''); if (run) run.wait = performance.now() + 1500; }, onSeats(_, me) { note('linked ' + me.seats.size); if (room) linkCard(true); }, onVersion() { say('The two devices have different versions of this page. Reload both.'); }, onLost() { note('connection lost'); }, onDrift(d) { note('drift at step ' + d.tick); }
 };
+/* how are the devices linked: straight across, or through a relay out on the internet? */
+let link = null, linkWas = '';
+setInterval(async () => {
+  const l = FSNet.links.map(l => l.pc).filter(c => c.connectionState !== 'closed' && c.connectionState !== 'new'), c = l[l.length - 1]; if (!c) return; let pair = null, by = {};
+  try { (await c.getStats()).forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; if (!pair && r.type === 'candidate-pair' && r.selected) pair = r.id; }); } catch (e) { return; }
+  const p = by[pair], a = p && by[p.localCandidateId], b = p && by[p.remoteCandidateId], kinds = [a && a.candidateType, b && b.candidateType];
+  link = { path: !p ? 'none' : kinds.includes('relay') ? 'relay' : kinds.every(k => k === 'host') ? 'same network' : 'direct', kinds: kinds.join('-'), rtt: p && p.currentRoundTripTime != null ? Math.round(p.currentRoundTripTime * 1000) : null, net: a && a.networkType, state: c.connectionState, fast: FSNet.links.some(l => l.pc === c && l.ch && l.ch.readyState === 'open') };
+  const w = link.path + ' ' + link.state; if (w !== linkWas) { linkWas = w; note('link: ' + w + ' ' + (link.rtt || '?') + ' ms'); }
+}, 1000);
+
 let stepT = 0;
-function fresh() { run = { n: size, t0: performance.now(), wait: performance.now() + 3000, frames: [], sec: 0, secs: 0, steps: 0, stepMs: 0, stepMax: 0, low: 1e9, done: false, level: view ? view.level : 0, checks0: net ? net.stats.checks : 0 }; }
-function alone(n) { if (net) net.stop(); net = FSNet.create({ role: 'host', room, ...hooks }); net.start(setup(n)); }
+function fresh() { run = { n: size, t0: performance.now(), wait: performance.now() + 3000, frames: [], sec: 0, secs: 0, steps: 0, stepMs: 0, stepMax: 0, done: false, log: [], froze: 0 }; note('start ' + size); }
+const note = t => { if (run && run.log.length < 60) run.log.push(Math.round((performance.now() - run.t0) / 100) / 10 + ' ' + t); };   // a short diary for the results
+function alone(n) { if (!net || !net.host || net.room !== room) { if (net) net.stop(); net = FSNet.create({ role: 'host', room, ...hooks }); } net.start(setup(n)); }   // devices that are linked come along to the new battle
 
 /* ---------- the main loop, and measuring it ---------- */
 let last = 0, mapT = 0, readT = 0, judge = { t: 0, n: 0, before: 0, locked: false };
@@ -121,26 +132,27 @@ function frame(now) {
   requestAnimationFrame(frame); if (!net) return; const dt = Math.min(200, now - (last || now)), gap = now - last; last = now; net.pump(); if (!net.sim) return;
   if (view && DRAW) { roam(now, dt); view.draw(net.alpha); if (now - mapT > 250) { mapT = now; view.minimap($('#map canvas')); } }
   if (run && !document.hidden && now > run.wait && gap < 1000) { run.frames.push(gap); if (run.frames.length > 80000) run.frames.shift(); pace(now, gap); }
-  if (now - readT > 500) { readT = now; read(now); }
+  if (gap > 1000 && gap < 1e6 && !document.hidden) note('froze ' + (gap / 1000).toFixed(1) + ' s'); if (now - readT > 500) { readT = now; read(now); }
 }
 function pace(now, gap) { if (!view) return;   // too slow for 4 seconds? Make the picture simpler, never the battle. Undo it if that did not help
   judge.t += gap; judge.n++; if (judge.t < 4000) return; const f = judge.n / judge.t * 1000; judge.t = judge.n = 0; if (judge.locked) return;
   if (judge.before) { if (f < judge.before * 1.08) { view.setLevel(view.level - 1); judge.locked = true; } judge.before = 0; return; }
   if (f < 48 && view.level < view.levels - 1) { judge.before = f; view.setLevel(view.level + 1); run.level = view.level; run.frames.length = 0; }
 }
-document.addEventListener('visibilitychange', () => { if (run) run.wait = performance.now() + 1500; judge.t = judge.n = 0; });
+document.addEventListener('visibilitychange', () => { note(document.hidden ? 'page hidden' : 'page shown'); if (run) run.wait = performance.now() + 1500; judge.t = judge.n = 0; });
 setInterval(() => { if (net) net.pump(); }, 40);   // keeps the battle going when pictures are paused
 const mid = (a, q) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * q))]; };
 const clockText = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0'), num = n => n.toLocaleString('en-US');
 function measure() {
   const f = run.frames, tot = f.reduce((a, b) => a + b, 0), st = net.stats;
   return { soldiers: run.n, seconds: Math.round((performance.now() - run.t0) / 1000), fps: tot ? Math.round(f.length / tot * 1000) : 0, slow: f.length ? Math.round(1000 / mid(f, 0.99)) : 0, step: +(run.stepMs / Math.max(1, run.steps)).toFixed(2), stepMax: +run.stepMax.toFixed(1), draw: view ? +view.stats.cpu.toFixed(2) : 0, level: view ? view.level : 0,
-    linked: net.host ? net.seats.size : 1, checks: st.checks, drifts: st.drifts, repairs: st.repairs, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), tick: net.sim.tick };
+    linked: net.host ? net.seats.size : net.ready && !net.waiting ? 1 : 0, role: net.host ? 'host' : 'guest', link, gap95: Math.round(mid(st.gaps, 0.95)), gapMax: Math.round(st.gapMax), lost: st.lost, joins: st.joins, behind: st.behind, log: run.log, checks: st.checks, drifts: st.drifts, repairs: st.repairs, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), tick: net.sim.tick };
 }
 function read(now) {
   const m = measure(), t = (now - run.t0) / 1000, r = run.frames.slice(-120), a = r.reduce((x, y) => x + y, 0); $('#rFps').textContent = r.length > 10 ? Math.round(r.length / a * 1000) : '–'; $('#rMen').textContent = num(net.sim.alive());
   const linked = net.host ? net.seats.size > 0 : net.ready, e = $('#rStep'); e.className = '';
-  if (!linked) { e.textContent = 'Alone'; $('#rStepL').textContent = 'no other device'; } else if (net.waiting) { e.textContent = 'Waiting'; $('#rStepL').textContent = 'connection lost'; }
+  if (!linked) { e.textContent = 'Alone'; $('#rStepL').textContent = 'no other device'; } else if (net.waiting) { e.textContent = 'Waiting'; e.className = 'no'; $('#rStepL').textContent = 'connection lost'; }
+  else if (!net.host && now - net.heard > 3000) { e.textContent = 'Waiting'; e.className = 'no'; $('#rStepL').textContent = 'nothing heard for ' + Math.round((now - net.heard) / 1000) + ' s'; }
   else { const bad = m.drifts || m.repairs; e.textContent = bad ? 'Repaired' : 'In step'; e.className = bad ? 'no' : 'ok'; $('#rStepL').textContent = net.host ? num(m.checks) + ' checks match' : 'orders take ' + (m.delay / 1000 || 0).toFixed(2) + ' s'; }
   $('#rTime').textContent = clockText(Math.min(t, TEST)); if (m.seconds >= 15) tally.set(run.n, m); if (t >= TEST && !run.done) { run.done = true; run.final = m; results(); }
 }
@@ -152,7 +164,7 @@ const QUAL = ['full', 'slightly softer', 'softer', 'simplest'];
 function results() {
   const l = [...tally.values()].sort((a, b) => a.soldiers - b.soldiers), m = run.final || measure();
   card(`<h2>${run.final ? 'The 10 minutes are up' : 'Results so far'}</h2><p>Try each army size for at least 15 seconds and it shows up here.</p><table><tr><th>Soldiers</th><th>Frames a second</th><th>Slowest moments</th><th>Picture quality</th></tr>${l.map(r => `<tr><td>${num(r.soldiers)}</td><td>${r.fps}</td><td>${r.slow}</td><td>${QUAL[r.level]}</td></tr>`).join('') || '<tr><td colspan="4">Still measuring</td></tr>'}</table>
-  ${m.linked || !net.host ? `<p style="margin:12px 0 0">Linked devices: ${net.host ? `${num(m.checks)} checks, ${m.drifts} out of step` : `${m.repairs} repairs needed`}. Orders take ${(m.delay / 1000).toFixed(2)} s, ${(m.delay95 / 1000).toFixed(2)} s at worst.</p>` : ''}
+  ${m.linked || !net.host ? `<p style="margin:12px 0 0">Linked devices: ${net.host ? `${num(m.checks)} checks, ${m.drifts} out of step` : `${m.repairs} repairs needed`}. Orders take ${(m.delay / 1000).toFixed(2)} s, ${(m.delay95 / 1000).toFixed(2)} s at worst.${link ? ` Connected ${link.path === 'relay' ? 'through a relay' : link.path === 'none' ? 'nowhere yet' : link.path === 'direct' ? 'straight across the internet' : 'on the same network'}${link.rtt ? ', ' + link.rtt + ' ms there and back' : ''}.` : ''}</p>` : ''}
   <div class="row"><button class="go" id="cCopy">Copy results</button><button id="cShut">Close</button><a href="/">← All Koehl Games</a></div>`);
   $('#cShut').onclick = () => card(null); $('#cCopy').onclick = async e => { const t = 'Frontier Skirmish proof test\n' + JSON.stringify({ results: l, now: m, screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); e.target.textContent = 'Copied'; } catch (_) { prompt('Copy this:', t); } };
 }

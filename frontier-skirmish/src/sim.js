@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(); else root.FSSim = make(); })(typeof self !== 'undefined' ? self : this, function () {
   'use strict';
-  const VERSION = 's1-1';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's1-2';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
