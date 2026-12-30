@@ -18,6 +18,10 @@
  * repeats the last few turns (and any older ones, or orders, the other side has not confirmed), so a lost packet costs a tenth
  * of a second. It is kept small, about 2 KB a second each way, because phone connections choke when too much is pushed through.
  * If a device has no fast lane, its turns go through the room instead and the game still works.
+ *
+ * One device can have several connections at once. A phone that changes networks often loses its line to the matchmaking service
+ * too, and when that comes back the room opens a second connection next to a good one. So never count on "the" connection:
+ * both sides use the one they last heard something on, and say who they are again and again.
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./sim.js'), require('./data.js')); else root.FSNet = make(root.FSSim, root.FSData); })(typeof self !== 'undefined' ? self : this, function (S, D) {
   'use strict';
@@ -35,7 +39,7 @@
   (function watch(g) {
     const R = g.RTCPeerConnection; if (!R) return;
     const W = function (cfg, x) {
-      const pc = new R(cfg, x), l = { pc, ch: null, peer: null, at: -1e9, when: new Map() }; for (let i = links.length - 1; i >= 0; i--) if (links[i].pc.connectionState === 'closed') links.splice(i, 1);
+      const pc = new R(cfg, x), l = { pc, ch: null, peer: null, at: -1e9, born: clock(), when: new Map() }; for (let i = links.length - 1; i >= 0; i--) if (links[i].pc.connectionState === 'closed') links.splice(i, 1);
       try { l.ch = pc.createDataChannel('fast', { negotiated: true, id: 77, ordered: false, maxRetransmits: 0 }); l.ch.onmessage = e => { let d = null; try { d = JSON.parse(e.data); } catch (_) { return; } if (d && lane) lane(l, d); }; } catch (_) { }
       links.push(l); return pc;
     };
@@ -55,7 +59,7 @@
     const host = o.role !== 'guest', H = {}; let room = o.room || null;
     const me = { host, get room() { return room; }, seat: o.seat !== undefined ? o.seat : host ? 0 : -1, sim: null, opt: null, paused: false, who: o.who || '', alpha: 0, ready: false, seats: new Map(), waiting: false, version: true,
       stats: o.stats || { delays: [], own: [], gaps: [], gapMax: 0, checks: 0, drifts: 0, repairs: 0, joins: 0, lost: 0, behind: 0, buffer: 0 } };
-    const st = me.stats, late = [], sent = [], given = [], sums = new Map(), off = [];
+    const born = clock(), st = me.stats, late = [], sent = [], given = [], sums = new Map(), off = [];
     let queue = new Map(), pend = [], open = [], seq = 0, t0 = 0, made = 0, play = 0, last = 0, due = null, got = 0, parts = null, asked = 0, said = 0, stuck = 0, heardT = 0, battle = 0, coming = 0, stopped = false;
     const on = (t, f) => { if (room) off.push(room.on(t, f)); }, emit = (t, d) => { if (room) room.emit(t, d); };
     const tell = (k, v) => { if (o[k]) o[k](v, me); };
@@ -70,7 +74,7 @@
 
     /* ---------- host ---------- */
     const book = new Map(), acks = new Map(), seqs = new Map(), able = new Map();   // recent turns, how far each device got, the last order taken from it
-    const laneTo = p => links.find(l => l.peer === p && l.ch && l.ch.readyState === 'open' && clock() - l.at < 1500);
+    const laneOf = (p, ms) => { let b = null; for (const l of links) if (l.peer === p && ready(l) && clock() - l.at < ms && (!b || l.at > b.at)) b = l; return b; }, laneTo = p => laneOf(p, 1500);
     function hostTurn() {
       listen(); const list = pend.splice(0, 200); made++; book.set(made, list); book.delete(made - 300);
       let all = me.seats.size > 0; for (const p of me.seats.keys()) if (!laneTo(p)) all = false; if (!all) emit('t', [made, list, battle]);   // somebody has no fast lane: use the room
@@ -79,7 +83,7 @@
     function hostLane() {   // to every device: the last 3 turns, or from the oldest one it seems to have missed
       const now = clock();
       for (const l of links) {
-        if (!l.peer || !me.seats.has(l.peer) || !ready(l)) continue; const a = acks.get(l.peer); if (a === undefined) continue; let from = Math.max(a + 1, made - 2);
+        if (!l.peer || !me.seats.has(l.peer) || laneOf(l.peer, 4000) !== l) continue; const a = acks.get(l.peer); if (a === undefined) continue; let from = Math.max(a + 1, made - 2);
         for (let n = a + 1; n < from; n++) if (now - (l.when.get(n) || -1e9) > 500) { from = n; break; }
         const t = []; for (let n = from; n <= made && t.length < 12; n++) { t.push(book.get(n) || []); l.when.set(n, now); } l.when.delete(made - 300); post(l, { n: from, t, m: made, b: battle, q: seqs.get(l.peer) || 0 });
       }
@@ -99,8 +103,8 @@
     }
     function deliver(now) {
       for (const [peer, j] of jobs) {
-        if (now - j.t < 45) continue; j.t = now; if (now - j.at > 60000 || !j.left.size) { jobs.delete(peer); continue; } const l = links.find(x => x.peer === peer && ready(x)), id = j.go.id; let k = 0;
-        if (l) { if (now - j.told > 250) { j.told = now; post(l, { go: j.go }); } for (const i of j.left) if (now - (j.when[i] || -1e9) < 900) k++; for (const i of j.left) { if (k >= 8) break; if (now - (j.when[i] || -1e9) < 900) continue; j.when[i] = now; post(l, { z: id, i, d: j.list[i] }); k++; } }   // never more than 8 on the way
+        if (now - j.t < 45) continue; j.t = now; if (now - j.at > 60000 || !j.left.size) { jobs.delete(peer); continue; } const l = laneTo(peer), id = j.go.id; let k = 0;
+        if (l) { if (now - j.told > 250) { j.told = now; post(l, { go: j.go }); } for (const i of j.left) if (now - (j.when[i] || -1e9) < 900) k++; for (const i of [...j.left].sort((a, b) => (j.when[a] || 0) - (j.when[b] || 0) || a - b)) { if (k >= 8) break; if (now - (j.when[i] || -1e9) < 900) continue; j.when[i] = now; post(l, { z: id, i, d: j.list[i] }); k++; } }   // never more than 8 on the way, and those that were never sent go first
         else if (now - j.at > 1200) { while (k++ < 5 && j.next < j.list.length) { emit('z', { to: peer, id, i: j.next, d: j.list[j.next] }); j.next++; } if (j.next >= j.list.length) jobs.delete(peer); }
       }
     }
@@ -116,13 +120,14 @@
       on('hi', m => {
         if (m.isMe || !me.sim) return; const d = m.data || {};
         if (d.v !== S.VERSION) { emit('go', { to: m.peer, v: S.VERSION }); return; }
-        const w = String(d.who || '').slice(0, 20); if (w) { for (const [p, q] of whose) if (q === w && p !== m.peer && clock() - (heard.get(p) || 0) > 700) { whose.delete(p); away.delete(p); heard.delete(p); jobs.delete(p); acks.delete(p); me.seats.delete(p); } whose.set(m.peer, w); }   // back over a new connection before the old one was given up: the seat moves along
-        hear(m.peer); seqs.set(m.peer, Number.isInteger(d.s) ? d.s : 0); able.set(m.peer, !!d.c); if (!me.seats.has(m.peer)) { const s = o.seatFor(d, m.peer); me.seats.set(m.peer, s); tell('onSeats'); }
-        bringUp(m.peer, 'join');
+        const w = String(d.who || '').slice(0, 20); if (w) { for (const [p, q] of whose) if (q === w && p !== m.peer) { whose.delete(p); away.delete(p); heard.delete(p); jobs.delete(p); acks.delete(p); me.seats.delete(p); } whose.set(m.peer, w); }   // back over a new connection before the old one was given up: the seat moves along
+        hear(m.peer); seqs.set(m.peer, Number.isInteger(d.s) ? d.s : 0); able.set(m.peer, !!d.c); const knew = me.seats.has(m.peer); if (!knew) { const s = o.seatFor(d, m.peer); me.seats.set(m.peer, s); tell('onSeats'); }
+        if (!knew || !d.fit) bringUp(m.peer, 'join');
       });
       on('o', m => { if (m.isMe) return; hear(m.peer); if (Array.isArray(m.data)) takeOrders(m.peer, m.data[0], m.data[1]); });
       lane = (l, d) => {
-        if (!l.peer) { if (typeof d.p !== 'string' || links.some(x => x !== l && x.peer === d.p && x.ch && x.ch.readyState === 'open')) return; l.peer = d.p; } const p = l.peer; l.at = clock();
+        if (typeof d.p === 'string' && d.p !== l.peer) { if (links.some(x => x !== l && x.peer === d.p && ready(x) && clock() - x.at < 1000)) return; l.peer = d.p; l.when.clear(); }   // the same connection can get a new name, but nobody can take a name that is in use
+        if (!l.peer) return; const p = l.peer; l.at = clock();
         if (!me.seats.has(p) && !away.has(p)) return; hear(p); if (d.b === battle && Number.isInteger(d.a) && acks.has(p)) acks.set(p, Math.min(made, Math.max(d.a, acks.get(p))));
         const j = jobs.get(p); if (j && Array.isArray(d.h) && d.h[0] === j.go.id && typeof d.h[1] === 'string') if (d.h[1] === 'all') jobs.delete(p); else for (let i = 0; i < d.h[1].length; i++) if (d.h[1][i] === '1') j.left.delete(i);
         if (Array.isArray(d.o)) for (const x of d.o.slice(0, 40)) if (Array.isArray(x)) takeOrders(p, x[0], x[1]);
@@ -140,7 +145,7 @@
     }
 
     /* ---------- guest ---------- */
-    let asking = -1e9;
+    let asking = -1e9, posts = 0; me.moved = clock();   // moved: when joining last got a step further
     function hello() { if (room.connected()) { if (clock() - asking < 700) return; asking = clock(); } asked = said = clock(); parts = null;   // once is enough: two answers at the same time only get in each other's way
        emit('hi', { v: S.VERSION, c: canSqueeze ? 1 : 0, who: o.who, name: o.name, s: open.length ? open[0][0] - 1 : seq }); }
     if (!host) {
@@ -148,17 +153,17 @@
       const myId = () => { const p = room.peers().find(q => q.isMe); return p && p.peer; };
       let had = null; const past = []; const go = d => { if (!d || d.id !== undefined && (d.id === had || parts && parts.id === d.id || past.includes(d.id))) return; if (d.v !== S.VERSION) { me.version = false; tell('onVersion'); return; }
         if (!sound(d.opt) || !int(d.n, 1, 400) || !int(d.seat, -1, 7)) return;
-        if (parts) { past.push(parts.id); if (past.length > 20) past.shift(); } parts = { id: d.id, n: d.n, list: [], have: 0, at: clock(), tick: d.tick, c: d.c, opt: d.opt, battle: d.battle, why: d.why }; me.seat = d.seat; };
+        if (parts) { past.push(parts.id); if (past.length > 20) past.shift(); } me.moved = clock(); parts = { id: d.id, n: d.n, list: [], have: 0, at: clock(), tick: d.tick, c: d.c, opt: d.opt, battle: d.battle, why: d.why }; me.seat = d.seat; };
       on('go', m => { if (mine(m)) go(m.data); });
       on('z', m => { if (mine(m)) piece(m.data.id, m.data.i, m.data.d); });
       const piece = async (id, i, text) => {
-        if (!parts || id !== parts.id || !Number.isInteger(i) || i < 0 || i >= parts.n || typeof text !== 'string' || parts.list[i] !== undefined) return; parts.at = clock(); parts.list[i] = text; if (++parts.have < parts.n) return;
+        if (!parts || id !== parts.id || !Number.isInteger(i) || i < 0 || i >= parts.n || typeof text !== 'string' || parts.list[i] !== undefined) return; parts.at = me.moved = clock(); parts.list[i] = text; if (++parts.have < parts.n) return;
         const p = parts; let whole = p.list.join(''); if (p.c) try { whole = await through(whole, new DecompressionStream('deflate-raw')); } catch (_) { whole = ''; }
         if (parts !== p || stopped) return; had = p.id; parts = null; const keep = coming === p.battle ? new Map(queue) : new Map(); if (coming !== p.battle) { coming = p.battle; got = 0; late.length = 0; }
         if (!me.sim || battle !== p.battle) { battle = p.battle; if (me.sim && JSON.stringify(me.opt) === JSON.stringify(p.opt)) sent.length = 0; else begin(p.opt); }
         if (!me.sim.load(whole)) { hello(); return; }
         queue = keep; for (const n of queue.keys()) if (n <= me.sim.tick) queue.delete(n);
-        sent.length = 0; st.joins++; play = me.sim.tick; if (p.why === 'repair') st.repairs++; me.ready = true; late.splice(0, late.length - 2); tell('onReady', p.why);
+        sent.length = 0; st.joins++; play = me.sim.tick; if (p.why === 'repair') st.repairs++; me.ready = true; heardT = heardT || clock(); late.splice(0, late.length - 2); tell('onReady', p.why);
       };
       const turn = (n, list, b, counts) => {
         if (!Number.isInteger(n) || !Array.isArray(list)) return; const now = clock();
@@ -175,11 +180,11 @@
       lane = (l, d) => { l.at = clock(); if (d.go) go(d.go); if (d.z !== undefined) piece(d.z, d.i, d.d); if (Array.isArray(d.t) && Number.isInteger(d.n) && d.t.length <= 12) d.t.forEach((x, i) => turn(d.n + i, x, d.b, d.n + i >= d.m - 1)); if (Number.isInteger(d.q)) while (open.length && open[0][0] <= d.q) open.shift(); };
       let laneT = 0;
       me.guestLane = now => {   // what this device has so far, and any orders the host has not confirmed
-        if (!now) laneT = 0; now = clock(); if (now - laneT < (open.length ? 70 : parts ? 95 : 190)) return; const id = myId(), l = links.filter(ready).pop(); if (!id || !l) return; laneT = now;
+        if (!now) laneT = 0; now = clock(); if (now - laneT < (open.length ? 70 : parts ? 95 : 190)) return; const id = myId(), all = links.filter(l => ready(l) && !(me.hold && l.born > me.hold)); if (!id || !all.length) return; laneT = now; const best = all.reduce((a, b) => b.at > a.at ? b : a), use = now - best.at < 1200 ? [best] : all.slice(-3);   // nothing heard lately? Then try them all
         let a = me.ready ? me.sim.tick : parts ? parts.tick : 0; while (queue.has(a + 1)) a++; const h = parts ? [parts.id, Array.from({ length: parts.n }, (_, i) => parts.list[i] === undefined ? '0' : '1').join('')] : had ? [had, 'all'] : undefined;
-        const d = { a, b: coming }; if (now - l.at > 1500) d.p = id; if (open.length) d.o = open.slice(0, 12); if (parts || now - asked < 15000) d.h = h; post(l, d);   // say who this is until the host answers
+        const d = { a, b: coming }; if (use.length > 1 || now - best.at > 1200 || now - asked < 3000 || ++posts % 8 === 0) d.p = id; if (open.length) d.o = open.slice(0, 12); if (parts || now - asked < 15000) d.h = h; for (const l of use) post(l, d);
       };
-      off.push(room.onConnection(v => { if (!v && me.ready && !me.waiting) { st.lost++; tell('onLost'); } me.waiting = !v; if (v) hello(); }));
+      off.push(room.onConnection(v => { if (!v && me.ready && !me.waiting) { st.lost++; tell('onLost'); } me.waiting = !v; if (!v) return; if (me.ready && links.some(l => ready(l) && clock() - l.at < 1200)) emit('hi', { v: S.VERSION, c: canSqueeze ? 1 : 0, who: o.who, name: o.name, s: open.length ? open[0][0] - 1 : seq, fit: 1 }); else hello(); }));   // fit: the fast lane never stopped, so no need to send the whole battle
     }
 
     /* ---------- both: call this as often as possible (every picture, and from a timer) ---------- */
@@ -192,7 +197,7 @@
         deliver(now); me.alpha = want - Math.floor(want); last = now; return;
       }
       me.guestLane(now); if (now - said > 1000) { said = now; emit('k', 0); }
-      if (!me.ready) { if (now - asked > 6000 && !(parts && now - parts.at < 8000)) hello(); return; }
+      if (!me.ready) { if (now - asked > 5000 && !(parts && now - parts.at < 4000)) hello(); return; }
       const dt = last ? Math.min(now - last, 250) : 0; last = now;
       const goal = (now - (due === null ? now : due)) / STEP, gap = goal - play; st.behind = got - me.sim.tick;
       play += dt / STEP * (gap > 0.15 ? 1.12 : gap < -0.15 ? 0.9 : 1); if (gap > 4 || gap < -8) play = goal;
@@ -209,7 +214,7 @@
     me.orderFor = list => { if (host) pend.push(...list); };   // orders of armies the host looks after
     me.fresh = me.fresh || (() => { });
     me.start = opt => { battle = 1 + Math.floor(Math.random() * 1e9); pend = []; begin(opt); made = 0; last = 0; play = 0; me.ready = true; me.fresh(); for (const p of me.seats.keys()) bringUp(p, 'join'); };
-    Object.defineProperty(me, 'heard', { get: () => heardT || clock() });   // when the last turn got here
+    Object.defineProperty(me, 'heard', { get: () => heardT || born });   // when the last turn got here
     me.stop = () => { stopped = true; lane = null;  off.forEach(f => { try { f(); } catch (e) { } }); };
     if (o.sim) { me.sim = o.sim; me.opt = o.sim.opt; if (host) { battle = 1 + Math.floor(Math.random() * 1e9); made = me.sim.tick; me.ready = true; } }
     if (!host) hello();

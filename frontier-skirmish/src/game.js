@@ -10,7 +10,8 @@
   'use strict';
   const S = window.FSSim, D = window.FSData, $ = s => document.querySelector(s), ID = 'frontier-skirmish', COLORS = window.FSView.COLORS, CNAMES = window.FSView.NAMES, stage = $('#stage'), field = $('#field');
   const store = { get(k, s = localStorage) { try { return JSON.parse(s.getItem(k)); } catch (e) { return null; } }, set(k, v, s = localStorage) { try { s.setItem(k, JSON.stringify(v)); } catch (e) { } } };
-  const WHO = store.get('fs-who', sessionStorage) || Math.random().toString(36).slice(2, 12); store.set('fs-who', WHO, sessionStorage);
+  const WHO = store.get('fs-who', sessionStorage) || Math.random().toString(36).slice(2, 12);
+  { const keep = on => { try { if (on) store.set('fs-who', WHO, sessionStorage); else sessionStorage.removeItem('fs-who'); } catch (e) { } }; keep(false); addEventListener('pagehide', () => keep(true)); document.addEventListener('visibilitychange', () => keep(document.hidden)); }   // kept for a reload, but a copy of this tab must not pass for the same person
   const clean = s => String(s || '').replace(/[^\p{L}\p{N} .'_-]/gu, '').trim().slice(0, 14), myName = () => clean(window.KoehlLive && KoehlLive.name()) || 'Player', sleep = ms => new Promise(r => setTimeout(r, ms)), now = () => performance.now();
   const PC = matchMedia('(pointer:fine)').matches && matchMedia('(hover:hover)').matches; stage.classList.toggle('pc', PC);
   const TEAMS = ['Alone', 'Team 1', 'Team 2', 'Team 3', 'Team 4'], EXTRA = [0, 25, 50, 100];
@@ -86,7 +87,7 @@
     } else {
       r.on('L', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.seats)) return; if (d.v !== S.VERSION) { home('Your page and the host’s page are different versions. Reload both.'); return; } G.hostWho = String(d.host); G.people.set(G.hostWho, { name: clean(d.name) || 'Host', seat: G.people.get(G.hostWho) ? G.people.get(G.hostWho).seat : -1 }); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0;
         G.seats = d.seats.slice(0, 8).map(q => { const n = (v, k) => Number.isInteger(v) && v >= 0 && v < k ? v : 0; return { who: String(q.who || '').slice(0, 20), name: clean(q.name), nation: n(q.nation, 4), mix: n(q.mix, 3), team: n(q.team, 5), color: n(q.color, 8), level: n(q.level, 4), more: n(q.more, 101) }; });
-        if (d.phase === 'battle') { if (G.phase !== 'battle') { G.phase = 'battle'; toast('Joining the battle…', 0); show(null); view.ahead([-1, ...G.seats.map(q => q.nation)]).then(() => { if (room === r && G.phase === 'battle' && !G.host) follow(r); }); } } else if (G.phase !== 'setup') { if (net) net.stop(); net = null; toast(''); setup(); } else paint(); }));
+        if (d.phase === 'battle') { if (G.phase !== 'battle') { G.phase = 'battle'; toast('Joining the battle…', 0); show(null); view.ahead([-1, ...G.seats.map(q => q.nation)]).then(() => { if (room === r && G.phase === 'battle' && !G.host) { G.tryT = now(); follow(r); } }); } } else if (G.phase !== 'setup') { if (net) net.stop(); net = null; toast(''); setup(); } else paint(); }));
       r.on('F', off(m => { if (m.data && r.peers().some(p => p.isMe && p.peer === m.data.to)) home(m.data.why ? 'The host took you out of this battle.' : 'That room is full.'); }));
       r.on('P', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.people)) return; G.people = new Map(d.people.slice(0, 40).filter(Array.isArray).map(([w, n, s]) => [String(w).slice(0, 20), { name: clean(n) || 'Player', seat: Number.isInteger(s) ? s : -1 }])); G.hostWho = String(d.host); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0; if (hud) hud.names(labels()); }));
     }
@@ -194,8 +195,8 @@
   /* The host went quiet. It may only be the connection, as when a phone goes from Wi-Fi to cellular and every old link is dead.
    * Try new ones right away, long before anybody takes over */
   async function reconnect() {
-    G.seeking = true; const n = net, code = room.code, fine = () => net !== n || G.phase !== 'battle' || now() - n.heard < 900; note('quiet, reconnecting'); if (!G.moving) { $('#hNet').textContent = 'Reconnecting…'; $('#hNet').hidden = false; }
-    const r = await seek(code, fine); if (r && !fine()) { switchTo(r, code, 0); note('reconnected'); } else { if (r) r.leave(); if (net === n && !G.moving) $('#hNet').hidden = true; } G.seeking = false;
+    const n = net, code = room.code, fine = () => net !== n || G.phase !== 'battle' || n.ready && now() - n.heard < 900; G.seeking = true; n.hold = now(); note(n.ready ? 'quiet, reconnecting' : 'joining got stuck, reconnecting'); if (!G.moving) { $('#hNet').textContent = 'Reconnecting…'; $('#hNet').hidden = false; }
+    const r = await seek(code, fine); n.hold = 0; if (r && !fine()) { switchTo(r, code, 0); note('reconnected'); } else { if (r) r.leave(); if (net === n && !G.moving) $('#hNet').hidden = true; } G.seeking = false;
   }
   /* This device took over, but nobody came along. Perhaps the old host is fine and it was our own connection that broke. Then the
    * others are still playing in the old room, so go back there */
@@ -219,22 +220,27 @@
   function measureFrom() { run = { t0: now(), wait: now() + 3000, frames: [], steps: 0, ms: 0, max: 0, log: [] }; judge = { t: 0, n: 0, before: 0, locked: false }; }
   function pace(gap) { judge.t += gap; judge.n++; if (judge.t < 4000) return; const f = judge.n / judge.t * 1000; judge.t = judge.n = 0; if (judge.locked) return; if (judge.before) { if (f < judge.before * 1.08) { view.setLevel(view.level - 1); judge.locked = true; } judge.before = 0; return; } if (f < 48 && view.level < view.levels - 1) { judge.before = f; view.setLevel(view.level + 1); run.frames.length = 0; } }
   function readout() { const f = run.frames, tot = f.reduce((a, b) => a + b, 0), st = net.stats, sim = net.sim; return { soldiers: sim.N, living: sim.living, armies: sim.armies, seconds: Math.round((now() - run.t0) / 1000), tick: sim.tick, fps: tot ? Math.round(f.length / tot * 1000) : 0, slow: f.length ? Math.round(1000 / mid(f, 0.99)) : 0, step: +(run.ms / Math.max(1, run.steps)).toFixed(2), stepMax: +run.max.toFixed(1), draw: +view.stats.cpu.toFixed(2), level: view.level, role: net.host ? 'host' : 'guest', network: kind(), linked: others(), link: room && (!net.host || net.seats.size) ? link : null, checks: st.checks, drifts: st.drifts, repairs: st.repairs, orders: st.delays.length, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), ownOrders: st.own.length, ownDelay: Math.round(mid(st.own, 0.5)), gap95: Math.round(mid(st.gaps, 0.95)), gapMax: Math.round(st.gapMax), log: run.log }; }
-  async function readings(b) { const t = 'Frontier Skirmish stage 2, build 2\n' + JSON.stringify({ ...readout(), screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
+  async function readings(b) { const t = 'Frontier Skirmish stage 2, build 3\n' + JSON.stringify({ ...readout(), screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
   setInterval(async () => {
     const l = FSNet.links.map(q => q.pc).filter(c => c.connectionState !== 'closed' && c.connectionState !== 'new'), c = l.filter(q => q.connectionState === 'connected').pop() || l[l.length - 1]; if (!c || !run) return; let pair = null, by = {}; try { (await c.getStats()).forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; if (!pair && r.type === 'candidate-pair' && r.selected) pair = r.id; }); } catch (e) { return; }
     const p = by[pair], k = [p && by[p.localCandidateId], p && by[p.remoteCandidateId]].map(q => q && q.candidateType); link = { path: !p ? 'none' : k.includes('relay') ? 'relay' : k.every(q => q === 'host') ? 'same network' : 'direct', kinds: k.join('-'), rtt: p && p.currentRoundTripTime != null ? Math.round(p.currentRoundTripTime * 1000) : null, state: c.connectionState }; const w = link.path + ' ' + link.state; if (w !== linkWas) { linkWas = w; note('link: ' + w + ' ' + (link.rtt || '?') + ' ms'); }
   }, 1000);
 
   /* ---------- the main loop ---------- */
-  let last = 0, beat = now(), shownAt = now(), jolt = -1e9, lock = null; const LINE = navigator.connection, kind = () => LINE && LINE.type || undefined; let lineWas = kind();   // Android tells what the phone is connected to
-  if (LINE && LINE.addEventListener) LINE.addEventListener('change', () => { if (kind() === lineWas) return; note('network: ' + lineWas + ' to ' + (lineWas = kind())); jolt = now(); });
+  let last = 0, beat = now(), shownAt = now(), lock = null; const LINE = navigator.connection, kind = () => LINE && LINE.type || undefined; let lineWas = kind();   // Android tells what the phone is connected to
+  if (LINE && LINE.addEventListener) LINE.addEventListener('change', () => { if (kind() === lineWas) return; note('network: ' + lineWas + ' to ' + (lineWas = kind())); });
   async function keepAwake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { } }
   function pulse() {   // also runs from a timer, so the battle goes on when pictures are paused
     const t = now(), slept = t - beat; beat = t; if (G.phase !== 'battle' || !net) return; if (slept > 1500) net.heardAt = t;   // it was this device that stood still, so give the host a moment to be heard again
     if (net.host && slept > 6000 && G.had) { G.had = t; G.alone = t - 10000; note('slept ' + Math.round(slept / 1000) + ' s'); amIReplaced(true); } else if (net.host && room && G.had && !G.seeking && !net.seats.size && t - G.had > 3000 && t - G.had < 80000 && t - (G.alone || 0) > 18000) { G.alone = t; amIReplaced(false); }
     if (net.host && G.was && room && !G.moving && !G.seeking && !net.seats.size && t - G.took > 300 && t - G.took < 180000 && t - G.looked > 8000) lookBack();
-    net.pump(); settle(); if (net.host || !net.ready || document.hidden || net.sim.winner) return; const quiet = Math.min(t - shownAt, t - Math.max(net.heard, net.heardAt || 0));
-    if (!G.seeking && quiet > (t - jolt < 8000 ? 900 : 2200)) reconnect(); if (!G.moving && quiet > 5500) handover();
+    net.pump(); settle(); if (net.host || document.hidden || net.sim && net.sim.winner) return;
+    if (!net.ready) {   // still getting the battle. No progress for a while? Then this connection is no good, so try another
+      const still = Math.min(t - shownAt, t - net.moved, t - (net.heardAt || 0)); if (!G.seeking && !G.moving && still > 7000) reconnect(); if (net.sim && !G.moving && still > 15000) handover(); else if (!net.sim && t - G.tryT > 60000) home('Could not get into that battle. Please try again.'); return;
+    }
+    const quiet = Math.min(t - shownAt, t - Math.max(net.heard, net.heardAt || 0));
+    if (!G.seeking && quiet > 2200) reconnect();   // not sooner: just after a network change new connections get cut again, and the room often recovers by itself
+    if (!G.moving && quiet > 5500) handover();
   }
   function frame(t) {
     requestAnimationFrame(frame); const gap = t - last, dt = Math.min(200, gap); last = t; pulse(); if (demo && G.phase !== 'battle') { playDemo(t, dt); return; } if (!net || !net.sim || G.phase !== 'battle') return;

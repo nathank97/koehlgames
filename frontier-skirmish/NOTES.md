@@ -29,7 +29,7 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 | `node frontier-skirmish/tests/duel.js 160 2` | Computer against computer: win rates and length |
 | `tests/controls.js` | Real touches, mouse and keys |
 | `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results |
-| `tests/weak-links/` | Linked windows over imitated phone connections, dropouts and changing networks (`dropout.js`), orders given meanwhile (`orders.js`), switching tabs and sleeping (`leave.js`) |
+| `tests/weak-links/` | Linked windows over imitated phone connections, dropouts and changing networks (`dropout.js`, `flap.js`), a second connection next to a good one (`second.js`), orders given meanwhile (`orders.js`), switching tabs and sleeping (`leave.js`) |
 | `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine |
 
 ## Rules that must not be broken
@@ -49,6 +49,8 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 - **When the host is gone** (6 seconds of silence), the others meet in a new room whose code everybody can work out from the old one. The first in line opens it and carries on from its own copy of the battle. If the old host wakes up, it finds that room and gets its army back.
 - **When the connection broke, but everybody is still there** (a phone going from Wi-Fi to cellular: every old link stays dead), the guest knocks on the same room over fresh connections after 2 quiet seconds, long before anybody takes over (`reconnect` and `seek` in `game.js`). A device that did take over but sits there alone keeps looking into the old room and goes back (`lookBack`). An old host without guests looks for the new room (`amIReplaced`).
 - Orders the host never confirmed are given again after reconnecting. The readings carry on too.
+- **A device can have two connections at once.** When a phone changes networks, its line to the matchmaking service is often cut again a moment later. `shared/koehl-room.js` then opens a second connection and leaves the first one open. So both sides use the connection they last heard something on, and every device keeps saying who it is.
+- A device that gets no further while joining for 7 seconds starts over on a fresh connection. It can never wait forever.
 - A device asks for the whole battle once at a time, and only the newest answer counts. Two answers at once used to cancel each other out for 8 seconds.
 - **Soldiers are drawn in small bites** (`bake` in `art.js`, `ahead` in `view.js`), while the phone is still connecting or in a menu.
 - A match against the computer opens a room through `shared/koehl-live.js`, so friends can drop in and take over a computer army. It can be paused until somebody does.
@@ -96,3 +98,8 @@ His readings: phone 60 pictures a second, computer 160, 39 of 39 checks equal, o
 - Changing networks, phone as host or as guest, on imitated links: together again 3 to 7 s after the network is back. With a 3 s gap, 6 to 8 s in all (20 of 20 runs), where it took 13.
 - Joining, slowed 4 times and without a graphics chip: longest standstill 1.1 s, was 12.4 s. On a real phone: not measured yet.
 - The readings now say which network the phone is on (Android only), how many orders were counted, and which build this is.
+
+## Stage 2, build 3 (2026-12-30), after the second try-out
+Andrew's readings: orders 0.13 s on both devices, 60 and 232 pictures a second, 178 of 178 checks equal. But after two of his four switches from Wi-Fi to cellular the phone said "reconnected" and never got the battle: it stood still for 2 minutes and for the last 3. Cause: the second connection described above. The fast lane sent on one connection and listened on the other, so the host kept sending the same 8 pieces.
+- `second.js` on build 2: stood still for 10.7 s, 5.1 s, then for good at the third change. On build 3: 3 to 4 s with the phone as guest (10 of 10), 5 to 7 s with the phone as host, never for good.
+- Also fixed: after a quick change a phone could come back to a different army.
