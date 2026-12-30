@@ -29,7 +29,7 @@ An online multiplayer strategy board game (world powers, resources, research, co
 - Games are saved in the existing Neon database, not a second one, because it's about two games a year (Nathan, 2026-12-30).
 
 ## Open
-- Saved games are never deleted. Each takes about 30 to 100 KB, so this can wait for years.
+- Saved games are never deleted. Each takes about 30 KB early on and grows with its log, so this can wait for years.
 - Map feature was the next planned work (as of 2026-03).
 - Clean up the duplicate card JSON files so everything loads from `rules/`.
 - README is still the Next.js starter text.
