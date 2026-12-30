@@ -1,0 +1,1157 @@
+{
+  "_version": "1.0",
+  "_description": "All 100 research deck cards for Supremacy 2020. 90 company cards + 4 ABM tech + 6 ICBM tech.",
+  "_source": "Supremacy_Companies_Raw_Data.xlsx",
+  "cards": [
+    {
+      "id": "ABM_1",
+      "type": "tech",
+      "techType": "ABM",
+      "name": "ABM Technology",
+      "description": "Anti-Ballistic Missile technology. Return to deck after successful research. Unlocks ABM building."
+    },
+    {
+      "id": "ABM_2",
+      "type": "tech",
+      "techType": "ABM",
+      "name": "ABM Technology",
+      "description": "Anti-Ballistic Missile technology. Return to deck after successful research. Unlocks ABM building."
+    },
+    {
+      "id": "ABM_3",
+      "type": "tech",
+      "techType": "ABM",
+      "name": "ABM Technology",
+      "description": "Anti-Ballistic Missile technology. Return to deck after successful research. Unlocks ABM building."
+    },
+    {
+      "id": "ABM_4",
+      "type": "tech",
+      "techType": "ABM",
+      "name": "ABM Technology",
+      "description": "Anti-Ballistic Missile technology. Return to deck after successful research. Unlocks ABM building."
+    },
+    {
+      "id": "COMP_5",
+      "type": "company",
+      "name": "Oliveira Tobacco",
+      "resourceType": "grain",
+      "territory": "Brazil",
+      "geographicalRegion": "Central/South America",
+      "superpower": "brazil",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_6",
+      "type": "company",
+      "name": "Ilari Hala Soybeans",
+      "resourceType": "grain",
+      "territory": "S Manchuria",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_7",
+      "type": "company",
+      "name": "Meng Bauxite",
+      "resourceType": "mineral",
+      "territory": "N Manchuria",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_8",
+      "type": "company",
+      "name": "Lau Rice",
+      "resourceType": "grain",
+      "territory": "Canton",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_9",
+      "type": "company",
+      "name": "Pan Sugar Cane",
+      "resourceType": "grain",
+      "territory": "Xian",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_10",
+      "type": "company",
+      "name": "Ho Copper",
+      "resourceType": "mineral",
+      "territory": "Nanning",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_11",
+      "type": "company",
+      "name": "Gyon Rice",
+      "resourceType": "grain",
+      "territory": "Shanghai",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_12",
+      "type": "company",
+      "name": "Chai Zhu Seafood",
+      "resourceType": "grain",
+      "territory": "Beijing",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_13",
+      "type": "company",
+      "name": "Fu Steel",
+      "resourceType": "mineral",
+      "territory": "Chungking",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_14",
+      "type": "company",
+      "name": "Ky Shang Tech",
+      "resourceType": "mineral",
+      "territory": "Tsingtao",
+      "geographicalRegion": "China",
+      "superpower": "china",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_15",
+      "type": "company",
+      "name": "Benton Iron",
+      "resourceType": "mineral",
+      "territory": "Perth",
+      "geographicalRegion": "Australia",
+      "superpower": "commonwealth",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_16",
+      "type": "company",
+      "name": "Walker Wheat",
+      "resourceType": "grain",
+      "territory": "Canberra",
+      "geographicalRegion": "Australia",
+      "superpower": "commonwealth",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_17",
+      "type": "company",
+      "name": "Gibbons Uranium",
+      "resourceType": "mineral",
+      "territory": "Canberra",
+      "geographicalRegion": "Australia",
+      "superpower": "commonwealth",
+      "production": {
+        "mineral": 2
+      }
+    },
+    {
+      "id": "COMP_18",
+      "type": "company",
+      "name": "Lapointe Lumber Co",
+      "resourceType": "grain",
+      "territory": "Quebec",
+      "geographicalRegion": "North America",
+      "superpower": "commonwealth",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_19",
+      "type": "company",
+      "name": "Burnside Gold",
+      "resourceType": "mineral",
+      "territory": "Ontario",
+      "geographicalRegion": "North America",
+      "superpower": "commonwealth",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_20",
+      "type": "company",
+      "name": "Gavde Coal",
+      "resourceType": "mineral",
+      "territory": "Calcutta",
+      "geographicalRegion": "India",
+      "superpower": "commonwealth",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_21",
+      "type": "company",
+      "name": "Dasgupta Mangoes",
+      "resourceType": "grain",
+      "territory": "Bangalore",
+      "geographicalRegion": "India",
+      "superpower": "commonwealth",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_22",
+      "type": "company",
+      "name": "Chopra Bananas",
+      "resourceType": "grain",
+      "territory": "New Delhi",
+      "geographicalRegion": "India",
+      "superpower": "commonwealth",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_23",
+      "type": "company",
+      "name": "Su Long Rubber",
+      "resourceType": "grain",
+      "territory": "Malaysia",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "commonwealth",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_24",
+      "type": "company",
+      "name": "Cagliani Vineyard",
+      "resourceType": "grain",
+      "territory": "Italy",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_25",
+      "type": "company",
+      "name": "Beaudoin Vineyards",
+      "resourceType": "grain",
+      "territory": "France",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_26",
+      "type": "company",
+      "name": "Bauer Shale",
+      "resourceType": "oil",
+      "territory": "Austro-Hungary",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_27",
+      "type": "company",
+      "name": "Strobl Graphite",
+      "resourceType": "mineral",
+      "territory": "Austro-Hungary",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_28",
+      "type": "company",
+      "name": "Castile Mercury",
+      "resourceType": "mineral",
+      "territory": "Spain",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_29",
+      "type": "company",
+      "name": "Kristensdatta Silver",
+      "resourceType": "mineral",
+      "territory": "Sweden",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "mineral": 5
+      }
+    },
+    {
+      "id": "COMP_30",
+      "type": "company",
+      "name": "Jaakko Nickel",
+      "resourceType": "mineral",
+      "territory": "Finland",
+      "geographicalRegion": "Europe",
+      "superpower": "eu",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "ICBM_31",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "ICBM_32",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "ICBM_33",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "ICBM_34",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "ICBM_35",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "ICBM_36",
+      "type": "tech",
+      "techType": "ICBM",
+      "name": "ICBM Technology",
+      "description": "Intercontinental Ballistic Missile technology. Return to deck after successful research. Unlocks ICBM building."
+    },
+    {
+      "id": "COMP_37",
+      "type": "company",
+      "name": "Tsiba Bananas",
+      "resourceType": "grain",
+      "territory": "Central Africa",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_38",
+      "type": "company",
+      "name": "Akpu Nku Coffee",
+      "resourceType": "grain",
+      "territory": "East Africa",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_39",
+      "type": "company",
+      "name": "Magoro Peanuts",
+      "resourceType": "grain",
+      "territory": "West Africa",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_40",
+      "type": "company",
+      "name": "Mkandia Diamonds",
+      "resourceType": "mineral",
+      "territory": "South Africa",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 5
+      }
+    },
+    {
+      "id": "COMP_41",
+      "type": "company",
+      "name": "Adlington Manganese",
+      "resourceType": "mineral",
+      "territory": "South Africa",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_42",
+      "type": "company",
+      "name": "Waleed Cotton",
+      "resourceType": "grain",
+      "territory": "Sudan",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_43",
+      "type": "company",
+      "name": "Hakim Oil",
+      "resourceType": "oil",
+      "territory": "Morocco",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_44",
+      "type": "company",
+      "name": "Kombo Cobalt",
+      "resourceType": "mineral",
+      "territory": "Congo",
+      "geographicalRegion": "Africa",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_45",
+      "type": "company",
+      "name": "Ruiz Soybeans",
+      "resourceType": "grain",
+      "territory": "Argentina",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_46",
+      "type": "company",
+      "name": "Perez Tobacco",
+      "resourceType": "grain",
+      "territory": "Cuba",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_47",
+      "type": "company",
+      "name": "Sanchez Copper",
+      "resourceType": "mineral",
+      "territory": "Peru",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 2
+      }
+    },
+    {
+      "id": "COMP_48",
+      "type": "company",
+      "name": "Romero Natural Gas",
+      "resourceType": "oil",
+      "territory": "Mexico",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_49",
+      "type": "company",
+      "name": "Herrera Maize",
+      "resourceType": "grain",
+      "territory": "Chile",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_50",
+      "type": "company",
+      "name": "Chavez Oil",
+      "resourceType": "oil",
+      "territory": "Venezuela",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_51",
+      "type": "company",
+      "name": "Montano Oil",
+      "resourceType": "oil",
+      "territory": "Mexico",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_52",
+      "type": "company",
+      "name": "Guedez Natural Gas",
+      "resourceType": "oil",
+      "territory": "Venezuela",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_53",
+      "type": "company",
+      "name": "Torres Cocoa",
+      "resourceType": "grain",
+      "territory": "Central America",
+      "geographicalRegion": "Central/South America",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_54",
+      "type": "company",
+      "name": "Zawadzky Farms",
+      "resourceType": "grain",
+      "territory": "Poland",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_55",
+      "type": "company",
+      "name": "Wawrzyniak Salt",
+      "resourceType": "mineral",
+      "territory": "Poland",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_56",
+      "type": "company",
+      "name": "Andreescu Oil",
+      "resourceType": "oil",
+      "territory": "Romania",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "oil": 5
+      }
+    },
+    {
+      "id": "COMP_57",
+      "type": "company",
+      "name": "Szkrumelak Oil",
+      "resourceType": "oil",
+      "territory": "Ukraine",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_58",
+      "type": "company",
+      "name": "Pirve Oil",
+      "resourceType": "oil",
+      "territory": "Romania",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_59",
+      "type": "company",
+      "name": "Kostyantin Sugar",
+      "resourceType": "grain",
+      "territory": "Ukraine",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_60",
+      "type": "company",
+      "name": "Varoshi Nickel",
+      "resourceType": "mineral",
+      "territory": "Balkans",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_61",
+      "type": "company",
+      "name": "Balodis Barley",
+      "resourceType": "grain",
+      "territory": "Baltic States",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_62",
+      "type": "company",
+      "name": "Shevchenko Iron Ore",
+      "resourceType": "mineral",
+      "territory": "Ukraine",
+      "geographicalRegion": "Eastern Europe",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_63",
+      "type": "company",
+      "name": "Al Blawi Oil",
+      "resourceType": "oil",
+      "territory": "Saudi Arabia",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_64",
+      "type": "company",
+      "name": "Al Juhani Oil",
+      "resourceType": "oil",
+      "territory": "Saudi Arabia",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 5
+      }
+    },
+    {
+      "id": "COMP_65",
+      "type": "company",
+      "name": "Al Sadikh Oil",
+      "resourceType": "oil",
+      "territory": "Iraq",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_66",
+      "type": "company",
+      "name": "Bijan Natural Gas",
+      "resourceType": "oil",
+      "territory": "Iran",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_67",
+      "type": "company",
+      "name": "Bijan Power Oil",
+      "resourceType": "oil",
+      "territory": "Iran",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_68",
+      "type": "company",
+      "name": "Mahmoud Oil",
+      "resourceType": "oil",
+      "territory": "Iran",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_69",
+      "type": "company",
+      "name": "Yalcin Iron Ore",
+      "resourceType": "mineral",
+      "territory": "Turkey",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_70",
+      "type": "company",
+      "name": "Hussein Oil",
+      "resourceType": "oil",
+      "territory": "Iraq",
+      "geographicalRegion": "Middle East",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_71",
+      "type": "company",
+      "name": "Freberg Aluminium",
+      "resourceType": "mineral",
+      "territory": "Norway",
+      "geographicalRegion": "Northern Europe",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_72",
+      "type": "company",
+      "name": "Xia Iron Ore",
+      "resourceType": "mineral",
+      "territory": "Hainan",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_73",
+      "type": "company",
+      "name": "Sjahrir",
+      "resourceType": "oil",
+      "territory": "Sumatra",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_74",
+      "type": "company",
+      "name": "Dong Nai Sugar Cane",
+      "resourceType": "grain",
+      "territory": "Vietnam",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_75",
+      "type": "company",
+      "name": "Sai Gas",
+      "resourceType": "oil",
+      "territory": "Myanmar",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_76",
+      "type": "company",
+      "name": "Bataks Oil",
+      "resourceType": "oil",
+      "territory": "Sumatra",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_77",
+      "type": "company",
+      "name": "Atyd Rice",
+      "resourceType": "grain",
+      "territory": "Thailand",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "grain": 2
+      }
+    },
+    {
+      "id": "COMP_78",
+      "type": "company",
+      "name": "Pui Kwan Lead",
+      "resourceType": "mineral",
+      "territory": "Korea",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_79",
+      "type": "company",
+      "name": "Chan Nickel",
+      "resourceType": "mineral",
+      "territory": "Philippines",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 2
+      }
+    },
+    {
+      "id": "COMP_80",
+      "type": "company",
+      "name": "Zhang Coal",
+      "resourceType": "mineral",
+      "territory": "Taiwan",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "mineral": 3
+      }
+    },
+    {
+      "id": "COMP_81",
+      "type": "company",
+      "name": "Rosa Seafood",
+      "resourceType": "grain",
+      "territory": "Philippines",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_82",
+      "type": "company",
+      "name": "Cho Natural Gas",
+      "resourceType": "oil",
+      "territory": "Borneo",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_83",
+      "type": "company",
+      "name": "Mahyadi Oil",
+      "resourceType": "oil",
+      "territory": "Borneo",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_84",
+      "type": "company",
+      "name": "Mai Natural Gas",
+      "resourceType": "oil",
+      "territory": "Myanmar",
+      "geographicalRegion": "Southeast Asia",
+      "superpower": "neutral",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_85",
+      "type": "company",
+      "name": "Yanavey Zinc",
+      "resourceType": "mineral",
+      "territory": "Urals",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "mineral": 2
+      }
+    },
+    {
+      "id": "COMP_86",
+      "type": "company",
+      "name": "Chayka Iron Ore",
+      "resourceType": "mineral",
+      "territory": "Siberia",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "mineral": 2
+      }
+    },
+    {
+      "id": "COMP_87",
+      "type": "company",
+      "name": "Dudaev Oil",
+      "resourceType": "oil",
+      "territory": "Caucasus",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "oil": 4
+      }
+    },
+    {
+      "id": "COMP_88",
+      "type": "company",
+      "name": "Bezrukov Coal",
+      "resourceType": "oil",
+      "territory": "Urals",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_89",
+      "type": "company",
+      "name": "Akhmadov Oil",
+      "resourceType": "oil",
+      "territory": "Caucasus",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_90",
+      "type": "company",
+      "name": "Zykin Oil",
+      "resourceType": "oil",
+      "territory": "Urals",
+      "geographicalRegion": "Russia",
+      "superpower": "russia",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_91",
+      "type": "company",
+      "name": "Bahrt Natural Gas",
+      "resourceType": "oil",
+      "territory": "Alaska",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_92",
+      "type": "company",
+      "name": "Andersen Corn",
+      "resourceType": "grain",
+      "territory": "Midwest",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "grain": 5
+      }
+    },
+    {
+      "id": "COMP_93",
+      "type": "company",
+      "name": "Kentucky Coal",
+      "resourceType": "mineral",
+      "territory": "East Coast",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "mineral": 4
+      }
+    },
+    {
+      "id": "COMP_94",
+      "type": "company",
+      "name": "Jackson Cotton",
+      "resourceType": "grain",
+      "territory": "Florida",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "grain": 3
+      }
+    },
+    {
+      "id": "COMP_95",
+      "type": "company",
+      "name": "Wilkes Orchards",
+      "resourceType": "grain",
+      "territory": "California",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "grain": 4
+      }
+    },
+    {
+      "id": "COMP_96",
+      "type": "company",
+      "name": "Bush Oil Company",
+      "resourceType": "oil",
+      "territory": "Texas",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_97",
+      "type": "company",
+      "name": "Gates Silica",
+      "resourceType": "mineral",
+      "territory": "Rocky Mtns",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "mineral": 5
+      }
+    },
+    {
+      "id": "COMP_98",
+      "type": "company",
+      "name": "TeCo Natural Gas",
+      "resourceType": "oil",
+      "territory": "Texas",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "oil": 2
+      }
+    },
+    {
+      "id": "COMP_99",
+      "type": "company",
+      "name": "Sunde Oil",
+      "resourceType": "oil",
+      "territory": "Alaska",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "oil": 3
+      }
+    },
+    {
+      "id": "COMP_100",
+      "type": "company",
+      "name": "Wilson Gold Mines",
+      "resourceType": "mineral",
+      "territory": "California",
+      "geographicalRegion": "North America",
+      "superpower": "usa",
+      "production": {
+        "mineral": 4
+      }
+    }
+  ]
+}
