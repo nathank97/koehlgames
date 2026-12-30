@@ -35,13 +35,23 @@
     const out = new Uint8Array(await new Response(new Blob([a]).stream().pipeThrough(stream)).arrayBuffer()); let s = ''; for (let i = 0; i < out.length; i += 8190) s += btoa(String.fromCharCode.apply(null, out.subarray(i, i + 8190))); return s;
   }
 
+  /* How every try to connect went, for the test readings. Only what kind of addresses there were, never the addresses:
+   * host = on the same network, srflx = found from outside, relay = through a helper */
+  const tries = [], count = (o, k) => { o[k] = (o[k] || 0) + 1; };
+  function follow(pc) {
+    const t0 = clock(), t = { at: Math.round(t0 / 1000), mine: {}, theirs: {}, state: 'new', secs: 0 }, out = [new Set(), new Set()]; tries.push(t); if (tries.length > 12) tries.shift();
+    const note = (o, c, i) => { const m = / ([\da-f.:]+|\S+\.local) \d+ typ (\w+)/i.exec(c || ''); if (!m) return; count(o, m[2]); if (m[2] === 'srflx') out[i].add(m[1]); if (out[0].size && out[1].size) t.sameNetwork = [...out[0]].some(a => out[1].has(a)); };
+    pc.addEventListener('icecandidate', e => { if (e.candidate) note(t.mine, e.candidate.candidate, 0); }); const add = pc.addIceCandidate; pc.addIceCandidate = function (c) { try { note(t.theirs, c && c.candidate, 1); } catch (_) { } return add.apply(pc, arguments); };
+    pc.addEventListener('icecandidateerror', e => { const k = e.errorCode + ' ' + String(e.url || '').replace(/\?.*$/, ''); t.errors = t.errors || {}; if (t.errors[k] || Object.keys(t.errors).length < 6) count(t.errors, k); });
+    for (const k of ['connectionstatechange', 'iceconnectionstatechange']) pc.addEventListener(k, () => { t.state = pc.connectionState; t.secs = Math.round((clock() - t0) / 100) / 10; });
+  }
   const links = [];   // every connection the room opens: { pc, ch }. The room script never notices
   (function watch(g) {
     const R = g.RTCPeerConnection; if (!R) return;
     const W = function (cfg, x) {
       const pc = new R(cfg, x), l = { pc, ch: null, peer: null, at: -1e9, born: clock(), when: new Map() }; for (let i = links.length - 1; i >= 0; i--) if (links[i].pc.connectionState === 'closed') links.splice(i, 1);
       try { l.ch = pc.createDataChannel('fast', { negotiated: true, id: 77, ordered: false, maxRetransmits: 0 }); l.ch.onmessage = e => { let d = null; try { d = JSON.parse(e.data); } catch (_) { return; } if (d && lane) lane(l, d); }; } catch (_) { }
-      links.push(l); return pc;
+      try { follow(pc); } catch (_) { } links.push(l); return pc;
     };
     W.prototype = R.prototype; if (R.generateCertificate) W.generateCertificate = R.generateCertificate.bind(R); g.RTCPeerConnection = W;
   })(typeof window !== 'undefined' ? window : {});
@@ -220,5 +230,5 @@
     if (!host) hello();
     return me;
   }
-  return { create, links };
+  return { create, links, tries: n => tries.filter(t => Object.keys(t.mine).length + Object.keys(t.theirs).length + (t.errors ? 1 : 0)).slice(-n) };
 });

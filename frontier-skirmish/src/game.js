@@ -29,7 +29,7 @@
 
   /* ---------- home ---------- */
   function home(text) {
-    leaveRoom(); if (net) net.stop(); net = null; if (hud) hud.close(); G.phase = 'home'; $('#hud').hidden = true; $('#hNet').hidden = true; show('sHome'); if (location.hash) history.replaceState(null, '', location.pathname + location.search); if (text) toast(text, 5000);
+    leaveRoom(); if (net) net.stop(); net = null; if (hud) hud.close(); G.phase = 'home'; $('#hud').hidden = true; $('#hNet').hidden = true; show('sHome'); $('#why').hidden = true; $('#hello').hidden = false; if (location.hash) history.replaceState(null, '', location.pathname + location.search); if (text) toast(text, 5000);
     const b = store.get('fs-back', sessionStorage); $('#bBack').hidden = !(b && Date.now() - b.t < 240000); $('#bBack').onclick = () => { store.set('fs-back', null, sessionStorage); enter(b.code); }; startDemo();
   }
   function leaveRoom() { if (room) room.leave(); room = null; G.peers.clear(); G.base = ''; G.epoch = 0; G.moving = false; }
@@ -92,12 +92,18 @@
       r.on('P', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.people)) return; G.people = new Map(d.people.slice(0, 40).filter(Array.isArray).map(([w, n, s]) => [String(w).slice(0, 20), { name: clean(n) || 'Player', seat: Number.isInteger(s) ? s : -1 }])); G.hostWho = String(d.host); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0; if (hud) hud.names(labels()); }));
     }
   }
+  /* Could not get in. Say what can be done about it, and let the readings be copied from here */
+  function noWay(code) {
+    const l = FSNet.tries(4), met = l.some(t => Object.keys(t.theirs).length); home(); toast(''); $('#why').hidden = false; $('#hello').hidden = true;
+    $('#why p').textContent = met ? `Room ${code} is there, but the two devices cannot reach each other. Put both on the same Wi-Fi, or one of them on cellular, and try again.` : `Room ${code} did not answer. Try again in a moment.`;
+    $('#bWhy').textContent = 'Copy test readings'; $('#bWhy').onclick = async e => copy(e.target, { joining: code, tries: FSNet.tries(6), network: kind(), onLine: navigator.onLine });
+  }
   async function enter(code) {   // join somebody's room, whether they are setting up or already fighting
     stopDemo(); G.host = false; G.phase = 'joining'; G.people = new Map(); show(null); toast('Joining ' + code + '…', 0); let r;
     (async () => { for (const n of [-1, 0, 1, 2, 3]) if (view && G.phase === 'joining') await view.ahead([n]); })();   // connecting takes a moment: get the soldiers ready meanwhile
     try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { return home('Could not connect. Check your internet and try again.'); }
-    room = r; G.base = code; G.epoch = 0; wire(); const t0 = now(); let said = 0; history.replaceState(null, '', '#room-' + code);
-    while (room === r && G.phase === 'joining') { if (r.connected() && now() - said > 3000) { said = now(); r.emit('J', { who: WHO, name: myName() }); } if (now() - t0 > (r.missing > 3 ? 9000 : 40000)) return home(r.missing ? 'Nobody is in room ' + code + '. The battle may be over.' : 'Could not reach the host. Try again.'); await sleep(200); }
+    room = r; G.base = code; G.epoch = 0; wire(); const t0 = now(); let said = 0, slow = false; history.replaceState(null, '', '#room-' + code);
+    while (room === r && G.phase === 'joining') { if (!slow && !r.connected() && now() - t0 > 12000) { slow = true; toast('Still looking for a way to reach ' + code + '…', 0); } if (r.connected() && now() - said > 3000) { said = now(); r.emit('J', { who: WHO, name: myName() }); } if (now() - t0 > (r.missing > 3 ? 9000 : 40000)) return r.missing > 3 ? home('Nobody is in room ' + code + '. The battle may be over.') : noWay(code); await sleep(200); }
   }
 
   let knocked = 0; setInterval(() => { if (room && !G.host && G.phase === 'setup' && !mySeat() && room.connected() && now() - knocked > 1500) { knocked = now(); room.emit('J', { who: WHO, name: myName() }); } }, 400);   // the setup can arrive before our own hello has: keep saying it until there is a seat for us
@@ -220,7 +226,8 @@
   function measureFrom() { run = { t0: now(), wait: now() + 3000, frames: [], steps: 0, ms: 0, max: 0, log: [] }; judge = { t: 0, n: 0, before: 0, locked: false }; }
   function pace(gap) { judge.t += gap; judge.n++; if (judge.t < 4000) return; const f = judge.n / judge.t * 1000; judge.t = judge.n = 0; if (judge.locked) return; if (judge.before) { if (f < judge.before * 1.08) { view.setLevel(view.level - 1); judge.locked = true; } judge.before = 0; return; } if (f < 48 && view.level < view.levels - 1) { judge.before = f; view.setLevel(view.level + 1); run.frames.length = 0; } }
   function readout() { const f = run.frames, tot = f.reduce((a, b) => a + b, 0), st = net.stats, sim = net.sim; return { soldiers: sim.N, living: sim.living, armies: sim.armies, seconds: Math.round((now() - run.t0) / 1000), tick: sim.tick, fps: tot ? Math.round(f.length / tot * 1000) : 0, slow: f.length ? Math.round(1000 / mid(f, 0.99)) : 0, step: +(run.ms / Math.max(1, run.steps)).toFixed(2), stepMax: +run.max.toFixed(1), draw: +view.stats.cpu.toFixed(2), level: view.level, role: net.host ? 'host' : 'guest', network: kind(), linked: others(), link: room && (!net.host || net.seats.size) ? link : null, checks: st.checks, drifts: st.drifts, repairs: st.repairs, orders: st.delays.length, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), ownOrders: st.own.length, ownDelay: Math.round(mid(st.own, 0.5)), gap95: Math.round(mid(st.gaps, 0.95)), gapMax: Math.round(st.gapMax), log: run.log }; }
-  async function readings(b) { const t = 'Frontier Skirmish stage 2, build 3\n' + JSON.stringify({ ...readout(), screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
+  const readings = b => copy(b, { ...readout(), tries: FSNet.tries(5) });
+  async function copy(b, what) { const t = 'Frontier Skirmish stage 2, build 4\n' + JSON.stringify({ ...what, screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
   setInterval(async () => {
     const l = FSNet.links.map(q => q.pc).filter(c => c.connectionState !== 'closed' && c.connectionState !== 'new'), c = l.filter(q => q.connectionState === 'connected').pop() || l[l.length - 1]; if (!c || !run) return; let pair = null, by = {}; try { (await c.getStats()).forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; if (!pair && r.type === 'candidate-pair' && r.selected) pair = r.id; }); } catch (e) { return; }
     const p = by[pair], k = [p && by[p.localCandidateId], p && by[p.remoteCandidateId]].map(q => q && q.candidateType); link = { path: !p ? 'none' : k.includes('relay') ? 'relay' : k.every(q => q === 'host') ? 'same network' : 'direct', kinds: k.join('-'), rtt: p && p.currentRoundTripTime != null ? Math.round(p.currentRoundTripTime * 1000) : null, state: c.connectionState }; const w = link.path + ' ' + link.state; if (w !== linkWas) { linkWas = w; note('link: ' + w + ' ' + (link.rtt || '?') + ' ms'); }

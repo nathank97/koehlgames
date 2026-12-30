@@ -103,3 +103,9 @@ His readings: phone 60 pictures a second, computer 160, 39 of 39 checks equal, o
 Andrew's readings: orders 0.13 s on both devices, 60 and 232 pictures a second, 178 of 178 checks equal. But after two of his four switches from Wi-Fi to cellular the phone said "reconnected" and never got the battle: it stood still for 2 minutes and for the last 3. Cause: the second connection described above. The fast lane sent on one connection and listened on the other, so the host kept sending the same 8 pieces.
 - `second.js` on build 2: stood still for 10.7 s, 5.1 s, then for good at the third change. On build 3: 3 to 4 s with the phone as guest (10 of 10), 5 to 7 s with the phone as host, never for good.
 - Also fixed: after a quick change a phone could come back to a different army.
+
+## Stage 2, build 4 (2026-12-30)
+Andrew's laptop could not join the phone at all. The phone saw three tries of about 40 seconds, and no route between the two was ever found. Build 3 changed nothing about how connections are opened, so the reason is not known yet. What build 4 does about it:
+- `index.html` gives the shared room two servers that tell a device how others can reach it (Google and Cloudflare). The shared room has only Google's. Both relays are PeerJS's public ones. Whether those still work could not be checked from here.
+- A failed join says what to try, and the start screen can copy test readings. `tries` in the readings shows for every try what kinds of addresses each side had (`host` same network, `srflx` found from outside, `relay` through a helper), never the addresses themselves, and `sameNetwork`.
+- If the readings show that no direct route is possible, a relay of our own is needed. That means a small file in `api/` handing out short-lived passwords, so it is Nathan's call.

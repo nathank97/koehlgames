@@ -8,6 +8,11 @@
 <meta name="koehl-game" content="frontier-skirmish">
 <meta name="theme-color" content="#141b11">
 <script src="/shared/koehl-stats.js" defer></script>
+<script>
+/* Where the devices ask "how can others reach me?" (stun) and who passes messages on when they cannot reach each other (turn). The
+   shared room has one of the first kind built in. If that one does not answer, nobody can join, so this game asks two. */
+window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478?transport=tcp'], username: 'peerjs', credential: 'peerjsp' }] } };
+</script>
 <script src="/shared/koehl-room.js"></script>
 <script src="/shared/koehl-live.js"></script>
 <link rel="stylesheet" href="style.css">
@@ -31,6 +36,7 @@
     <section class="screen" id="sHome"><div id="home" class="scroll">
       <h1>Frontier Skirmish</h1>
       <p id="hello">Four nations, one field. Lead your lines, hold your nerve, and be the last army standing.</p>
+      <div id="why" hidden><p></p><button id="bWhy">Copy test readings</button></div>
       <div class="main"><button class="go" id="bSolo">Play the computer</button><button id="bHost">Host for friends</button><button id="bJoin">Join with a code</button><button id="bBack" hidden style="grid-column:1/-1">Back to your battle</button></div>
       <div class="foot"><button id="bHelp">How to play</button><a href="/">← All Koehl Games</a></div>
     </div></section>
