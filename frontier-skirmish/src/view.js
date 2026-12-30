@@ -49,8 +49,15 @@
     }
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; }); canvas.addEventListener('webglcontextrestored', () => { lost = false; boot(); });
 
-    /* get a nation's pictures ready. Slow the first time, so do it one at a time while the player reads something */
-    function need(nation) { const key = nation < 0 ? '' : D.NATIONS[nation].key; if (!from[key]) from[key] = A.sheet(key || null, scale); return from[key]; }
+    /* A nation's pictures are a lot of work the first time. need() wants them right now. ahead() makes them in small bites, so
+     * taps and the connection keep working meanwhile, and answers when they are ready. What was asked for last goes first */
+    const work = new Map(), nameOf = n => n < 0 ? '' : D.NATIONS[n].key; let line = [], waits = [], biting = false;
+    const bite = (key, till) => { if (from[key]) return true; let w = work.get(key), r; if (!w) work.set(key, w = A.bake(key || null, scale)); do r = w.next(); while (!r.done && performance.now() < till && (r.value !== 'wait' || till === Infinity)); if (r.done) { from[key] = r.value; work.delete(key); } return r.done; };
+    function need(nation) { const key = nameOf(nation); bite(key, Infinity); return from[key]; }
+    function ahead(nations) {
+      const keys = [...new Set(nations.map(nameOf))]; line = [...keys, ...line.filter(k => !keys.includes(k))]; const p = new Promise(ok => waits.push({ keys, ok }));
+      const go = () => { const till = performance.now() + 9; while (line.length && performance.now() < till) { if (!bite(line[0], till)) break; line.shift(); } waits = waits.filter(w => { if (w.keys.some(k => !from[k])) return true; w.ok(); return false; }); biting = line.length > 0; if (biting) setTimeout(go, 4); }; if (!biting) { biting = true; setTimeout(go, 0); } return p;
+    }
     function pack(nations) {   // stack the sheets this battle uses, and make a list to find any picture quickly
       const use = [-1, ...nations]; sheets = use.map(need); layerOf = []; use.forEach((n, i) => { if (n >= 0) layerOf[n] = i; }); lut = {}; rects = []; stack();
       const put = (s, layer, a, flip) => { const u0 = a.x / s.W, u1 = (a.x + a.w) / s.W, v0 = a.y / s.H, v1 = (a.y + a.h) / s.H; rects.push(flip ? -a.ox - a.lw : a.ox, a.oy, a.lw, a.lh, flip ? u1 : u0, v0, flip ? u0 : u1, v1, layer); return rects.length / 9 - 1; };
@@ -73,7 +80,7 @@
     }
 
     function battle(s) {
-      sim = s; N = s.N; hue = s.opt.players.map(p => p.color); pack([...new Set(s.nation)].sort((a, b) => a - b)); X0 = new Int32Array(s.x); Y0 = new Int32Array(s.y); phase = new Float32Array(N); side = new Uint8Array(N); for (let i = 0; i < N; i++) { phase[i] = i % 6; side[i] = (s.dir[i] + 16 >> 5) & 7; }
+      sim = s; N = s.N; hue = s.opt.players.map(p => p.color); line = []; pack([...new Set(s.nation)].sort((a, b) => a - b)); for (const w of work.values()) w.return(); work.clear(); X0 = new Int32Array(s.x); Y0 = new Int32Array(s.y); phase = new Float32Array(N); side = new Uint8Array(N); for (let i = 0; i < N; i++) { phase[i] = i % 6; side[i] = (s.dir[i] + 16 >> 5) & 7; }
       let r = s.seed * 31 + 7; const R = () => (r = (r * 16807) % 2147483647) / 2147483647; R(); trees = []; const T = s.TW;
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (s.wood[j * T + i]) for (let k = 0; k < 2; k++) { const x = (i + R()) * 64, y = (j + R()) * 64, n = (i * 5 + j * 3) % 7 < 2 ? 4 + (R() * 2 | 0) : R() * 4 | 0; trees.push({ x, y, s: y * SY - hAt(x, y) * SZ, r: lut['tree/' + n], z: 0.85 + R() * 0.45 }); }
       stillData = new Float32Array(FLOATS * (2700 + MAXDOWN)); tufts = 0; for (let k = 0; k < 2600; k++) { const x = R() * s.size, y = R() * s.size; if (s.wet && Math.abs(s.side(x * SUB, y * SUB)) < 74) continue; put(stillData, tufts++, x, y * SY - hAt(x, y) * SZ, R() < 0.93 ? lut['tuft/' + (R() * 5 | 0)] : lut['rock/' + (R() * 2 | 0)], 0.8 + R() * 0.7, WHITE + 0.92); }
@@ -171,7 +178,7 @@
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data, q = rgb(COLORS[color]); for (let i = 0; i < d.length; i += 4) { const m = Math.max(0, Math.min(d[i], d[i + 2]) - d[i + 1]); d[i] += -m + m * q[0] * 1.12; d[i + 1] += m * q[1] * 1.12; d[i + 2] += -m + m * q[2] * 1.12; } g.putImageData(im, 0, 0); return c;
     }
     boot();
-    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, portrait, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
+    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, ahead, portrait, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
   }
   root.FSView = { create, COLORS, NAMES };
 })(typeof self !== 'undefined' ? self : this);

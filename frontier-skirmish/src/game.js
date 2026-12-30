@@ -49,7 +49,7 @@
   const seat = o => Object.assign({ who: '', name: '', nation: 0, mix: 0, team: 0, color: freeColor(), level: 2, more: 0 }, o);
   function newSetup() { G.sent.clear(); G.was = ''; G.host = true; G.hostWho = WHO; const p = store.get('fs-setup') || {}, ok = (v, n) => Number.isInteger(v) && v >= 0 && v < n; G.seats = []; G.seats.push(seat({ who: WHO, name: myName(), nation: ok(p.nation, 4) ? p.nation : 0, mix: ok(p.mix, 3) ? p.mix : 0, level: 0 })); const l = Array.isArray(p.cpus) ? p.cpus.slice(0, 7) : [{ nation: 1, level: 2 }]; for (const c of l) G.seats.push(seat({ nation: ok(c.nation, 4) ? c.nation : 1, mix: ok(c.mix, 3) ? c.mix : 0, level: [1, 2, 3].includes(c.level) ? c.level : 2, more: EXTRA.includes(c.more) ? c.more : 0, team: ok(c.team, 5) ? c.team : 0 })); if (ok(p.team, 5)) G.seats[0].team = p.team; }
   const mySeat = () => G.seats.find(s => s.who === WHO);
-  function setup() { G.phase = 'setup'; stopDemoAt = 0; $('#hud').hidden = true; if (hud) hud.close(); show('sSetup'); paint(); dress(); }
+  function setup() { G.phase = 'setup'; $('#hud').hidden = true; if (hud) hud.close(); show('sSetup'); paint(); dress(); }
   function changed() { if (G.host) { if (room) lobby(); const me = mySeat(); store.set('fs-setup', { nation: me.nation, mix: me.mix, team: me.team, cpus: G.seats.filter(s => !s.who).map(s => ({ nation: s.nation, mix: s.mix, level: s.level, more: s.more, team: s.team })) }); } else if (room) { const m = mySeat(); if (m) room.emit('S', { who: WHO, nation: m.nation, mix: m.mix, color: m.color }); } paint(); }
   const btn = (label, cls, fn, title) => { const b = document.createElement('button'); b.textContent = label; b.className = cls; if (title) b.title = title, b.setAttribute('aria-label', title); if (fn) b.onclick = fn; else b.tabIndex = -1; return b; };
   const mixText = (n, m) => { const c = {}; for (const t of D.NATIONS[n].armies[m].list) c[D.TYPES[t].name] = (c[D.TYPES[t].name] || 0) + 1; return Object.entries(c).map(([k, v]) => v > 1 ? v + ' ' + k.toLowerCase() : k.toLowerCase()).join(', '); };
@@ -68,7 +68,7 @@
   }
   function dress() {   // the soldiers on the nation buttons. Painted the first time they are needed
     const box = $('#nations'); if (!box.children.length) D.NATIONS.forEach((n, i) => { const b = btn('', 'nat', () => { const m = mySeat(); if (!m) return; m.nation = i; m.mix = 0; changed(); }), s = document.createElement('span'); s.textContent = n.name; b.append(s); box.append(b); });
-    let i = 0; (function next() { if (!view || i >= 4 || G.phase !== 'setup') return; const b = box.children[i]; if (b.children.length < 2) b.prepend(view.portrait(D.NATIONS[i].armies[0].list[0], [0, 2, 3, 4][i], 108)); i++; setTimeout(next, 16); })(); paint();
+    let i = 0; (function next() { if (!view || i >= 4 || G.phase !== 'setup') return; const b = box.children[i], n = i++; if (b.children.length > 1) next(); else view.ahead([n]).then(() => { if (b.children.length < 2) b.prepend(view.portrait(D.NATIONS[n].armies[0].list[0], [0, 2, 3, 4][n], 108)); next(); }); })(); paint();
   }
   $('#bAdd').onclick = () => { if (G.seats.length < 8) { G.seats.push(seat({ nation: G.seats.length % 4, level: (G.seats.filter(s => !s.who).pop() || { level: 2 }).level })); changed(); } };
   $('#bLeave').onclick = () => home(); $('#bStart').onclick = () => start(); $('#bInvite').onclick = e => invite(e.target);
@@ -76,23 +76,25 @@
 
   /* ---------- the room ---------- */
   function lobby(to) { if (room && G.host) room.emit('L', { phase: G.phase === 'battle' ? 'battle' : 'setup', seats: G.seats, host: WHO, name: myName(), base: G.base, epoch: G.epoch, v: S.VERSION }); }
-  function crowd() { if (room && G.host) room.emit('P', { people: [...G.people].map(([w, p]) => [w, p.name, p.seat]), host: WHO, base: G.base, epoch: G.epoch, away: G.moving ? 1 : 0 }); }
+  function crowd() { if (room && G.host) room.emit('P', { people: [...G.people].map(([w, p]) => [w, p.name, p.seat]), host: WHO, base: G.base, epoch: G.epoch, away: G.away ? 1 : 0 }); }
   function wire() {
     const r = room, off = f => (...a) => { if (room === r) f(...a); };
     if (G.host) {
       r.on('J', off(m => { if (m.isMe || !m.data) return; const w = String(m.data.who || '').slice(0, 20), name = clean(m.data.name) || 'Player'; if (!w) return; if (G.sent.has(w) && G.phase === 'setup') { room.emit('F', { to: m.peer, why: 1 }); return; } G.peers.set(m.peer, w); if (G.phase === 'setup' && !G.seats.some(s => s.who === w)) { if (G.seats.length >= 8) { const k = G.seats.map(s => !s.who).lastIndexOf(true); if (k < 0) { room.emit('F', { to: m.peer }); return; } G.seats.splice(k, 1); } G.seats.push(seat({ who: w, name, level: 0, nation: G.seats.length % 4 })); toast(name + ' joined'); } lobby(); paint(); }));
       r.on('S', off(m => { const s = m.data && G.seats.find(q => q.who === m.data.who && q.who === G.peers.get(m.peer)), d = m.data, n = (v, k) => Number.isInteger(v) && v >= 0 && v < k; if (!s || G.phase !== 'setup') return; if (n(d.nation, 4)) s.nation = d.nation; if (n(d.mix, 3)) s.mix = d.mix; if (n(d.color, 8) && !G.seats.some(q => q !== s && q.color === d.color)) s.color = d.color; lobby(); paint(); }));
-      r.onPeers(off(ch => { for (const p of ch.left) { const w = G.peers.get(p.peer); G.peers.delete(p.peer); if (w && G.phase === 'setup' && ![...G.peers.values()].includes(w)) { const s = G.seats.find(q => q.who === w); if (s) { G.seats.splice(G.seats.indexOf(s), 1); toast(s.name + ' left'); changed(); } } } }));
+      r.onPeers(off(ch => { if (G.phase === 'battle' && ch.joined.length) crowd(); for (const p of ch.left) { const w = G.peers.get(p.peer); G.peers.delete(p.peer); if (w && G.phase === 'setup' && ![...G.peers.values()].includes(w)) { const s = G.seats.find(q => q.who === w); if (s) { G.seats.splice(G.seats.indexOf(s), 1); toast(s.name + ' left'); changed(); } } } }));
     } else {
       r.on('L', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.seats)) return; if (d.v !== S.VERSION) { home('Your page and the host’s page are different versions. Reload both.'); return; } G.hostWho = String(d.host); G.people.set(G.hostWho, { name: clean(d.name) || 'Host', seat: G.people.get(G.hostWho) ? G.people.get(G.hostWho).seat : -1 }); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0;
         G.seats = d.seats.slice(0, 8).map(q => { const n = (v, k) => Number.isInteger(v) && v >= 0 && v < k ? v : 0; return { who: String(q.who || '').slice(0, 20), name: clean(q.name), nation: n(q.nation, 4), mix: n(q.mix, 3), team: n(q.team, 5), color: n(q.color, 8), level: n(q.level, 4), more: n(q.more, 101) }; });
-        if (d.phase === 'battle') { if (G.phase !== 'battle') { G.phase = 'battle'; toast('Joining the battle…', 0); show(null); follow(room); } } else if (G.phase !== 'setup') { if (net) net.stop(); net = null; toast(''); setup(); } else paint(); }));
+        if (d.phase === 'battle') { if (G.phase !== 'battle') { G.phase = 'battle'; toast('Joining the battle…', 0); show(null); view.ahead([-1, ...G.seats.map(q => q.nation)]).then(() => { if (room === r && G.phase === 'battle' && !G.host) follow(r); }); } } else if (G.phase !== 'setup') { if (net) net.stop(); net = null; toast(''); setup(); } else paint(); }));
       r.on('F', off(m => { if (m.data && r.peers().some(p => p.isMe && p.peer === m.data.to)) home(m.data.why ? 'The host took you out of this battle.' : 'That room is full.'); }));
       r.on('P', off(m => { const d = m.data; if (m.isMe || !d || !Array.isArray(d.people)) return; G.people = new Map(d.people.slice(0, 40).filter(Array.isArray).map(([w, n, s]) => [String(w).slice(0, 20), { name: clean(n) || 'Player', seat: Number.isInteger(s) ? s : -1 }])); G.hostWho = String(d.host); G.base = String(d.base).slice(0, 4); G.epoch = d.epoch | 0; if (hud) hud.names(labels()); }));
     }
   }
   async function enter(code) {   // join somebody's room, whether they are setting up or already fighting
-    stopDemo(); G.host = false; G.phase = 'joining'; G.people = new Map(); show(null); toast('Joining ' + code + '…', 0); let r; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { return home('Could not connect. Check your internet and try again.'); }
+    stopDemo(); G.host = false; G.phase = 'joining'; G.people = new Map(); show(null); toast('Joining ' + code + '…', 0); let r;
+    (async () => { for (const n of [-1, 0, 1, 2, 3]) if (view && G.phase === 'joining') await view.ahead([n]); })();   // connecting takes a moment: get the soldiers ready meanwhile
+    try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { return home('Could not connect. Check your internet and try again.'); }
     room = r; G.base = code; G.epoch = 0; wire(); const t0 = now(); let said = 0; history.replaceState(null, '', '#room-' + code);
     while (room === r && G.phase === 'joining') { if (r.connected() && now() - said > 3000) { said = now(); r.emit('J', { who: WHO, name: myName() }); } if (now() - t0 > (r.missing > 3 ? 9000 : 40000)) return home(r.missing ? 'Nobody is in room ' + code + '. The battle may be over.' : 'Could not reach the host. Try again.'); await sleep(200); }
   }
@@ -109,7 +111,7 @@
     },
     onBattle(sim, me) { stopDemo(); view.battle(sim); view.setLevel(0); hud.battle(sim, me.seat, PC, labels()); measureFrom(); G.over = 0; G.kept = false; G.k0 = G.d0 = 0; G.rivals = 0; },
     beforeStep() { view.before(); stepT = now(); }, afterStep() { const d = now() - stepT; if (run) { run.steps++; run.ms += d; if (d > run.max) run.max = d; } view.after(); if (!document.hidden) hud.events(labels()); },
-    onReady(why, me) { toast(''); $('#hNet').hidden = true; note('caught up at step ' + me.sim.tick + ' (' + why + ')'); if (hud.who !== me.seat) hud.battle(me.sim, me.seat, PC, labels()); if (why === 'join' && !G.kept && me.seat >= 0) { G.k0 = me.sim.kills[me.seat]; G.d0 = me.sim.deaths[me.seat]; } openHud(); },
+    onReady(why, me) { toast(''); $('#hNet').hidden = true; note('caught up at step ' + me.sim.tick + ' (' + why + ')'); if (hud.who !== me.seat) hud.battle(me.sim, me.seat, PC, labels()); else if (G.carry && now() - G.carry.t < 15000) for (const l of G.carry.list) me.order(l); G.carry = null; if (why === 'join' && !G.kept && me.seat >= 0) { G.k0 = me.sim.kills[me.seat]; G.d0 = me.sim.deaths[me.seat]; } openHud(); },
     onSeats() { settleT = 0; }, onDrift(d) { note('drift at step ' + d.tick); }, onLost() { note('connection lost'); }, onVersion() { home('Your page and the host’s page are different versions. Reload both.'); }
   };
   const session = o => FSNet.create({ who: WHO, name: myName(), ...hooks, ...o });
@@ -122,7 +124,7 @@
   async function door() {   // a match against the computer can be joined too. Nothing changes until somebody shows up
     const n = net; if (!window.KoehlLive) return; const r = await KoehlLive.room(); if (!r) return; if (net !== n || room || G.phase !== 'battle') { r.leave(); return; } room = r; G.base = r.code; G.epoch = 0; n.attach(r); wire();
   }
-  function follow(r, sim) { const old = net; if (old) old.stop(); G.host = false; net = session({ role: 'guest', room: r, sim, seat: old ? old.seat : -1 }); if (sim) hud.live = false; }
+  function follow(r, sim) { const old = net; G.carry = sim && old ? { t: now(), list: old.unsent(10000) } : null; if (old) old.stop(); G.host = false; net = session({ role: 'guest', room: r, sim, seat: old ? old.seat : -1, stats: sim && old ? old.stats : null }); if (sim) hud.live = false; }
   const others = () => net && net.host ? net.seats.size : 1;
 
   let settleT = 0, stepT = 0;
@@ -168,7 +170,7 @@
       if (back()) break; let r = null;
       if (go >= place) {   // this device's turn to try. Being able to open the room also proves it is not our own internet that is down
         try { r = await KoehlRoom.connect('host', code, ID); } catch (e) { r = null; if (!e || e.code !== 'code-taken') { await sleep(1500); continue; } }
-        if (r) { if (await until(back, 1500) || !here()) { r.leave(); break; } const sim = n.sim, s = n.seat; n.stop(); G.was = old.code; G.took = G.looked = now(); old.leave(); room = r; G.host = true; G.hostWho = WHO; G.epoch++; G.peers.clear(); G.levels = G.levels.length === sim.armies ? G.levels : sim.opt.players.map(p => p.brain || 2); G.had = now(); G.alone = now(); net = session({ role: 'host', room: r, sim, seat: s }); wire(); lobby(); crowd(); note('took over as host'); hud.log('The host left. This device runs the battle now', 'good'); history.replaceState(null, '', location.pathname + location.search); break; }
+        if (r) { if (await until(back, 1500) || !here()) { r.leave(); break; } const sim = n.sim, s = n.seat, list = n.unsent(); n.stop(); G.was = old.code; G.took = now(); G.looked = 0; old.leave(); room = r; G.host = true; G.hostWho = WHO; G.epoch++; G.peers.clear(); G.levels = G.levels.length === sim.armies ? G.levels : sim.opt.players.map(p => p.brain || 2); G.had = now(); G.alone = now() - 14000; net = session({ role: 'host', room: r, sim, seat: s, stats: n.stats }); for (const l of list) net.order(l); wire(); lobby(); crowd(); note('took over as host'); hud.log('The host left. This device runs the battle now', 'good'); history.replaceState(null, '', location.pathname + location.search); break; }
       }
       try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { await sleep(1000); continue; }
       const ok = await until(() => r.connected() || back(), 6500); if (back() || !here()) { r.leave(); break; } if (ok) { switchTo(r, code); break; } r.leave();
@@ -176,41 +178,63 @@
     G.moving = false; $('#hNet').hidden = true; if (here() && !back()) { note('no new host'); n.heardAt = now(); }
   }
   function switchTo(r, code, step = 1) { const sim = net.sim, old = room; note('follows a new host'); follow(r, sim); room = r; if (old) old.leave(); G.epoch += step; G.was = ''; G.peers.clear(); wire(); history.replaceState(null, '', '#room-' + code); $('#hNet').textContent = 'Catching up…'; $('#hNet').hidden = false; }
-  /* This device took over, but nobody came along. Perhaps the old host is fine and it was our own connection that broke, as
-   * when a phone goes from Wi-Fi to cellular. Then the others are still playing in the old room, so go back there */
+  /* Knock on a room over fresh connections until its host is heard. A new try starts every 3.5 seconds without giving up on the
+   * last ones, because slow networks need the time and dead ones never answer. Answers the room, or null when give() says stop.
+   * home: only a host that is not itself looking for a new home, so two devices never swap places */
+  function seek(code, give, home) {
+    return new Promise(done => {
+      const tries = []; let next = 0, busy = 0, over = false; const end = r => { if (over) return; over = true; clearInterval(timer); for (const q of tries) if (q !== r) q.leave(); done(r); };
+      const knock = async () => {
+        busy++; let r = null; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { next = Math.min(next, now() + 700); } busy--; if (!r) return; if (over) { r.leave(); return; }
+        tries.push(r); if (tries.length > 3) tries.shift().leave(); r.on('P', m => { if (!m.isMe && m.data && m.data.host !== WHO && !(home && m.data.away)) end(r); });
+      };
+      const look = () => { if (give(tries)) end(null); else if (now() >= next && busy < 3) { next = now() + 3500; knock(); } }, timer = setInterval(look, 100); look();
+    });
+  }
+  /* The host went quiet. It may only be the connection, as when a phone goes from Wi-Fi to cellular and every old link is dead.
+   * Try new ones right away, long before anybody takes over */
+  async function reconnect() {
+    G.seeking = true; const n = net, code = room.code, fine = () => net !== n || G.phase !== 'battle' || now() - n.heard < 900; note('quiet, reconnecting'); if (!G.moving) { $('#hNet').textContent = 'Reconnecting…'; $('#hNet').hidden = false; }
+    const r = await seek(code, fine); if (r && !fine()) { switchTo(r, code, 0); note('reconnected'); } else { if (r) r.leave(); if (net === n && !G.moving) $('#hNet').hidden = true; } G.seeking = false;
+  }
+  /* This device took over, but nobody came along. Perhaps the old host is fine and it was our own connection that broke. Then the
+   * others are still playing in the old room, so go back there */
   async function lookBack() {
-    G.moving = true; const n = net, code = G.was; let r = null, alive = false; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { r = null; }
-    if (r) { r.on('P', m => { if (!m.isMe && m.data && m.data.host !== WHO && !m.data.away) alive = true; }); await until(() => alive || r.missing > 1 || n.seats.size, 6500); }
-    if (net === n && G.phase === 'battle' && alive && !n.seats.size) { switchTo(r, code, -1); note('back with the old host'); hud.log('Back with the others', 'good'); } else if (r) r.leave(); G.moving = false;
+    G.seeking = true; const n = net, code = G.was, t = now(), stay = () => net !== n || G.phase !== 'battle' || n.seats.size > 0;
+    const r = await seek(code, () => stay() || now() - t > 20000, true); if (r && !stay()) { switchTo(r, code, -1); note('back with the old host'); hud.log('Back with the others', 'good'); } else if (r) r.leave(); G.looked = now(); G.seeking = false;
   }
   async function amIReplaced(hold) {   // this device was the host and lost touch. Did the others carry on without it?
-    if (G.moving || !room) return; G.moving = true; const n = net, code = nextCode(1); if (hold) { n.paused = true; $('#hNet').textContent = 'Welcome back. Looking for the others…'; $('#hNet').hidden = false; }
-    let r = null; try { r = await KoehlRoom.connect('guest', code, ID); } catch (e) { r = null; } const ok = r && await until(() => r.connected() || r.missing > 1, 6500) && r.connected(); if (net === n && G.phase === 'battle') { if (ok) switchTo(r, code); else { if (r) r.leave(); n.paused = false; $('#hNet').hidden = true; } } else if (r) r.leave(); G.moving = false;
+    if (G.moving || G.seeking || !room) return; G.seeking = G.away = true; const n = net, code = nextCode(1), t = now(), stay = () => net !== n || G.phase !== 'battle' || (hold ? n.hears(t + 1500) : n.seats.size > 0);   // just awake? Then old messages are still coming in, and old friends are still on the list
+    if (hold) { G.moving = n.paused = true; $('#hNet').textContent = 'Welcome back. Looking for the others…'; $('#hNet').hidden = false; }
+    const r = await seek(code, tries => stay() || now() - t > (hold ? 7000 : 15000) || hold && tries.some(q => q.missing > 1)); if (r && !stay()) switchTo(r, code); else { if (r) r.leave(); if (hold && net === n) { n.paused = false; $('#hNet').hidden = true; } } if (hold) G.moving = false; G.seeking = G.away = false;
   }
 
   /* ---------- a battle behind the menu ---------- */
-  let stopDemoAt = 0; function startDemo() { if (demo || !view || G.phase === 'battle') return; const a = Math.floor(Math.random() * 4), b = (a + 1 + Math.floor(Math.random() * 3)) % 4; demo = { sim: S.create({ seed: 1 + Math.floor(Math.random() * 1e9), map: 2560, people: 420, players: [a, b].map((n, i) => ({ nation: n, mix: Math.floor(Math.random() * 3), team: i, brain: 2, color: [0, 2, 3, 4][n] })) }), t: now(), a: 0 }; view.me.who = -2; view.me.bit = 255; view.battle(demo.sim); view.cam.x = demo.sim.size / 2; view.cam.y = demo.sim.size / 2 * view.SY; view.cam.zoom = PC ? 0.95 : 0.62; }
-  function stopDemo() { demo = null; }
+  let demoTurn = 0; async function startDemo() { if (demo || !view || G.phase === 'battle') return; const a = Math.floor(Math.random() * 4), b = (a + 1 + Math.floor(Math.random() * 3)) % 4, turn = ++demoTurn; await view.ahead([-1, a, b]); if (demo || turn !== demoTurn || G.phase === 'battle' || G.phase === 'joining') return; demo = { sim: S.create({ seed: 1 + Math.floor(Math.random() * 1e9), map: 2560, people: 420, players: [a, b].map((n, i) => ({ nation: n, mix: Math.floor(Math.random() * 3), team: i, brain: 2, color: [0, 2, 3, 4][n] })) }), t: now(), a: 0 }; view.me.who = -2; view.me.bit = 255; view.battle(demo.sim); view.cam.x = demo.sim.size / 2; view.cam.y = demo.sim.size / 2 * view.SY; view.cam.zoom = PC ? 0.95 : 0.62; }
+  function stopDemo() { demo = null; demoTurn++; }
   function playDemo(t, dt) { const s = demo.sim; demo.a += Math.min(dt, 120) / 100; while (demo.a >= 1) { demo.a--; view.before(); s.step(); view.after(); } let x = 0, y = 0, n = 0; for (let f = 0; f < s.F; f++) if (s.fN[f] && s.fst[f] === 1) { const w = s.fhot[f] ? 6 : 1; x += s.fx[f] / 64 * w; y += s.fy[f] / 64 * w; n += w; } if (n) { const k = 1 - Math.exp(-dt / 2600), off = W * 0.16 / view.cam.zoom; view.cam.x += (x / n - off - view.cam.x) * k; view.cam.y += (y / n * view.SY - view.cam.y) * k; } view.draw(demo.a); if (s.winner && s.tick - s.ended > 60) { demo = null; startDemo(); } }
 
   /* ---------- how is this device doing? Pictures get simpler if they cannot keep up, the battle never does ---------- */
   let run = null, judge = { t: 0, n: 0, before: 0, locked: false }, link = null, linkWas = ''; const mid = (a, q) => { if (!a.length) return 0; const b = [...a].sort((x, y) => x - y); return b[Math.min(b.length - 1, Math.floor(b.length * q))]; }, note = t => { if (run && run.log.length < 80) run.log.push(Math.round((now() - run.t0) / 100) / 10 + ' ' + t); };
   function measureFrom() { run = { t0: now(), wait: now() + 3000, frames: [], steps: 0, ms: 0, max: 0, log: [] }; judge = { t: 0, n: 0, before: 0, locked: false }; }
   function pace(gap) { judge.t += gap; judge.n++; if (judge.t < 4000) return; const f = judge.n / judge.t * 1000; judge.t = judge.n = 0; if (judge.locked) return; if (judge.before) { if (f < judge.before * 1.08) { view.setLevel(view.level - 1); judge.locked = true; } judge.before = 0; return; } if (f < 48 && view.level < view.levels - 1) { judge.before = f; view.setLevel(view.level + 1); run.frames.length = 0; } }
-  function readout() { const f = run.frames, tot = f.reduce((a, b) => a + b, 0), st = net.stats, sim = net.sim; return { soldiers: sim.N, living: sim.living, armies: sim.armies, seconds: Math.round((now() - run.t0) / 1000), tick: sim.tick, fps: tot ? Math.round(f.length / tot * 1000) : 0, slow: f.length ? Math.round(1000 / mid(f, 0.99)) : 0, step: +(run.ms / Math.max(1, run.steps)).toFixed(2), stepMax: +run.max.toFixed(1), draw: +view.stats.cpu.toFixed(2), level: view.level, role: net.host ? 'host' : 'guest', linked: others(), link: room && (!net.host || net.seats.size) ? link : null, checks: st.checks, drifts: st.drifts, repairs: st.repairs, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), gap95: Math.round(mid(st.gaps, 0.95)), gapMax: Math.round(st.gapMax), log: run.log }; }
-  async function readings(b) { const t = 'Frontier Skirmish stage 2\n' + JSON.stringify({ ...readout(), screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
+  function readout() { const f = run.frames, tot = f.reduce((a, b) => a + b, 0), st = net.stats, sim = net.sim; return { soldiers: sim.N, living: sim.living, armies: sim.armies, seconds: Math.round((now() - run.t0) / 1000), tick: sim.tick, fps: tot ? Math.round(f.length / tot * 1000) : 0, slow: f.length ? Math.round(1000 / mid(f, 0.99)) : 0, step: +(run.ms / Math.max(1, run.steps)).toFixed(2), stepMax: +run.max.toFixed(1), draw: +view.stats.cpu.toFixed(2), level: view.level, role: net.host ? 'host' : 'guest', network: kind(), linked: others(), link: room && (!net.host || net.seats.size) ? link : null, checks: st.checks, drifts: st.drifts, repairs: st.repairs, orders: st.delays.length, delay: Math.round(mid(st.delays, 0.5)), delay95: Math.round(mid(st.delays, 0.95)), ownOrders: st.own.length, ownDelay: Math.round(mid(st.own, 0.5)), gap95: Math.round(mid(st.gaps, 0.95)), gapMax: Math.round(st.gapMax), log: run.log }; }
+  async function readings(b) { const t = 'Frontier Skirmish stage 2, build 2\n' + JSON.stringify({ ...readout(), screen: [W, H, devicePixelRatio], device: navigator.userAgent }); try { await navigator.clipboard.writeText(t); b.textContent = 'Copied'; } catch (e) { prompt('Copy this:', t); } }
   setInterval(async () => {
     const l = FSNet.links.map(q => q.pc).filter(c => c.connectionState !== 'closed' && c.connectionState !== 'new'), c = l[l.length - 1]; if (!c || !run) return; let pair = null, by = {}; try { (await c.getStats()).forEach(r => { by[r.id] = r; if (r.type === 'transport' && r.selectedCandidatePairId) pair = r.selectedCandidatePairId; if (!pair && r.type === 'candidate-pair' && r.selected) pair = r.id; }); } catch (e) { return; }
     const p = by[pair], k = [p && by[p.localCandidateId], p && by[p.remoteCandidateId]].map(q => q && q.candidateType); link = { path: !p ? 'none' : k.includes('relay') ? 'relay' : k.every(q => q === 'host') ? 'same network' : 'direct', kinds: k.join('-'), rtt: p && p.currentRoundTripTime != null ? Math.round(p.currentRoundTripTime * 1000) : null, state: c.connectionState }; const w = link.path + ' ' + link.state; if (w !== linkWas) { linkWas = w; note('link: ' + w + ' ' + (link.rtt || '?') + ' ms'); }
   }, 1000);
 
   /* ---------- the main loop ---------- */
-  let last = 0, beat = now(), shownAt = now(), lock = null; async function keepAwake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { } }
+  let last = 0, beat = now(), shownAt = now(), jolt = -1e9, lock = null; const LINE = navigator.connection, kind = () => LINE && LINE.type || undefined; let lineWas = kind();   // Android tells what the phone is connected to
+  if (LINE && LINE.addEventListener) LINE.addEventListener('change', () => { if (kind() === lineWas) return; note('network: ' + lineWas + ' to ' + (lineWas = kind())); jolt = now(); });
+  async function keepAwake() { try { if (navigator.wakeLock && !lock) { lock = await navigator.wakeLock.request('screen'); lock.addEventListener('release', () => { lock = null; }); } } catch (e) { } }
   function pulse() {   // also runs from a timer, so the battle goes on when pictures are paused
     const t = now(), slept = t - beat; beat = t; if (G.phase !== 'battle' || !net) return; if (slept > 1500) net.heardAt = t;   // it was this device that stood still, so give the host a moment to be heard again
-    if (net.host && slept > 6000 && G.had) { G.had = 0; G.alone = t; note('slept ' + Math.round(slept / 1000) + ' s'); amIReplaced(true); } else if (net.host && room && G.had && !net.seats.size && t - G.had > 8000 && t - G.had < 80000 && t - (G.alone || 0) > 12000) { G.alone = t; amIReplaced(false); }
-    if (net.host && G.was && room && !G.moving && !net.seats.size && t - G.took < 180000 && t - G.looked > 2500 + (t - G.took) / 8) { G.looked = t; lookBack(); }
-    net.pump(); settle(); if (!net.host && !G.moving && net.ready && !document.hidden && t - shownAt > 6000 && t - Math.max(net.heard, net.heardAt || 0) > 6000 && !net.sim.winner) handover();
+    if (net.host && slept > 6000 && G.had) { G.had = t; G.alone = t - 10000; note('slept ' + Math.round(slept / 1000) + ' s'); amIReplaced(true); } else if (net.host && room && G.had && !G.seeking && !net.seats.size && t - G.had > 3000 && t - G.had < 80000 && t - (G.alone || 0) > 18000) { G.alone = t; amIReplaced(false); }
+    if (net.host && G.was && room && !G.moving && !G.seeking && !net.seats.size && t - G.took > 300 && t - G.took < 180000 && t - G.looked > 8000) lookBack();
+    net.pump(); settle(); if (net.host || !net.ready || document.hidden || net.sim.winner) return; const quiet = Math.min(t - shownAt, t - Math.max(net.heard, net.heardAt || 0));
+    if (!G.seeking && quiet > (t - jolt < 8000 ? 900 : 2200)) reconnect(); if (!G.moving && quiet > 5500) handover();
   }
   function frame(t) {
     requestAnimationFrame(frame); const gap = t - last, dt = Math.min(200, gap); last = t; pulse(); if (demo && G.phase !== 'battle') { playDemo(t, dt); return; } if (!net || !net.sim || G.phase !== 'battle') return;

@@ -29,7 +29,7 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 | `node frontier-skirmish/tests/duel.js 160 2` | Computer against computer: win rates and length |
 | `tests/controls.js` | Real touches, mouse and keys |
 | `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results |
-| `tests/weak-links/` | Linked windows over imitated phone connections, dropouts (`dropout.js`), switching tabs and sleeping (`leave.js`) |
+| `tests/weak-links/` | Linked windows over imitated phone connections, dropouts and changing networks (`dropout.js`), orders given meanwhile (`orders.js`), switching tabs and sleeping (`leave.js`) |
 | `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine |
 
 ## Rules that must not be broken
@@ -47,7 +47,10 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 - A device that has been silent for 5 seconds loses its army to the host, and gets it back when it is heard again.
 - **Seats belong to a page, not a connection.** Each page has its own tag, so somebody who reloads or reconnects gets the same army back.
 - **When the host is gone** (6 seconds of silence), the others meet in a new room whose code everybody can work out from the old one. The first in line opens it and carries on from its own copy of the battle. If the old host wakes up, it finds that room and gets its army back.
-- **When it was our own connection that broke**, a device can end up hosting alone. It then looks into the old room every few seconds and goes back (`lookBack` in `game.js`).
+- **When the connection broke, but everybody is still there** (a phone going from Wi-Fi to cellular: every old link stays dead), the guest knocks on the same room over fresh connections after 2 quiet seconds, long before anybody takes over (`reconnect` and `seek` in `game.js`). A device that did take over but sits there alone keeps looking into the old room and goes back (`lookBack`). An old host without guests looks for the new room (`amIReplaced`).
+- Orders the host never confirmed are given again after reconnecting. The readings carry on too.
+- A device asks for the whole battle once at a time, and only the newest answer counts. Two answers at once used to cancel each other out for 8 seconds.
+- **Soldiers are drawn in small bites** (`bake` in `art.js`, `ahead` in `view.js`), while the phone is still connecting or in a menu.
 - A match against the computer opens a room through `shared/koehl-live.js`, so friends can drop in and take over a computer army. It can be paused until somebody does.
 
 ## Stage 1 results (2026-12-29)
@@ -73,7 +76,6 @@ Eight linked Chrome windows, the host and three guests on the phone-like link: 1
 ## Stage 2 results (2026-12-29)
 - Eight players, half Chrome and half Safari's engine, everybody giving orders, 10 minutes: 638 checks across all eight, 636 equal. The other 2 were the fault planted on purpose, repaired within 2 seconds.
 - Eight linked Chrome windows, four of them on phone-like connections, 4 minutes: 241 of 241 equal. Orders take 0.33 s when one end is on the phone-like link, 0.55 s when both are.
-- A connection that dies for 3, 7, 12 or 25 seconds: back in the same battle and army 3 to 8 seconds after it returns.
 - The host's phone locks: another device carries on after about 13 seconds.
 - Processor work with 8 armies on screen, slowed 6 times to act like an old phone: 2 ms a picture, 2.4 ms a battle step.
 - Not tested: a real iPhone, and this stage on a real cellular connection.
@@ -88,3 +90,9 @@ Computer against computer, Normal. A fair share is 50% of two, 25% of four, 12.5
 - For stage 4: with 8 armies the Iroquois hardly ever win. Making them less patient did not help. About 1 match in 100 between computers does not finish in 20 minutes.
 - Each nation in a match takes about 40 MB of graphics memory. Eight nations at once in stage 4 needs a look at phone memory.
 - Easy beat Normal in 24 of 96, Normal beat Hard in 37 of 96, Easy beat Hard in 22 of 96.
+
+## Stage 2, build 2 (2026-12-29), after Andrew's first try-out on phone and computer
+His readings: phone 60 pictures a second, computer 160, 39 of 39 checks equal, one order at 0.24 s. The phone was the host and changed networks twice: 13 s each time until both were together again, and orders the computer gave meanwhile were lost. Joining froze the phone for 2.5 s.
+- Changing networks, phone as host or as guest, on imitated links: together again 3 to 7 s after the network is back. With a 3 s gap, 6 to 8 s in all (20 of 20 runs), where it took 13.
+- Joining, slowed 4 times and without a graphics chip: longest standstill 1.1 s, was 12.4 s. On a real phone: not measured yet.
+- The readings now say which network the phone is on (Android only), how many orders were counted, and which build this is.

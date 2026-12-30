@@ -199,38 +199,47 @@
   const frames = (arms, pose) => pose === 'stand' && (arms === 'flag' || arms === 'drum') ? 6 : POSES[pose];   // flags wave and drums beat while standing
   const has = (arms, pose) => pose === 'fire' || pose === 'load' ? arms === 'musket' || arms === 'bow' || arms === 'guns' : pose === 'aim' ? arms !== 'horse' : pose === 'run' ? arms !== 'guns' : true;
   const SIDES = [0, 1, 2, 6, 7];   // the other three are these mirrored
-  function plan(nation) {   // everything on one sheet: a nation's soldiers, or (no nation) trees and bridges
-    const list = [], K = KITS[nation]; if (!nation) { for (let n = 0; n < 6; n++) list.push({ key: 'tree/' + n, F: tree(n), th: 0.6 }); list.push({ key: 'bridge/0', F: bridge(), th: 0 }, { key: 'bridge/1', F: bridge(), th: Math.PI / 2 }); const A = new Figure(); A.limb([-7, 0, 0], [6, 0, 0], 0.5, 0.5, C.bone, 5).limb([-8, 0, 0], [-4, 0, 0], 1, 0.6, C.white, 5).limb([6, 0, 0], [8.4, 0, 0], 0.8, 0.1, C.glass, 5); for (const s of SIDES) list.push({ key: 'arrow/' + s, F: A, th: s * TAU / 8 }); return list; }
-    for (const look in K) for (const pose in POSES) if (has(K[look].arms, pose)) for (let k = 0; k < frames(K[look].arms, pose); k++) { const F = figure(K[look], pose, k); for (const s of SIDES) list.push({ key: look + '/' + pose + '/' + k + '/' + s, F, th: s * TAU / 8 }); }
+  function* plan(nation) {   // everything on one sheet: a nation's soldiers, or (no nation) trees and bridges
+    const list = [], K = KITS[nation], add = (F, all) => { const v = new Float32Array(F.v); for (const [key, th] of all) list.push({ key, v, th }); };
+    if (!nation) {
+      for (let n = 0; n < 6; n++) { add(tree(n), [['tree/' + n, 0.6]]); yield; } add(bridge(), [['bridge/0', 0], ['bridge/1', Math.PI / 2]]); const A = new Figure(); A.limb([-7, 0, 0], [6, 0, 0], 0.5, 0.5, C.bone, 5).limb([-8, 0, 0], [-4, 0, 0], 1, 0.6, C.white, 5).limb([6, 0, 0], [8.4, 0, 0], 0.8, 0.1, C.glass, 5); add(A, SIDES.map(s => ['arrow/' + s, s * TAU / 8])); return list;
+    }
+    for (const look in K) for (const pose in POSES) if (has(K[look].arms, pose)) for (let k = 0; k < frames(K[look].arms, pose); k++) { add(figure(K[look], pose, k), SIDES.map(s => [look + '/' + pose + '/' + k + '/' + s, s * TAU / 8])); yield; }
     return list;
   }
-  const VS = 'attribute vec3 p;attribute vec3 n;attribute vec3 c;varying vec3 N;varying vec3 K;varying float H;void main(){gl_Position=vec4(p,1.);N=n;K=c;}';
+  /* turn.xy: which way it faces. turn.z: 1 = leaves, lit a little softer. place: where its corner is, and where that goes on the sheet */
+  const VS = `attribute vec3 p;attribute vec3 n;attribute vec3 c;uniform vec3 turn;uniform vec4 place;uniform float size;varying vec3 N;varying vec3 K;
+    vec3 tilt(vec3 a){vec2 q=vec2(a.x*turn.x-a.y*turn.y,a.x*turn.y+a.y*turn.x);return vec3(q.x,q.y*${SY}-a.z*${SZ},q.y*${SZ}+a.z*${SY});}
+    void main(){vec3 a=tilt(p);vec2 s=(a.xy-place.xy)*size+place.zw;gl_Position=vec4(s.x/1024.-1.,1.-s.y/1024.,-a.z/400.,1.);N=tilt(n)+vec3(0.,0.,turn.z);K=c;}`;
   const FS = 'precision highp float;varying vec3 N;varying vec3 K;void main(){vec3 n=normalize(N);float d=max(0.,dot(n,normalize(vec3(-.55,-.62,.56))));float r=smoothstep(.02,.55,n.z);gl_FragColor=vec4(min(vec3(1.),K*(.5+.68*d)*mix(.42,1.,r)),1.);}';
 
-  /* answers { canvas, at: {key: {u,v,w,h,ox,oy}}, size }. Sizes in the list are pixels at zoom 1 */
-  function sheet(nation, scale) {
-    const list = plan(nation), W = 2048, pad = 3;
-    for (const e of list) {   // turn, squash to the angled view, and measure
-      const c = Math.cos(e.th), s = Math.sin(e.th), v = e.F.v, soft = e.key[0] === 't' && e.key[1] === 'r' ? 1 : 0, o = new Float32Array(v.length); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
-      for (let i = 0; i < v.length; i += 9) {
-        const X = v[i] * c - v[i + 1] * s, Y = v[i] * s + v[i + 1] * c, Z = v[i + 2], nX = v[i + 3] * c - v[i + 4] * s, nY = v[i + 3] * s + v[i + 4] * c, nZ = v[i + 5], sx = X, sy = Y * SY - Z * SZ;
-        o[i] = sx; o[i + 1] = sy; o[i + 2] = Y * SZ + Z * SY; o[i + 3] = nX; o[i + 4] = nY * SY - nZ * SZ; o[i + 5] = nY * SZ + nZ * SY + soft; o[i + 6] = v[i + 6]; o[i + 7] = v[i + 7]; o[i + 8] = v[i + 8];
-        if (sx < x0) x0 = sx; if (sx > x1) x1 = sx; if (sy < y0) y0 = sy; if (sy > y1) y1 = sy;
-      }
-      e.o = o; e.x0 = x0 - 0.5; e.y0 = y0 - 0.5; e.w = Math.ceil((x1 - x0 + 1) * scale); e.h = Math.ceil((y1 - y0 + 1) * scale);
+  /* Answers { canvas, at: {key: {x,y,w,h,ox,oy}}, size }. Sizes in the list are pixels at zoom 1. A nation is a lot of work for a
+   * phone, so this stops after every little bit (yield, 'wait' = nothing to do right now) and can be carried on later. sheet() does all of it in one go. */
+  function sheet(nation, scale) { const b = bake(nation, scale); let r; do r = b.next(); while (!r.done); return r.value; }
+  function* bake(nation, scale) {
+    const list = yield* plan(nation), W = 2048, H = 2048, pad = 3;
+    for (const e of list) {   // measure it from the angled view
+      const c = Math.cos(e.th), s = Math.sin(e.th), v = e.v; let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+      for (let i = 0; i < v.length; i += 9) { const x = v[i] * c - v[i + 1] * s, y = (v[i] * s + v[i + 1] * c) * SY - v[i + 2] * SZ; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+      e.x0 = x0 - 0.5; e.y0 = y0 - 0.5; e.lw = x1 - x0 + 1; e.lh = y1 - y0 + 1; yield;
     }
-    list.sort((a, b) => b.h - a.h); let x = pad, y = pad, row = 0; for (const e of list) { if (x + e.w + pad > W) { x = pad; y += row + pad; row = 0; } e.x = x; e.y = y; x += e.w + pad; row = Math.max(row, e.h); }
-    const need = y + row + (nation ? 4 : 260); if (need > 2048 && scale > 0.8) return sheet(nation, scale * 0.94); const H = 2048, cv = document.createElement('canvas');   // too much for one sheet? A little smaller, then
-    cv.width = W; cv.height = H;
-    const gl = cv.getContext('webgl', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); if (!gl) throw new Error('no-webgl');
-    const pr = gl.createProgram(); for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(pr, sh); } gl.linkProgram(pr); gl.useProgram(pr);
+    for (const order = [...list]; ; scale *= 0.94) {   // too much for one sheet? A little smaller, then
+      let x = pad, y = pad, row = 0; for (const e of list) { e.w = Math.ceil(e.lw * scale); e.h = Math.ceil(e.lh * scale); } order.sort((a, b) => b.h - a.h);
+      for (const e of order) { if (x + e.w + pad > W) { x = pad; y += row + pad; row = 0; } e.x = x; e.y = y; x += e.w + pad; row = Math.max(row, e.h); } if (y + row + (nation ? 4 : 260) <= H || scale <= 0.8) break;
+    }
+    const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+    const gl = cv.getContext('webgl2', { antialias: true, alpha: true, premultipliedAlpha: true, preserveDrawingBuffer: true }); if (!gl) throw new Error('no-webgl'); const lose = gl.getExtension('WEBGL_lose_context');
+    const pr = gl.createProgram(); for (const [t, src] of [[gl.VERTEX_SHADER, VS], [gl.FRAGMENT_SHADER, FS]]) { const sh = gl.createShader(t); gl.shaderSource(sh, src); gl.compileShader(sh); gl.attachShader(pr, sh); } gl.linkProgram(pr); gl.useProgram(pr); const [turn, place, size] = ['turn', 'place', 'size'].map(n => gl.getUniformLocation(pr, n));
     gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer()); ['p', 'n', 'c'].forEach((n, i) => { const l = gl.getAttribLocation(pr, n); gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 36, i * 12); });
-    gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); const at = {};
-    for (const e of list) {
-      const o = e.o; for (let i = 0; i < o.length; i += 9) { o[i] = ((o[i] - e.x0) * scale + e.x) / W * 2 - 1; o[i + 1] = 1 - ((o[i + 1] - e.y0) * scale + e.y) / H * 2; o[i + 2] = -o[i + 2] / 400; }
-      gl.bufferData(gl.ARRAY_BUFFER, o, gl.STREAM_DRAW); gl.drawArrays(gl.TRIANGLES, 0, o.length / 9); at[e.key] = { x: e.x, y: e.y, w: e.w, h: e.h, ox: e.x0, oy: e.y0, lw: e.w / scale, lh: e.h / scale }; e.o = null;
-    }
-    const out = document.createElement('canvas'); out.width = W; out.height = H; const g = out.getContext('2d'); g.drawImage(cv, 0, 0); const lose = gl.getExtension('WEBGL_lose_context'); if (lose) lose.loseContext();
+    gl.viewport(0, 0, W, H); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.uniform1f(size, scale); const at = {}, out = document.createElement('canvas'), g = out.getContext('2d'); let on = null;
+    try {
+      for (const e of list) {
+        if (e.v !== on) { on = e.v; yield; gl.bufferData(gl.ARRAY_BUFFER, on, gl.STREAM_DRAW); }
+        gl.uniform3f(turn, Math.cos(e.th), Math.sin(e.th), e.key.startsWith('tr') ? 1 : 0); gl.uniform4f(place, e.x0, e.y0, e.x, e.y); gl.drawArrays(gl.TRIANGLES, 0, on.length / 9); at[e.key] = { x: e.x, y: e.y, w: e.w, h: e.h, ox: e.x0, oy: e.y0, lw: e.w / scale, lh: e.h / scale }; e.v = null;
+      }
+      const sent = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); for (let i = 0; i < 300 && gl.getSyncParameter(sent, gl.SYNC_STATUS) !== gl.SIGNALED; i++) yield 'wait';   // the graphics chip is still busy: come back later
+      out.width = W; out.height = H; g.drawImage(cv, 0, 0);
+    } finally { if (lose) lose.loseContext(); }
     if (nation) return { canvas: out, at, W, H, scale };
     /* soft things: smoke, muzzle flash, shadow, grass tufts */
     let ex = pad; const ey = H - 256; const put = (key, w, h, lw, lh, ox, oy, f) => { g.save(); g.translate(ex, ey); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(g); g.restore(); at[key] = { x: ex, y: ey, w, h, ox, oy, lw, lh }; ex += w + pad; };
@@ -278,5 +287,5 @@
     return { canvas: cv, image: im, river };
   }
 
-  root.FSArt = { sheet, detail, ground, frames, has, KITS, POSES, SIDES, SY, SZ };
+  root.FSArt = { sheet, bake, detail, ground, frames, has, KITS, POSES, SIDES, SY, SZ };
 })(typeof self !== 'undefined' ? self : this);
