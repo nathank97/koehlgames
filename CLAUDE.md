@@ -10,7 +10,8 @@ A static website (no build step) plus one small service for stats, on Vercel: ht
 - `2050/` — the one game with a build step (Next.js). It has its own Vercel project, `koehlgames-2050`, and the `rewrites` in the main `vercel.json` show it at `/2050`. Read `2050/NOTES.md` before touching it. It keeps the Supremacy name and rulebook on Nathan's decision (2026-12-30); that exception covers this game only. It keeps its games in the stats database, in its own tables (`live_2050`, `test_2050`). It doesn't use the shared online play, joining or stats yet.
 - `shared/koehl-stats.js` + `api/stats.js` + `stats/index.html` — stats for every game, kept per device (see Stats below).
 - `shared/koehl-live.js` — who is playing right now, and joining their match (see Joining below). Every online game uses it.
-- `shared/koehl-room.js` (+ `shared/peerjs.min.js`) — online play for all games. Changing it affects every game: test at least Grub Wars and Tic-Tac-Toe online after any change.
+- `shared/koehl-room.js` (+ `shared/peerjs.min.js`) — online play for all games. Changing it affects every game: test at least Grub Wars and Tic-Tac-Toe online after any change. Propwash, Snow Day Showdown and Wings of Fury each run their own copy (`<id>/room.js`), so make a fix in all four and test those three too.
+- `shared/koehl-relay.js` + `api/relay.js` — the relay, for Wi-Fi that keeps devices apart (see The relay below).
 
 ## Adding a game
 1. Folder name = game id: lowercase letters, digits, hyphens (e.g. `space-race`). Put the game at `<id>/index.html`.
@@ -39,6 +40,13 @@ On this site `claude.use('room')` shows a "Play online" panel (Host / Join code 
 Supported: `emit, on, presence, peers, onPeers, connected, onConnection, join, leave`. Every other capability (`db`, `user`, `sample`, …) resolves `null` here — the game must still work without them.
 Games that need their own lobby can call `KoehlRoom.connect('host'|'guest', CODE, '<id>')` directly (see Grub Wars).
 Topology: the host relays everything; when the same game state matters, let one side (usually the host or whoever made the last move) send the full state and give it a version number so late or repeated messages are ignored. When someone joins late, re-send the current state from `onPeers` `joined`.
+
+### The relay
+Players connect directly when they can. On networks that keep devices apart (schools, hotels, guest Wi-Fi) the browser falls back on a relay, Cloudflare's TURN service. Games don't have to do anything: all four copies of the room code load `shared/koehl-relay.js`.
+- Vercel holds the key, `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Without them `/api/relay` gives an empty list and games connect as they did before.
+- A page may set its own servers in `window.__PEER_OPTS`. The relay is added to that list, so don't put a TURN server or a password in a page.
+- To prove the relay works, set `window.__PEER_OPTS = { config: { iceTransportPolicy: 'relay', iceServers: [] } }` on both sides before the room script. They can then only connect through it.
+- Cloudflare is free up to 1,000 GB a month, then $0.05 a GB, with no spending limit. If strangers misuse it, delete the key in Cloudflare: no new passwords can be made then, the old ones run out within 4 hours, and direct play goes on.
 
 ## Joining — nobody should be stuck playing the computer alone
 Nathan's rule: when somebody is already playing, everyone else sees it on the home page and on every game's menu, and can join with one tap. This covers matches against the computer too. `shared/koehl-live.js` has the full instructions at the top. In short:
@@ -77,4 +85,4 @@ window.KoehlStats?.match({ result: 'win', rivals: 2, mode: 'ffa', stats: { kills
 ## Ground rules
 - Original characters and art only: no copyrighted characters, logos or names from existing games.
 - Test before pushing: open the page, play a round, and for online games test host + join in two browser windows.
-- Keep secrets out of the repo. The only key is the stats database, and Vercel holds it (`DATABASE_URL`).
+- Keep secrets out of the repo. The only keys are the stats database (`DATABASE_URL`) and the relay (`TURN_KEY_ID`, `TURN_KEY_API_TOKEN`), and Vercel holds them.
