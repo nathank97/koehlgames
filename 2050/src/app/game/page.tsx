@@ -137,7 +137,7 @@ export default function GamePage() {
   const fetchState = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch("/api/game/state", {
+      const res = await fetch("/2050/api/game/state", {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) {
@@ -169,7 +169,7 @@ export default function GamePage() {
     setActionLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/game/action", {
+      const res = await fetch("/2050/api/game/action", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -192,7 +192,7 @@ export default function GamePage() {
     setActionLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/game/start", {
+      const res = await fetch("/2050/api/game/start", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",

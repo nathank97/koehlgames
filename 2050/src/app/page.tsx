@@ -17,7 +17,7 @@ export default function Home() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/lobby/create", {
+      const res = await fetch("/2050/api/lobby/create", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: name.trim() }),
@@ -41,7 +41,7 @@ export default function Home() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/dev/quickstart", {
+      const res = await fetch("/2050/api/dev/quickstart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ displayName: name.trim() || "Dev Player" }),
@@ -65,7 +65,7 @@ export default function Home() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/lobby/join", {
+      const res = await fetch("/2050/api/lobby/join", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -172,6 +172,10 @@ export default function Home() {
             {loading ? "..." : "⚡ Dev: Solo Game (vs Bot)"}
           </button>
         )}
+
+        {/* The hub is outside this app, so this is a plain link and not a Next.js <Link>. */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
+        <a href="/" className="block text-center text-xs text-zinc-500 hover:text-zinc-300">← All Koehl Games</a>
       </div>
     </div>
   );
