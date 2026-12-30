@@ -105,7 +105,12 @@ Andrew's readings: orders 0.13 s on both devices, 60 and 232 pictures a second, 
 - Also fixed: after a quick change a phone could come back to a different army.
 
 ## Stage 2, build 4 (2026-12-30)
-Andrew's laptop could not join the phone at all. The phone saw three tries of about 40 seconds, and no route between the two was ever found. Build 3 changed nothing about how connections are opened, so the reason is not known yet. What build 4 does about it:
+Andrew's laptop could not join the phone at all. The phone saw three tries of about 40 seconds, and no route between the two was ever found. What build 4 did about it:
 - `index.html` gives the shared room two servers that tell a device how others can reach it (Google and Cloudflare). The shared room has only Google's. Both relays are PeerJS's public ones. Whether those still work could not be checked from here.
 - A failed join says what to try, and the start screen can copy test readings. `tries` in the readings shows for every try what kinds of addresses each side had (`host` same network, `srflx` found from outside, `relay` through a helper), never the addresses themselves, and `sameNetwork`.
-- If the readings show that no direct route is possible, a relay of our own is needed. That means a small file in `api/` handing out short-lived passwords, so it is Nathan's call.
+
+**What it was** (readings from build 4): the Wi-Fi he was on keeps its devices apart. Both had `srflx` addresses and `sameNetwork: true`, and no try got through. It worked within 8 s when the phone went to cellular, failed again when it went back to that Wi-Fi, and worked 3 s after the next switch to cellular. 136 of 136 checks equal, orders 0.16 and 0.24 s, no freeze.
+
+**There is no working relay.** Not one try on either device got a `relay` address: both of PeerJS's public relays answered with error 701 (cannot be reached), on that Wi-Fi and on cellular. So on any network like this, no online game on the hub can connect two devices. That needs a relay of our own, with a small file in `api/` that hands out short-lived passwords. It is Nathan's call; Andrew has the message for him.
+
+Build 5: a failed join on such a network now says to switch one device to cellular.
