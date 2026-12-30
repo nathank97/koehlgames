@@ -58,7 +58,7 @@ test('the all-games board keeps each game apart, and every number adds up', asyn
 });
 test('a time faster than the game allows is refused', async () => {
   const a = device(), run = time => a.call('', { match: { id: crypto.randomUUID(), game: 'million-dollar-run', result: 'done', stats: { time } } }).then(r => r.status);
-  assert.equal(await run(1000), 400); assert.equal(await run(139999), 400); assert.equal(await run(140000), 200); assert.equal((await a.board('game=million-dollar-run'))[0].time, 140000);
+  assert.equal(await run(1000), 400); assert.equal(await run(129999), 400); assert.equal(await run(130000), 200); assert.equal((await a.board('game=million-dollar-run'))[0].time, 130000);
   const b = device(); assert.equal((await b.win('tic-tac-toe', { result: 'done', stats: { time: 5000 } })).status, 200); // games without a limit are not affected
 });
 test('one recording per game: the fastest run, from the device that drove it', async () => {
