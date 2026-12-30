@@ -1,39 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { validateAction, applyAction } from "@/engine";
 import type { GameAction } from "@/engine";
-import { getGame, setGame, getSession } from "@/lib/store";
-import { runBotActions } from "@/lib/bot";
+import { getStore } from "@/lib/store";
+import { playMove, seatToken } from "@/lib/play";
 
 export async function POST(req: NextRequest) {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
+  const token = seatToken(req);
   if (!token) {
     return NextResponse.json({ error: "Missing authorization token" }, { status: 401 });
   }
 
-  const session = getSession(token);
-  if (!session) {
-    return NextResponse.json({ error: "Invalid session" }, { status: 401 });
-  }
-
-  const state = getGame(session.gameId);
-  if (!state) {
-    return NextResponse.json({ error: "Game not found" }, { status: 404 });
-  }
-
   const body = await req.json();
-  const action = { ...body, playerId: session.playerId } as GameAction;
-
-  const validation = validateAction(state, action);
-  if (!validation.ok) {
-    return NextResponse.json({ error: validation.error }, { status: 400 });
-  }
-
-  const result = applyAction(state, action);
-  const finalState = runBotActions(result.newState);
-  setGame(session.gameId, finalState);
-
-  return NextResponse.json({
-    ok: true,
-    events: result.events,
-  });
+  const { status, ...result } = await playMove(getStore(), token, (_, playerId) => ({ ...body, playerId }) as GameAction);
+  return NextResponse.json({ ok: status === 200, ...result }, { status });
 }

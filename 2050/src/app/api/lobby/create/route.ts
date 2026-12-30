@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { createGameState, addPlayerToGame } from "@/engine";
-import { setGame, setSession, setInviteToken } from "@/lib/store";
+import { getStore } from "@/lib/store";
 import { generateId, generateToken } from "@/lib/tokens";
 
 export async function POST(req: Request) {
@@ -23,9 +23,7 @@ export async function POST(req: Request) {
   let state = createGameState(gameId, variant, Math.min(maxPlayers, 8));
   state = addPlayerToGame(state, playerId, displayName.trim());
 
-  setGame(gameId, state);
-  setInviteToken(gameId, inviteToken);
-  setSession(playerToken, { gameId, playerId, displayName: displayName.trim() });
+  await getStore().createGame(state, inviteToken, { token: playerToken, playerId });
 
   return NextResponse.json({
     gameId,

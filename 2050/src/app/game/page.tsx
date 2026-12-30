@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo } from "react";
+import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
 import MapView from "./MapView";
 import mapData from "../../../rules/map.json";
+import { dropSeat } from "@/lib/seat";
 
 interface CardDef {
   name: string;
@@ -121,6 +122,18 @@ const SUPERPOWER_COLORS: Record<string, string> = {
   japan: "text-lime-400",
 };
 
+const LOAD_ERROR = "Can't reach the game right now. Still trying.";
+const IDLE = 10 * 60 * 1000;
+
+function PausedNote({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <p className="fixed inset-x-0 top-0 z-50 bg-amber-500 py-2 text-center text-sm font-semibold text-zinc-950">
+      Paused. Tap or move the mouse to see new moves.
+    </p>
+  );
+}
+
 export default function GamePage() {
   const router = useRouter();
   const [game, setGame] = useState<GameView | null>(null);
@@ -134,23 +147,31 @@ export default function GamePage() {
 
   const token = typeof window !== "undefined" ? sessionStorage.getItem("playerToken") : null;
 
+  const version = useRef(0); // of the game on screen; the server only sends a newer one
+  const [paused, setPaused] = useState(false);
+
   const fetchState = useCallback(async () => {
     if (!token) return;
     try {
-      const res = await fetch("/2050/api/game/state", {
+      const res = await fetch(`/2050/api/game/state?v=${version.current}`, {
         headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store",
       });
       if (!res.ok) {
         if (res.status === 401) {
+          dropSeat(token);
           router.push("/");
           return;
         }
-        throw new Error("Failed to load game");
+        throw new Error();
       }
       const data = await res.json();
+      setError((e) => (e === LOAD_ERROR ? "" : e));
+      if (data.unchanged || data.version < version.current) return;
+      version.current = data.version;
       setGame(data);
-    } catch (e) {
-      setError((e as Error).message);
+    } catch {
+      setError(LOAD_ERROR);
     }
   }, [token, router]);
 
@@ -159,9 +180,34 @@ export default function GamePage() {
       router.push("/");
       return;
     }
-    fetchState();
-    const interval = setInterval(fetchState, 3000);
-    return () => clearInterval(interval);
+    // A hidden tab, or one nobody has touched for a while, stops asking, so the free database can sleep.
+    let touched = Date.now();
+    const asleep = () => document.hidden || Date.now() - touched > IDLE;
+    const look = () => {
+      touched = Date.now();
+      setPaused(false);
+      fetchState();
+    };
+    const onTouch = () => {
+      if (asleep()) look();
+      else touched = Date.now();
+    };
+    const onVisible = () => {
+      if (!document.hidden) look();
+    };
+    look();
+    const interval = setInterval(() => {
+      if (asleep()) setPaused(true);
+      else fetchState();
+    }, 3000);
+    const touches = ["pointerdown", "pointermove", "touchstart", "keydown", "wheel"];
+    touches.forEach((t) => addEventListener(t, onTouch, { capture: true, passive: true }));
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(interval);
+      touches.forEach((t) => removeEventListener(t, onTouch, { capture: true }));
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [token, router, fetchState]);
 
   async function doAction(body: Record<string, unknown>) {
@@ -341,7 +387,7 @@ export default function GamePage() {
   if (!game || !me) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-zinc-500">Loading game...</p>
+        <p className="text-zinc-500">{error || "Loading game..."}</p>
       </div>
     );
   }
@@ -351,6 +397,7 @@ export default function GamePage() {
     const inviteToken = typeof window !== "undefined" ? sessionStorage.getItem("inviteToken") : "";
     return (
       <div className="flex min-h-screen items-center justify-center p-4">
+        <PausedNote show={paused} />
         <div className="w-full max-w-lg space-y-6">
           <div className="text-center">
             <h1 className="text-3xl font-bold text-amber-400">Game Lobby</h1>
@@ -415,6 +462,7 @@ export default function GamePage() {
   // ── GAME VIEW ──
   return (
     <div className="h-screen flex flex-col overflow-hidden">
+      <PausedNote show={paused} />
       {/* Top bar */}
       <header className="flex-shrink-0 border-b border-zinc-800 px-3 py-1.5 bg-zinc-900/80 flex items-center gap-3 flex-wrap">
         <div className="flex items-center gap-3">

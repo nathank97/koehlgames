@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createGameState, addPlayerToGame, validateAction, applyAction } from "@/engine";
 import type { StartGameAction } from "@/engine";
-import { setGame, setSession, setInviteToken } from "@/lib/store";
+import { getStore } from "@/lib/store";
 import { generateId, generateToken } from "@/lib/tokens";
 import { runBotActions } from "@/lib/bot";
 
@@ -29,10 +29,6 @@ export async function POST(req: Request) {
   state.players[playerId].superpower = "usa";
   state.players[botId].superpower = "russia";
 
-  setGame(gameId, state);
-  setInviteToken(gameId, inviteToken);
-  setSession(playerToken, { gameId, playerId, displayName: displayName.trim() || "Dev Player" });
-
   // Start game
   const startAction: StartGameAction = { type: "START_GAME", playerId };
   const validation = validateAction(state, startAction);
@@ -44,7 +40,7 @@ export async function POST(req: Request) {
 
   // Run bot deployment + any other immediate bot actions
   state = runBotActions(state);
-  setGame(gameId, state);
+  await getStore().createGame(state, inviteToken, { token: playerToken, playerId });
 
   return NextResponse.json({ gameId, playerId, playerToken });
 }

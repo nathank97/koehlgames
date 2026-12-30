@@ -1,24 +1,25 @@
 import { NextRequest, NextResponse } from "next/server";
 import { sanitizeState } from "@/engine";
-import { getGame, getSession } from "@/lib/store";
+import { getStore } from "@/lib/store";
+import { seatToken } from "@/lib/play";
 
 export async function GET(req: NextRequest) {
-  const token = req.headers.get("authorization")?.replace("Bearer ", "");
+  const token = seatToken(req);
   if (!token) {
     return NextResponse.json({ error: "Missing authorization token" }, { status: 401 });
   }
 
-  const session = getSession(token);
-  if (!session) {
+  // ?v= is the version the page already shows. When nothing has changed since, there is nothing to send.
+  const seat = await getStore().getSeat(token, Number.parseInt(req.nextUrl.searchParams.get("v") ?? "", 10) || 0);
+  if (!seat) {
     return NextResponse.json({ error: "Invalid session" }, { status: 401 });
   }
-
-  const state = getGame(session.gameId);
+  const { state, playerId, version } = seat;
   if (!state) {
-    return NextResponse.json({ error: "Game not found" }, { status: 404 });
+    return NextResponse.json({ unchanged: true });
   }
 
-  const sanitized = sanitizeState(state, session.playerId);
+  const sanitized = sanitizeState(state, playerId);
 
   // Also include card definitions for the client to render names
   const cardDefs: Record<string, { name: string; type: string; resourceType?: string; territory?: string; superpower?: string }> = {};
@@ -39,6 +40,7 @@ export async function GET(req: NextRequest) {
   return NextResponse.json({
     ...sanitized,
     cardDefs,
-    yourPlayerId: session.playerId,
+    version,
+    yourPlayerId: playerId,
   });
 }

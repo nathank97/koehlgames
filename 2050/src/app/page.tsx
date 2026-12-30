@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
+import { parseSeats, readSeats, takeSeat } from "@/lib/seat";
+
+const noChanges = () => () => {};
 
 export default function Home() {
   const router = useRouter();
@@ -11,6 +14,8 @@ export default function Home() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [tab, setTab] = useState<"create" | "join">("create");
+  const savedSeats = useSyncExternalStore(noChanges, readSeats, () => null);
+  const seats = useMemo(() => parseSeats(savedSeats), [savedSeats]);
 
   async function handleCreate() {
     if (!name.trim()) return setError("Enter your name");
@@ -24,11 +29,7 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      // Save session to sessionStorage
-      sessionStorage.setItem("playerToken", data.playerToken);
-      sessionStorage.setItem("gameId", data.gameId);
-      sessionStorage.setItem("playerId", data.playerId);
-      sessionStorage.setItem("inviteToken", data.inviteToken);
+      takeSeat({ ...data, name: name.trim(), at: Date.now() });
       router.push("/game");
     } catch (e) {
       setError((e as Error).message);
@@ -48,9 +49,7 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      sessionStorage.setItem("playerToken", data.playerToken);
-      sessionStorage.setItem("gameId", data.gameId);
-      sessionStorage.setItem("playerId", data.playerId);
+      takeSeat({ ...data, name: name.trim() || "Dev Player", at: Date.now() });
       router.push("/game");
     } catch (e) {
       setError((e as Error).message);
@@ -76,9 +75,7 @@ export default function Home() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      sessionStorage.setItem("playerToken", data.playerToken);
-      sessionStorage.setItem("gameId", data.gameId);
-      sessionStorage.setItem("playerId", data.playerId);
+      takeSeat({ ...data, name: name.trim(), at: Date.now() });
       router.push("/game");
     } catch (e) {
       setError((e as Error).message);
@@ -94,6 +91,19 @@ export default function Home() {
           <h1 className="text-4xl font-bold tracking-tight text-amber-400">2050</h1>
           <p className="mt-1 text-sm text-zinc-500">Supremacy Online</p>
         </div>
+
+        {seats.map((seat) => (
+          <button
+            key={seat.playerToken}
+            onClick={() => {
+              takeSeat(seat);
+              router.push("/game");
+            }}
+            className="w-full rounded border border-amber-500 text-amber-400 hover:bg-amber-500/10 py-2.5 text-sm font-medium transition-colors"
+          >
+            Back to my game as {seat.name} ({new Date(seat.at).toLocaleDateString()})
+          </button>
+        ))}
 
         {/* Tabs */}
         <div className="flex border-b border-zinc-800">
