@@ -8,13 +8,21 @@ const game = new URLSearchParams(location.search).get('game');
 if (game && /^[a-z0-9-]+$/.test(game)) {
   document.body.innerHTML = `<iframe title="Player 1" src="/${game}/"></iframe> <iframe title="Player 2" src="/${game}/"></iframe>`;
 } else {
-  document.body.innerHTML = '<h1>Online play check</h1><p id="r"></p><table><thead><tr><th>Room code<th>Connection<th>Result<th>Path<th>Time to join</thead><tbody></tbody></table><p id="d">Running</p>';
+  document.body.innerHTML = '<h1>Online play check</h1><p id="r"></p><p id="b"></p><table><thead><tr><th>Room code<th>Connection<th>Result<th>Path<th>Time to join</thead><tbody></tbody></table><p id="d">Running</p>';
   const COPIES = ['shared/koehl-room.js', 'propwash/room.js', 'snow-day-showdown/room.js', 'wings-of-fury/room.js'], pause = ms => new Promise(r => setTimeout(r, ms));
   const player = (src, only) => new Promise(done => {
     const f = document.createElement('iframe'); f.className = 'x'; f.title = 'player';
     f.srcdoc = `<script>window.__PEER_OPTS=${only ? "{config:{iceTransportPolicy:'relay',iceServers:[]}}" : 'undefined'};window.PCS=[];RTCPeerConnection=class extends RTCPeerConnection{constructor(...a){super(...a);PCS.push(this)}}<\/script><script src="/${src}"><\/script>`;
     f.onload = () => done(f); document.body.append(f);
   });
+  // Two bare connections inside this page, none of our code. On some computers and networks even that is blocked
+  async function direct() {
+    const a = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }), b = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }), ch = a.createDataChannel('x');
+    const all = p => Promise.race([new Promise(r => { p.onicegatheringstatechange = () => p.iceGatheringState === 'complete' && r(); }), pause(4000)]);
+    await a.setLocalDescription(); await all(a); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await all(b); await a.setRemoteDescription(b.localDescription);
+    for (let i = 0; i < 80 && ch.readyState !== 'open'; i++) await pause(100);
+    const ok = ch.readyState === 'open'; a.close(); b.close(); return ok;
+  }
   async function path(f) {
     for (const pc of f.contentWindow.PCS) {
       if (pc.connectionState !== 'connected') continue;
@@ -37,6 +45,7 @@ if (game && /^[a-z0-9-]+$/.test(game)) {
   (async () => {
     const servers = await fetch('/api/relay', { method: 'POST' }).then(r => r.json()).then(d => d.iceServers.length, () => -1);
     document.getElementById('r').textContent = servers > 0 ? 'The relay is on.' : servers ? 'The relay service did not answer.' : 'The relay is off (no key), so the relay-only rows cannot connect.';
+    document.getElementById('b').textContent = await direct().catch(() => false) ? 'This browser can connect to itself directly.' : 'This computer or its network keeps devices apart, so here "as usual" needs the relay too.';
     for (const only of [false, true]) for (const src of COPIES) { const tr = document.querySelector('tbody').insertRow(); for (const x of [src, only ? 'relay only' : 'as usual', ...await run(src, only)]) tr.insertCell().textContent = x; }
     document.getElementById('d').textContent = 'Finished';
   })();
