@@ -9,6 +9,10 @@
       "destination": "https://koehlgames-2050.vercel.app/2050"
     },
     {
+      "source": "/2050/",
+      "destination": "https://koehlgames-2050.vercel.app/2050"
+    },
+    {
       "source": "/2050/:path*",
       "destination": "https://koehlgames-2050.vercel.app/2050/:path*"
     }
