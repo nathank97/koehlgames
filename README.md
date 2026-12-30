@@ -9,6 +9,7 @@ Live site: https://koehlgames.vercel.app — every push to `main` goes live in a
 | `index.html` | Home page. Builds the game list from `games.json`, plus a "Got a room code?" box. |
 | `games.json` | The list of games. Add one entry per game. |
 | `<game-id>/index.html` | One folder per game. The folder name is the game's id and its web address. |
+| `2050/` | The 2050 board game. Built differently from the rest (Next.js), so it has its own Vercel project, `koehlgames-2050`, shown at `/2050`. |
 | `shared/koehl-room.js` | Online play for every game (host a room, join by code or invite link). |
 | `shared/koehl-live.js` | Shows who is playing right now and lets you join them, even if they are playing the computer. |
 | `shared/koehl-stats.js` | Asks each device for a name once and saves every finished match. |
@@ -35,3 +36,4 @@ By hand:
 - 2026-12-03: No Supabase (would add ~$10/month on the CRK account). Peer-to-peer instead.
 - 2026-12-26: Stats for every game, kept per device, on Neon's Free plan (no card, so no bill). Replaces the Supabase idea. It also keeps best times for racing games, so no second database (Upstash was considered) is needed. Players name their device once. No sign-ins or PINs: a player with two devices has two entries.
 - 2026-12-28: Anyone on the site can see who is playing and join with one tap, in every online game, including matches against the computer. Uses the stats database for the list and the same direct connections for play, so still no cost.
+- 2026-12-30: 2050 moved in from its own repo with its full history. It runs as a second Vercel project from this same repo, so the other games keep no build step.

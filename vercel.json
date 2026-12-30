@@ -2,5 +2,15 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "github": {
     "silent": true
-  }
+  },
+  "rewrites": [
+    {
+      "source": "/2050",
+      "destination": "https://koehlgames-2050.vercel.app/2050"
+    },
+    {
+      "source": "/2050/:path*",
+      "destination": "https://koehlgames-2050.vercel.app/2050/:path*"
+    }
+  ]
 }

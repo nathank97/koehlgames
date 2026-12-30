@@ -72,5 +72,15 @@
     "by": "Andrew",
     "added": "2026-12-26",
     "minTime": 130000
+  },
+  {
+    "id": "2050",
+    "name": "2050 Supremacy",
+    "description": "World-power strategy board game: salaries, trade, combat, research and building. Still being built, so a game can't be finished yet. The host shares a game ID and invite code from inside the game.",
+    "players": "2–7",
+    "online": false,
+    "joinHash": "#room-",
+    "by": "Nathan",
+    "added": "2026-12-30"
   }
 ]

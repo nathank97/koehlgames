@@ -7,6 +7,7 @@ A static website (no build step) plus one small service for stats, on Vercel: ht
 - `index.html` — hub home page; reads `games.json`. Don't hard-code games into it.
 - `games.json` — one entry per game (see format below).
 - `<game-id>/index.html` — each game, one folder, preferably one self-contained HTML file (inline CSS/JS).
+- `2050/` — the one game with a build step (Next.js). It has its own Vercel project, `koehlgames-2050`, and the `rewrites` in the main `vercel.json` show it at `/2050`. Read `2050/NOTES.md` before touching it. It keeps the Supremacy name and rulebook on Nathan's decision (2026-12-30); that exception covers this game only. It doesn't use the shared online play, joining or stats yet.
 - `shared/koehl-stats.js` + `api/stats.js` + `stats/index.html` — stats for every game, kept per device (see Stats below).
 - `shared/koehl-live.js` — who is playing right now, and joining their match (see Joining below). Every online game uses it.
 - `shared/koehl-room.js` (+ `shared/peerjs.min.js`) — online play for all games. Changing it affects every game: test at least Grub Wars and Tic-Tac-Toe online after any change.
