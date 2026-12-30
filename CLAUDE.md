@@ -43,7 +43,7 @@ Topology: the host relays everything; when the same game state matters, let one 
 
 ### The relay
 Players connect directly when they can. On networks that keep devices apart (schools, hotels, guest Wi-Fi) the browser falls back on a relay, Cloudflare's TURN service. Games don't have to do anything: all four copies of the room code load `shared/koehl-relay.js`.
-- Vercel holds the key, `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`. Without them `/api/relay` gives an empty list and games connect as they did before.
+- Vercel holds the key, `TURN_KEY_ID` and `TURN_KEY_API_TOKEN`, for the live site and test versions both. Without them `/api/relay` gives an empty list and games connect as they did before.
 - A page may set its own servers in `window.__PEER_OPTS`. The relay is added to that list, so don't put a TURN server or a password in a page.
 - To check it, open `/tests/online.html` on a test version or the live site. It plays both sides for all four copies of the room code, once as usual and once through the relay only. `?game=grub-wars` shows two of a game side by side.
 - Cloudflare is free up to 1,000 GB a month, then $0.05 a GB, with no spending limit. If strangers misuse it, delete the key in Cloudflare: no new passwords can be made then, the old ones run out within 4 hours, and direct play goes on.
