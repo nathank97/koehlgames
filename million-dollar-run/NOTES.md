@@ -2,7 +2,7 @@
 
 3D time trial by Andrew, on three real roads. One HTML file (`index.html`), the 3D engine (`three.module.min.js`, three.js 0.170, MIT, same copy as Propwash), one road file per track, and `tracks.js`, which holds everything that differs from track to track. No build step, no accounts, no keys.
 
-## Tracks (Needles Highway and Going-to-the-Sun Road added 2026-12-31, asked for by Nathan)
+## Tracks (Needles Highway and Going-to-the-Sun Road added 2026-12-30, asked for by Nathan)
 | Track | Road file | Length | Robot driver, typical | Refused under |
 |---|---|---|---|---|
 | Million Dollar Highway, US 550 | `road.js` | 3.62 mi | 2:32 | 2:10 |
@@ -17,7 +17,7 @@
 - Picking a track reloads the page (`?track=needles`, `sun` or `red`), because only one road is held at a time.
 - New track: write a settings file next to `tools/roads/sun.py`, run `python3 build.py <name> <work folder> ../../<name>.js` there, then add it to `tracks.js` and to `tracks` in `games.json`. The builder downloads the map and elevation itself and takes about 2 minutes.
 - **Changing a road's shape makes its old times unfair**: change `best` in `tracks.js` and tell Nathan.
-- Racer profiles: tap a name on a leaderboard. The numbers come from `/api/stats?game=million-dollar-run&racer=<device>`. Devices with the same name are shown as one racer. A restart, or leaving a run for the menu, is saved as `quit` with the clock at that moment (`gaveUp`). The first second does not count, and closing the page is not counted. Restarts were not saved before 2026-12-31.
+- Racer profiles: tap a name on a leaderboard. The numbers come from `/api/stats?game=million-dollar-run&racer=<device>`. Devices with the same name are shown as one racer. A restart, or leaving a run for the menu, is saved as `quit` with the clock at that moment (`gaveUp`). The first second does not count, and closing the page is not counted. Restarts were not saved before the evening of 2026-12-30.
 
 ## The first road and the game
 
