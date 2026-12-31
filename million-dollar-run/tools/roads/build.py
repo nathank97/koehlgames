@@ -11,9 +11,15 @@ def say(*a): print(f'[{time.time()-t0:5.0f}s]',*a,flush=True)
 def ss(t): t=np.clip(t,0,1);return t*t*(3-2*t)
 def smooth(a,sg): return g1(a,sg,mode='nearest')
 LAT0,LON0=TR.LAT0,TR.LON0;KX=111320*math.cos(math.radians(LAT0));KY=111200
-nodes,ways,rels=osm(WORK,TR.BOX,*TR.BOXN);ids=chain(ways,TR.ORDER,TR.REV)
-P,u=resample(np.array([[(nodes[i]['lon']-LON0)*KX,-(nodes[i]['lat']-LAT0)*KY] for i in ids]),1.0)
-LAY=[grid(WORK,'wide',TR.WIDE,20),grid(WORK,'mid',TR.MID,5)]+strips(WORK,P,u,[(a,b) for _,a,b,_ in TR.SEG],KX,KY,LON0,LAT0)
+OPT=lambda k,d=None:getattr(TR,k,d)              # settings only some roads have
+nodes,ways,rels={},{},{}
+for q,(b_,n_) in enumerate(OPT('BOXES') or [(TR.BOX,TR.BOXN)]):
+    for a_,o_ in zip((nodes,ways,rels),osm(WORK if q==0 else f'{WORK}/box{q}',b_,*n_)): a_.update(o_)
+mxy=lambda ids:np.array([[(nodes[i]['lon']-LON0)*KX,-(nodes[i]['lat']-LAT0)*KY] for i in ids if i in nodes])
+line=np.vstack([mxy(chain(ways,o_,v_)) for o_,v_ in (OPT('LINES') or [(TR.ORDER,TR.REV)])])         # separate stretches are strung together, and SEG leaves the gaps out
+if OPT('EXT'): d_=line[-1]-line[-4];line=np.vstack([line,line[-1]+d_/np.hypot(*d_)*TR.EXT])
+P,u=resample(line,1.0)
+LAY=[grid(WORK,'wide',TR.WIDE,20)]+[grid(WORK,'mid' if q==0 else f'mid{q}',b_,5) for q,b_ in enumerate(TR.MID if isinstance(TR.MID,list) else [TR.MID])]+strips(WORK,P,u,[(a,b) for _,a,b,_ in TR.SEG],KX,KY,LON0,LAT0)
 def elev(X,Z):                                    # real height at a real place: coarse land, sharper near the road
     lon=np.asarray(X,float)/KX+LON0;lat=-np.asarray(Z,float)/KY+LAT0;o=None
     for l in LAY:
@@ -39,6 +45,7 @@ def snap():
     for i in range(len(st)-1,-1,-1): r[i]=o[j];j=j+B[i][j]-2 if i else j
     off=np.interp(u,st,smooth(r,3));say('moved the line onto the road bed: typical',round(float(np.abs(r).mean()),1),'m, most',np.abs(r).max());return C+n*off[:,None]
 S=snap();S=np.c_[smooth(S[:,0],4),smooth(S[:,1],4)]
+for a_,r_ in OPT('ROUND',[]): w_=np.clip(1.5-np.abs(np.arange(len(S))-a_)/(r_*3.),0,1)[:,None];S=S*(1-w_)+np.c_[smooth(S[:,0],r_),smooth(S[:,1],r_)]*w_      # a square street corner, eased
 # ---- the pieces, moved together but never turned
 def ang(i): t=S[i+2]-S[i-2];return np.arctan2(t[1],t[0])
 def lay():
@@ -54,18 +61,30 @@ def lay():
             h0,h1=ang(prev[0]),ang(ia);dh=(h1-h0+np.pi)%(2*np.pi)-np.pi;m=prev[1];t=(np.arange(m)+.5)/m;w=t*t*(3-2*t);hh=h0+dh*w;c=prev[3]+np.cumsum(np.c_[np.cos(hh),np.sin(hh)],axis=0);gr1=(el[20]-el[0])/20;ce=prev[4]+np.cumsum(prev[2]+(gr1-prev[2])*w)
             X.append(c);E.append(ce);src.append(prev[0]+(ia-prev[0])*w);seg.append(np.full(m,-n));dx=c[-1]+[np.cos(h1),np.sin(h1)]-q[0];dy=ce[-1]+gr1-el[0];say(f'join to {g}: turns {np.degrees(dh):.0f} degrees over {m} m')
         X.append(q+dx);E.append(el+dy);src.append(np.arange(ia,ib+1.));seg.append(np.full(ib-ia+1,n+1));off.append([g,*dx,dy,ia,ib]);prev=(ib,L,(el[-1]-el[-21])/20,(q+dx)[-1],(el+dy)[-1])
-    X,E,src,seg=np.vstack(X),np.concatenate(E),np.concatenate(src),np.concatenate(seg);d=np.r_[0,np.cumsum(np.hypot(*np.diff(X,axis=0).T))];s=np.arange(int(d[-1]/2)+1)*2.;f=lambda a:np.interp(s,d,a)
+    X,E,src,seg=np.vstack(X),np.concatenate(E),np.concatenate(src),np.concatenate(seg);d=np.r_[0,np.cumsum(np.hypot(*np.diff(X,axis=0).T))];s=np.arange(int(d[-1]/4)*2+(2 if OPT('BRANCH') else 1) if OPT('BRANCH') else int(d[-1]/2)+1)*2.;f=lambda a:np.interp(s,d,a)
     x,z,y=g1(f(X[:,0]),1.5,mode='nearest'),g1(f(X[:,1]),1.5,mode='nearest'),g1(f(E),5,mode='nearest')
     mv=[-(a.min()+a.max())/2 for a in (x,z,y)]             # the middle of the world is the middle of the road: numbers are stored in small whole steps
     for o in off: o[1]+=mv[0];o[2]+=mv[1];o[3]+=mv[2]
     return s,x+mv[0],z+mv[1],y+mv[2],f(src),f(seg),off
-s,x,z,y,src,seg,off=lay();N=len(s);HW,SH=TR.HW,TR.SH;START=60.
-tx,tz=np.gradient(x,2),np.gradient(z,2);L=np.hypot(tx,tz);tx/=L;tz/=L;nx,nz=-tz,tx                                  # n points right of travel
-h=np.unwrap(np.arctan2(tz,tx));k=g1(np.gradient(h)/2,2);sh=np.full(N,SH);bank=np.clip(g1(k,4)*-1.6,-.06,.06)
-fz=lambda r:float(np.interp(r,src,s));fin=fz(TR.FINISH);tree=cKDTree(np.c_[x,z]);segtrees=[cKDTree(S[a:b+1]+np.array([dx,dz])) for g,dx,dz,dy,a,b in off]
+s,x,z,y,src,seg,off=lay();N1=N=len(s);HW,SH=TR.HW,TR.SH;START=60.
+fz=lambda r:float(np.interp(r,src[:N1],s[:N1]));FORK=None
+def side_road():                                  # a second route: leaves the main road, turns one corner, and comes back. Its rows follow the main road's
+    global s,x,z,y,src,seg,N,FORK
+    B=TR.BRANCH;o=np.array(off[0][1:3]);a,c,b=[np.array(B[k])+o for k in ('start','corner','end')];ia,ib=[int(np.hypot(x-q[0],z-q[1]).argmin()) for q in (a,b)];a,b=np.array([x[ia],z[ia]]),np.array([x[ib],z[ib]])
+    u1,u2=(c-a)/np.hypot(*(c-a)),(b-c)/np.hypot(*(b-c));n1,n2=[np.array([-q[1],q[0]]) for q in (u1,u2)];sg=np.sign(u1[0]*u2[1]-u1[1]*u2[0]);R=B['r'];p1,p2=c-u1*R,c+u2*R;ce=p1+n1*sg*R;t=np.linspace(0,np.pi/2,40);arc=ce+R*(np.cos(t)[:,None]*(-n1*sg)+np.sin(t)[:,None]*u1)
+    q,_=resample(np.vstack([a,arc,b]),2.);q=q[:len(q)];e=smooth(median_filter(elev(q[:,0]-o[0],q[:,1]-o[1])+off[0][3],9),7);w=np.arange(len(q))*2.
+    for i,k in ((ia,w),(ib,w[::-1])): m=ss(k/70);e=y[i]*(1-m)+e*m
+    FORK=[float(s[ia]),float(s[ib])];n=len(q);s=np.r_[s,s[-1]+2+np.arange(n)*2.];x=np.r_[x,g1(q[:,0],1.5,mode='nearest')];z=np.r_[z,g1(q[:,1],1.5,mode='nearest')];y=np.r_[y,e];src=np.r_[src,np.full(n,-1000.)];seg=np.r_[seg,np.ones(n)];N=len(s);say('second route leaves at',FORK,'and is',2*n,'m long')
+if OPT('BRANCH'): side_road()
+def per(f,*a):                                    # run something along each route on its own, so nothing smooths across the gap between them
+    return np.concatenate([f(*[q[i:j] for q in a]) for i,j in ((0,N1),(N1,N)) if j>i])
+tx,tz=per(lambda q:np.gradient(q,2),x),per(lambda q:np.gradient(q,2),z);L=np.hypot(tx,tz);tx/=L;tz/=L;nx,nz=-tz,tx                                  # n points right of travel
+h=per(np.unwrap,np.arctan2(tz,tx));k=per(lambda q:g1(np.gradient(q)/2,2),h);sh=np.full(N,SH);bank=np.clip(per(lambda q:g1(q,4),k)*-1.6,-.06,.06)
+fin=fz(TR.FINISH);tree=cKDTree(np.c_[x,z]);segtrees=[cKDTree(S[a:b+1]+np.array([dx,dz])) for g,dx,dz,dy,a,b in off]
+if N>N1: segtrees[0]=cKDTree(np.vstack([segtrees[0].data,np.c_[x[N1:],z[N1:]]]))
 say('road',s[-1],'m, race',round((fin-START)/1609.34,2),'mi, climbs',round(float(y[int(fin/2)]-y[30])),'m, x',x.min().round(),x.max().round(),'z',z.min().round(),z.max().round(),'y',y.min().round(),y.max().round())
-m=[(round(float(np.hypot(x[i]-x[j],z[i]-z[j])),1),int(s[i]),int(s[j]),round(float(y[j]-y[i]),1)) for i in range(0,N,3) for j in tree.query_ball_point([x[i],z[i]],32) if j-i>45];say('closest passes (apart, road m, road m, height)',[q for q in sorted(m) if q[0]<24 or abs(q[3])>20][:6])
-gr_=np.gradient(y,2);ks=g1(np.gradient(h)/2,1.5);v=np.minimum(np.sqrt(1.5*9.81/np.maximum(abs(ks),1e-5)),70.);v[30]=.1
+m=[(round(float(np.hypot(x[i]-x[j],z[i]-z[j])),1),int(s[i]),int(s[j]),round(float(y[j]-y[i]),1)) for i in range(0,N,3) for j in tree.query_ball_point([x[i],z[i]],32) if j-i>45 and j<N1];say('closest passes (apart, road m, road m, height)',[q for q in sorted(m) if q[0]<24 or abs(q[3])>20][:6])
+gr_=per(lambda q:np.gradient(q,2),y);ks=per(lambda q:g1(np.gradient(q)/2,1.5),h);v=np.minimum(np.sqrt(1.5*9.81/np.maximum(abs(ks),1e-5)),70.);v[30]=.1
 for i in range(30,N-1): v[i+1]=min(v[i+1],np.sqrt(max(.01,v[i]**2+4*(min(8.3,500/max(v[i],8))-500/71.6**3*v[i]**2-7.85*gr_[i]))))
 for i in range(N-2,30,-1): v[i]=min(v[i],np.sqrt(v[i+1]**2+44))
 say('good run, about',round(float((2/np.maximum(v[31:int(fin/2)],.5)).sum())),'s (the first road gives 147 by the same sum)')
@@ -79,7 +98,7 @@ def natural(X,Z,extra=False):
             if m.any(): e=elev(X[m]-dx,Z[m]-dz);H[m]+=W[n][m]*(e+dy);R[m]+=W[n][m]*e
     return (H,R) if extra else H
 def local(X,Z): d,i=tree.query(np.c_[X,Z]);sd=(X-x[i])*nx[i]+(Z-z[i])*nz[i];return d,i,np.where(sd<0,-d,d)
-_rg=np.random.default_rng(91).random((4,64,64));_c=np.c_[x,z,g1(y,60)][::60]
+_rg=np.random.default_rng(91).random((4,64,64));_c=np.c_[x,z,per(lambda q:g1(q,60),y)][::60]
 def _vn(X,Z,sc,q): return mc(_rg[q],[(Z/sc)%63,(X/sc)%63],order=1,mode='wrap')
 def ridges(X,Z): return sum(w*(1-np.abs(2*_vn(X+31*q,Z-17*q,sc,q)-1)) for q,(sc,w) in enumerate(((230,.5),(104,.27),(47,.15),(23,.08))))-.62
 def taller(X,Z,H,a):                              # far peaks stand a little taller and rougher than life, so they show over the near hills
@@ -101,7 +120,8 @@ for name,sg in (('L',-1),('R',1)):
         if o<HW+.6: continue
         X,Z=x+sg*nx*o,z+sg*nz*o;dh=ground(X,Z)-(y+bank*sg*min(o,HW+SH));dd,ii=tree.query(np.c_[X,Z]);own=np.abs(ii-np.arange(N))*2<=o*3+6;wall[own&(dh>1.1)]=o;drop[own&(dh<-1.4)]=o
     far_=np.minimum(drop,16)+7;deep=(ground(x+sg*nx*far_,z+sg*nz*far_)-y<-4.2)&~mild;drop=np.where(deep,drop,99.);first=np.minimum(wall,drop);dist=np.where(first>16,16,first)
-    kind=median_filter(np.where(first>16,0,np.where(drop<wall,2,1)).astype(float),9).astype(int);dist=np.maximum(g1(minimum_filter1d(median_filter(dist,5),3),1.5),HW+.7);edge[name]=(dist,kind);say(name,'open/wall/drop share',[round(float((kind==q).mean()),2) for q in (0,1,2)])
+    if OPT('OPEN'): first=np.full(N,99.);dist=TR.OPEN(src)
+    kind=median_filter(np.where(first>16,0,np.where(drop<wall,2,1)).astype(float),9).astype(int);dist=np.maximum(per(lambda q:g1(minimum_filter1d(median_filter(q,5),3),1.5),dist),HW+.7);edge[name]=(dist,kind);say(name,'open/wall/drop share',[round(float((kind==q).mean()),2) for q in (0,1,2)])
 TUN=[(fz(a),fz(b),w,hh) for a,b,w,hh in TR.TUNNELS]
 for a,b,w,_ in TUN:                                # the rock closes in over the last 14 m
     m=(s>=a-14)&(s<=b+14);t=ss(1-np.maximum(a-s,s-b)/14)[m]
@@ -253,7 +273,7 @@ for w in ways.values():
         c2=c+np.array(off[n][1:3])-np.array(off[0][1:3]);ds=np.array([t.query(c2)[0] for t in segtrees])
         if ds[n]>reach or ds.argmin()!=n or tree.query(c2)[0]<max(sz)/2+6 or not 0<tree.query(c2)[1]<N-1: continue
         BLD.append((c2[0],float(ground(c2[:1],c2[1:])[0]),c2[1],max(sz[0],4),max(sz[1],4),3.2 if max(sz)<14 else 4.6 if max(sz)<30 else 7,a,what(w,w['tags'],c2,max(sz))))
-BLD=np.array(BLD).reshape(-1,8);BT=cKDTree(BLD[:,[0,2]] if len(BLD) else [[1e6,1e6]]);say('buildings',len(BLD))
+BLD=[q for q in BLD if q[7]>=0];BLD=np.array(BLD).reshape(-1,8);BT=cKDTree(BLD[:,[0,2]] if len(BLD) else [[1e6,1e6]]);say('buildings',len(BLD))
 def noise(X,Z,sc,sd): return mc(np.random.default_rng(sd).random((97,97)),[(Z/sc)%96,(X/sc)%96],order=1,mode='wrap')
 def fbm(X,Z,sc,sd): return noise(X,Z,sc,sd)*.5+noise(X,Z,sc/2.1,sd+1)*.3+noise(X,Z,sc/4.7,sd+2)*.2
 RKp=[(Path(way(w,n)),n) for w in TR.rock_ways(ways) for n in range(len(off)) if len(w['nodes'])>3 and segtrees[n].query(way(w,n).mean(0))[0]<1500]
@@ -266,7 +286,7 @@ def rock(X,Z):
 say('bare rock areas on the map',len(RKp));forest=lambda X,Z,rh,sl,D,i:TR.forest(fbm(X,Z,170,3),fbm(X,Z,240,11),rh,sl,D,s[i],rock(X,Z))
 def mix(a,b,t): t=np.clip(t,0,1);return a*(1-t[:,None])+np.asarray(b,float)*t[:,None]
 slope=np.degrees(np.arccos(np.clip(nm[:,1],0,1)));den,asp=forest(V[:,0],V[:,2],realh,slope,D,I);den=den*np.clip((BT.query(V[:,[0,2]])[0]-9)/26,0,1)
-col=np.clip(TR.colour(types.SimpleNamespace(mix=mix,n1=fbm(V[:,0],V[:,2],60,21),n2=fbm(V[:,0],V[:,2],14,31),realh=realh,slope=slope,D=D,den=den,nm=nm,rock=rock(V[:,0],V[:,2]),gravel=np.clip(1-(D-(HW+sh[I]))/2.2,0,1))),0,1);lum=ndl*vis
+col=np.clip(TR.colour(types.SimpleNamespace(mix=mix,n1=fbm(V[:,0],V[:,2],60,21),n2=fbm(V[:,0],V[:,2],14,31),realh=realh,slope=slope,D=D,den=den,nm=nm,bd=BT.query(V[:,[0,2]])[0],X=V[:,0]-off[0][1],Z=V[:,2]-off[0][2],rock=rock(V[:,0],V[:,2]),gravel=np.clip(1-(D-(HW+sh[I]))/2.2,0,1))),0,1);lum=ndl*vis
 ri=np.arange(0,N,2);rl=np.zeros((len(ri),5))
 for j,o in enumerate((-4.6,-2.3,0,2.3,4.6)): rl[:,j]=light(x[ri]+nx[ri]*o,y[ri],z[ri]+nz[ri]*o,1.0)[0]
 # ---- the needles: a stone finger on every real rock point the survey shows, taller where the real ones are famous
@@ -345,7 +365,29 @@ put('fall',np.array(fp).ravel(),'i2')
 lp=[];lk=[]
 for p,lv in LK: lk.append([len(lp),len(p),round(lv,2)]);lp+=list(p*4)
 put('lake',np.array(lp).ravel(),'i2');put('spire',np.c_[SPI[:,0]*4,SPI[:,1]*8,SPI[:,2]*4,SPI[:,3]*100,SPI[:,4]*50,SPI[:,5],SPI[:,6]*255+256*np.round(SPI[:,7]*100)].ravel(),'i2')
+ST_=[];sp_=[];skip={q for o_,_ in (OPT('LINES') or []) for q in o_}|set((OPT('BRANCH') or {}).get('ways',[]))
+if OPT('STREETS'):                                # side streets, laid on the land in short steps: x, height, z of both edges
+    reach_,widths=TR.STREETS;own_=lambda p:tree.query(p)[0]
+    for i_,w in ways.items():
+        k_=w.get('tags',{}).get('highway')
+        if k_ not in widths or i_ in skip: continue
+        p=way(w,0)
+        if len(p)<2: continue
+        p,_=resample(p,5.);ok=own_(p)<reach_;wd_=widths[k_]/2;q=0
+        while q<len(p):
+            if not ok[q]: q+=1;continue
+            e=q
+            while e<len(p) and ok[e]: e+=1
+            if e-q>2:
+                c=p[q:e];t_=np.gradient(c,axis=0);t_/=np.hypot(*t_.T)[:,None]+1e-9;n_=np.c_[-t_[:,1],t_[:,0]];rows=[]
+                for sg in (-1,1): P_=c+n_*sg*wd_;d_,j_,sd_=local(*P_.T);yr=y[j_]+bank[j_]*np.clip(sd_,-HW-SH,HW+SH);H_=T3(P_);H_=np.where(d_<HW+SH+.6,yr-.04,H_+.07);rows.append(np.c_[P_[:,0]*4,H_*50,P_[:,1]*4])
+                ST_.append([len(sp_)//6,len(c),0 if w['tags'].get('surface') in('asphalt','paved','concrete') or k_ in('primary','secondary','tertiary') else 1]);sp_+=list(np.c_[rows[0],rows[1]].ravel())
+            q=e
+    put('street',np.array(sp_),'i2');say('side streets',len(ST_))
 meta=dict(n=N,step=2,hw=HW,start=START,finish=round(fin,1),tunnels=[[round(v,1) for v in t] for t in TUN],walls=GW,rivers=RV,falls=FV,lakes=lk,sun=[round(float(v),4) for v in sun],blocks=blocks,man=man)
+if FORK: meta.update(n1=N1,fork=FORK)
+if ST_: meta['streets']=ST_
+if OPT('MARK'): meta['mark']={k_:[round(float(v),2) for v in (a_+off[0][1],ground([a_+off[0][1]],[b_+off[0][2]])[0],b_+off[0][2])] for k_,(a_,b_) in TR.MARK.items()}
 open(OUT,'w').write('// Made by tools/roads/ from OpenStreetMap (road line) and USGS 3DEP (elevation). Do not edit by hand.\nexport const META='+json.dumps(meta,separators=(',',':'))+';\nexport const DATA="'+base64.b64encode(bytes(buf)).decode()+'";\n');say(OUT,os.path.getsize(OUT)//1024,'KB, sent as',len(gzip.compress(open(OUT,'rb').read()))//1024,'KB')
 np.savez(WORK+'/built.npz',s=s,x=x,z=z,y=y,src=src,k=k,alt=alt,eL=np.array(edge['L']),eR=np.array(edge['R']))
 import matplotlib;matplotlib.use('Agg');import matplotlib.pyplot as plt

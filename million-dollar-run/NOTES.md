@@ -1,6 +1,6 @@
 # Million Dollar Run notes
 
-3D time trial by Andrew, on three real roads. One HTML file (`index.html`), the 3D engine (`three.module.min.js`, three.js 0.170, MIT, same copy as Propwash), one road file per track, and `tracks.js`, which holds everything that differs from track to track. No build step, no accounts, no keys.
+3D time trial by Andrew, on four real roads. One HTML file (`index.html`), the 3D engine (`three.module.min.js`, three.js 0.170, MIT, same copy as Propwash), one road file per track, and `tracks.js`, which holds everything that differs from track to track. No build step, no accounts, no keys.
 
 ## Tracks (Needles Highway and Going-to-the-Sun Road added 2026-12-31, asked for by Nathan)
 | Track | Road file | Length | Robot driver, typical | Refused under |
@@ -8,6 +8,7 @@
 | Million Dollar Highway, US 550 | `road.js` | 3.62 mi | 2:32 | 2:10 |
 | Needles Highway, SD 87 | `needles.js` | 5.41 mi | 4:57 | 3:50 |
 | Going-to-the-Sun Road | `sun.js` | 6.23 mi | 4:22 | 3:25 |
+| Run for the State Line, US 212 | `us212.js` | 4.24 mi | 2:25 to 2:45 | 1:50 |
 
 - "Typical" is a scripted driver whose time on the first road matches the middle of the first 62 real runs there. Falls, wrecks and hits: none, in all four vehicles.
 - Nathan's asks: start Needles below Sylvan Lake, finish just past the scenic view, about 5 minutes. Each track has its own leaderboard, ghost and record.
@@ -15,9 +16,24 @@
 - Sun has one cut: real road from the West Tunnel past the Loop, a 120 m made-up join, then real road from just before the Bird Woman overlook to Logan Pass.
 - The rock needles stand where the survey shows real rock points. Their shapes and heights are ours. The stone guard walls are ours too: about 40% of the drop has them, the rest is open.
 - Picking a track reloads the page (`?track=needles`, `sun` or `red`), because only one road is held at a time.
+- A road can also have pieces from separate stretches (`LINES`, `BOXES`), a second route (`BRANCH`), side streets (`STREETS`), eased corners (`ROUND`) and fences instead of rock edges (`OPEN`): see `tools/roads/us212.py`.
 - New track: write a settings file next to `tools/roads/sun.py`, run `python3 build.py <name> <work folder> ../../<name>.js` there, then add it to `tracks.js` and to `tracks` in `games.json`. The builder downloads the map and elevation itself and takes about 2 minutes.
 - **Changing a road's shape makes its old times unfair**: change `best` in `tracks.js` and tell Nathan.
 - Racer profiles: tap a name on a leaderboard. The numbers come from `/api/stats?game=million-dollar-run&racer=<device>`. Devices with the same name are shown as one racer. A restart, or leaving a run for the menu, is saved as `quit` with the clock at that moment (`gaveUp`). The first second does not count, and closing the page is not counted. Restarts were not saved before 2026-12-31.
+
+## Run for the State Line (US 212, asked for by Andrew 2026-12-30)
+Andrew wanted a flat road the pickup can win. The police chase you to the Wyoming line, still against the clock. Being caught ends the run (his choice).
+- Road: real US 212 from the northeast into Newell, SD, west on 8th Street, left on Dartmouth Avenue, south out of town (3.1 mi without a cut), then the real curve at Highway 79 and the real last half mile before Wyoming. Two made-up joins (120 m and 180 m). The street corner is eased to a radius of about 19 m.
+- Second route: the real gravel road around town, the same length as the way through it. Its rows come after the main road's in the same arrays (`n1`, `fork` in the road file; `N1`, `S1`, `FORK`, `route` and `prog` in the game). `prog(s)` turns a spot on either route into distance along the run. Use it for anything about progress, never `s` alone. The other tracks have no fork and drive exactly as before (checked: same times to the last digit).
+- `chase.js` (loaded only where `tracks.js` has `chase`) holds the police. `PLAN` at the top is where everything stands. `prairie.js` is the roadside, only looks.
+- Patrol cars: two come from behind 4 and 7 seconds after the start, one more joins past the town corner (or waits where the gravel comes out), one at Highway 79. Top speed 168 mph on pavement, 87 on gravel. They tail, pull alongside and shove, get in front and slow down, and turn round if they overshoot. No luck in it: the same drive always meets the same police.
+- A patrol car only spins out when the player does the hitting. It gets going again once after 7 seconds. The heavier the vehicle (`MASS`), the less it is pushed and the more it pushes.
+- Busted: under 18 mph within 11 m of a patrol car for 2.3 seconds, a wreck, or getting stuck off the road. No time is saved; it counts as an attempt, like a restart (`bust`).
+- Roadblocks: three, each two rows 90 m apart with opposite sides open. Low cars weave through the 5.6 m gaps, the pickup goes down the middle at about 16 mph lost a row. The gravel road skips the first two.
+- Spike strips: two. A flat (`me.flat`) costs grip and speed to the finish.
+- Balance, scripted drivers with the police on: good driver, pickup 2:17 to 2:20, rally hatch 2:21, coupe 2:23 to 2:27, muscle car 2:24 to 2:28. Shaky drivers: pickup 2:21 to 2:28, the rest 2:34 to 2:46. The gravel road is about 15 to 20 seconds slower but much calmer. Fastest found without police: pickup 2:11.9.
+- `rut` in `VEH` is how much the gravel road holds back a low car. It only applies on a second route, so the other tracks never see it.
+- Patrol cars are our own design with no agency's markings. Nobody is ever shown hurt.
 
 ## The first road and the game
 
