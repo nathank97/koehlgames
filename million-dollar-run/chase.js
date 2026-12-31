@@ -18,11 +18,15 @@ export const MASS = { coupe: 1.4, rally: 1.2, muscle: 1.7, pickup: 2.6 }, COP = 
 const BUST = { near: 11, slow: 8, time: 2.3 };
 
 export default function setup(X) {
-  const { THREE, scene, camera, VEH, M, Road, N, N1, S1, FORK, HW, EDGE, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, mat, PX, at, groundY, edgeAt, locate, route, prog, sign, signMat, paintSign, font, shadowTex, clamp, lerp, ss, wrap, calm, stormAt, ride, U, me, S, AU, say, tone, burst, crash, puff, bust } = X;
-  const $ = i => document.getElementById(i), tmp = {}, tmp2 = {}, far = {}, END = (N1 - 1) * 2;
+  const { THREE, scene, camera, VEH, M, Road, N, N1, S1, S2, RTS, FORK, HW, EDGE, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, mat, PX, at, groundY, edgeAt, locate, route, prog, sign, signMat, paintSign, font, shadowTex, clamp, lerp, ss, wrap, calm, stormAt, ride, U, me, S, AU, say, tone, burst, crash, puff, bust } = X;
+  const $ = i => document.getElementById(i), tmp = {}, tmp2 = {}, far = {}, END = (N1 - 1) * 2, N2 = RTS[0] ? RTS[0][1] : N, GL = (N2 - 1) * 2;
 
   /* ---------- the lie of the road: edges, walls, speed a patrol car can carry ---------- */
   for (let i = 0; i < N; i++) EDGE[i * 4 + 1] = EDGE[i * 4 + 3] = 1;      // every fence, hedge and wall on this road can bend a car
+  if (RTS[1]) { // the grass road: open field, and the highway fence only opens where the road goes through it
+    const [i0, i1, a, b] = RTS[1]; for (let i = i0; i < i1; i++) { at(i * 2, tmp); const early = i - i0 < (i1 - i0) / 2, w = locate(tmp.x, tmp.z, (early ? a + (i - i0) * 2 : b - (i1 - 1 - i) * 2) / 2 | 0, far), D = Math.abs(w.d); at(w.s, tmp2); const cos = Math.max(.5, Math.abs(tmp.tx * tmp2.tx + tmp.tz * tmp2.tz)), side = Math.sign((tmp2.x - tmp.x) * tmp.nx + (tmp2.z - tmp.z) * tmp.nz) || 1, gap = (D - 15.4) / cos, near = D < 60;      // side: which way the highway lies
+      for (const c of [-1, 1]) { const j = i * 4 + (c < 0 ? 0 : 2), v = !near ? 12.6 : c === side ? (D < 15.4 ? 15.3 : clamp(gap - .7, 6.3, 12.6)) : D < 15.4 ? clamp(-gap - .7, 6.3, 15.3) : 12.6; EDGE[j] = v * 10; EDGE[j + 1] = 0; } }
+  }
   const setEdge = (a, b, v) => { for (let i = a / 2 | 0; i <= b / 2; i++) for (const c of [0, 2]) EDGE[i * 4 + c] = Math.min(EDGE[i * 4 + c], v * 10); };
   const solid = (x, z, y, r) => { const c = tk(x, z); (TRUNK.get(c) || TRUNK.set(c, []).get(c)).push([x, z, y, r, 1.6]); };
   const walls = new Build(), rows = [], CON = [.70, .69, .65];
@@ -34,7 +38,7 @@ export default function setup(X) {
   }
   walls.mesh();
   const limit = new Float32Array(N); for (let i = 0; i < N; i++) { const dirt = i >= N1; limit[i] = Math.min(dirt ? COP.dirtTop : COP.top, Math.sqrt((dirt ? COP.dirtGrip : COP.grip) * (1 - .22 * stormAt(prog(i * 2))) * G / Math.max(Math.abs(Road.k[i]), 1e-5))); }
-  if (FORK) { limit[N1] = limit[N - 1] = 11; } for (const [a, b] of [[0, N1], [N1, N]]) for (let i = b - 2; i >= a; i--) limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 4 * COP.brake * .8));
+  if (FORK) { limit[N1] = limit[N2 - 1] = 11; } for (const [a, b] of [[0, N1], [N1, N2]]) for (let i = b - 2; i >= a; i--) limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 4 * COP.brake * .8));
 
   /* ---------- the patrol car: our own sedan, black with white doors and roof ---------- */
   SHAPES.patrol = ({ loft, S, C, box, tube, m: { paint, glass, dark, rim, lampF, lampR, white, hay } }) => {
@@ -74,12 +78,12 @@ export default function setup(X) {
   const put = (c, s, d, h) => { at(s, tmp); c.i = s / 2 | 0; c.s = s; c.d = d; c.x = c.px = tmp.x + tmp.nx * d; c.z = c.pz = tmp.z + tmp.nz * d; c.h = c.ph = h ?? tmp.h; c.v = c.ux = c.uz = c.r = 0; c.y = c.py = c.gy = groundY(s, d); };
   const reset = c => { c.dmg = 0; c.up = c.vy = c.airT = 0; if (c.bentUp) { c.bentUp = 0; c.own.attributes.position.array.set(base); c.own.attributes.position.needsUpdate = true; } c.lives = 1; c.rest = 0; c.out = 0; c.hit = 0; c.mode = 'tail'; c.tm = 0; c.aim = c.side * 2.2; c.dirt = 0; c.smoke = 0; if (c.role === 'start') { put(c, 4, c.side * 1.9); c.st = 'wait'; } else if (c.role === 'join') { put(c, c.s1, c.side * Math.min(8.6, edgeAt(c.s1, c.side).dist - 1.6)); c.st = 'wait'; } else { const s = c.row ? c.row.s : c.s0; put(c, s, c.d0); c.h = c.ph = tmp.h + (c.watch ? c.turn : Math.PI / 2 + c.turn); c.st = 'park'; } };
   /* a spot L metres further along the way this car is going */
-  const ahead = (c, L) => { const s = c.s + L; if (!FORK) return s; if (c.s >= S1) return s > Road.len - 2 ? FORK[1] + s - Road.len + 2 : s; return c.dirt && c.s < FORK[0] + 25 && s > FORK[0] ? S1 + s - FORK[0] : Math.min(s, END - 2); };
+  const ahead = (c, L) => { const s = c.s + L; if (!FORK) return s; if (c.s >= S1) return s > GL - 2 ? FORK[1] + s - GL + 2 : s; return c.dirt && c.s < FORK[0] + 25 && s > FORK[0] ? S1 + s - FORK[0] : Math.min(s, END - 2); };
   const obstacles = c => { // keep to the open side of roadblocks and spikes
     if (c.s >= S1) return null; for (const r of rows) if (c.s > r.s - (r.k ? PLAN.rows - 6 : 85) && c.s < r.s + 5) return [r.mid, 30]; for (const p of PLAN.spikes) if (c.s > p.s - 70 && c.s < p.s + 2) return [p.from < -3 ? 4.2 : -4.2, 60]; return null; };
-  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, seen = 0, stormy = 0, wrecked = 0, mine = 1.5, rammed = -9;
+  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false, turf: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, seen = 0, stormy = 0, wrecked = 0, found = 0, mine = 1.5, rammed = -9;
   function drive(c, dt) {
-    const q = prog(c.s), gap = P.q - q, same = c.s >= S1 === P.dirt, L = 7 + c.v * .42, dirt = c.s >= S1; c.tm += dt; c.gap = same || Math.abs(gap) > 60 ? gap : 1e3;
+    const q = prog(c.s), gap = P.q - q, same = !P.turf && c.s >= S1 === P.dirt, L = 7 + c.v * .42, dirt = c.s >= S1; c.tm += dt; c.gap = same || Math.abs(gap) > 60 ? gap : 1e3;
     if (FORK && c.s < FORK[0] + 20) c.dirt = P.dirt && c.follow ? 1 : 0;
     let cap = limit[clamp(c.s / 2 | 0, 0, N - 1)], want = cap, aim = clamp(P.d, -3, 3) * .5 + c.side * 1.2; if (c.dirt && c.s < FORK[0]) cap = Math.min(cap, Math.sqrt(11 * 11 + 2 * COP.brake * .7 * Math.max(0, FORK[0] - c.s)));
     const near = Math.hypot(me.x - c.x, me.z - c.z), ob = P.v < 10 && near < 60 ? null : obstacles(c); if (ob) { aim = ob[0]; cap = Math.min(cap, ob[1]); }
@@ -98,7 +102,7 @@ export default function setup(X) {
         else if (c.mode === 'front') { busy = Math.max(busy, .5); want = Math.max(0, P.v * .86 - 1.5); aim = P.d; if (gap > -4 && Math.abs(c.d - P.d) > 1.9 || c.tm > (P.v < 22 ? 10 : 4.5)) { c.mode = 'rest'; c.tm = 0; } }
         else { want = P.v + clamp((gap - 17) * .8, -10, 10); aim = P.d + c.side * 3.2; if (gap < -3) want = P.v * .7; if (c.tm > 3.6 + c.rank) { c.mode = 'tail'; c.tm = 0; } }
       }
-    } else { c.mode = 'tail'; if (same && gap > 42) want = Math.min(cap, Math.sqrt((P.v + 6) ** 2 + 2 * (dirt ? 3.6 : 6) * (gap - 30))); if (gap < -40) want = Math.min(cap, P.v * .7); }
+    } else { c.mode = 'tail'; if (P.turf && gap < -50) want = Math.min(cap, 27); if (same && gap > 42) want = Math.min(cap, Math.sqrt((P.v + 6) ** 2 + 2 * (dirt ? 3.6 : 6) * (gap - 30))); if (gap < -40) want = Math.min(cap, P.v * .7); }
     want = Math.min(want, c.near && gap < 42 ? Math.min(cap * 1.06, dirt ? COP.dirtTop : COP.top) : cap); c.near = 0;
     for (const o of cops) if (o !== c && o.st === 'on') { const dx = o.x - c.x, dz = o.z - c.z, D = dx * dx + dz * dz; if (D < 42) { const f = dx * Math.cos(c.h) + dz * Math.sin(c.h), l = -dx * Math.sin(c.h) + dz * Math.cos(c.h); if (f > 1.5 && Math.abs(l) < 1.9) want = Math.min(want, o.v - 1.5); else if (Math.abs(l) < 2.5) aim -= Math.sign(l || c.side) * 1.5; } }
     want = Math.min(want, (dirt ? COP.dirtTop : COP.top) * (1 - .30 * c.dmg)); const a = clamp((want - c.v) * 3, -COP.brake * (dirt ? .6 : 1), Math.min(COP.pull * (dirt ? .75 : 1), COP.power / Math.max(c.v, 8)) - 700 / 78 ** 3 * c.v * c.v); c.v = Math.max(0, c.v + a * dt);
@@ -112,7 +116,7 @@ export default function setup(X) {
   }
   /* one that was only spun round gets going again a while later. The second time it stays there */
   const again = (c, dt) => { if (c.role === 'park' || c.lives < 1 || c.dmg >= 1 || Math.hypot(c.vx, c.vz) > 1.5) return; if ((c.rest = (c.rest || 0) + dt) > 7) { c.rest = 0; c.lives--; c.out = 0; c.st = 'on'; c.mode = 'tail'; c.tm = 0; c.v = c.ux = c.uz = c.r = 0; c.aim = c.d; } };
-  function keepIn(c) { const gy = groundY(c.s, clamp(c.d, -15.4, 15.4)); ride(c, gy, DT); c.gy = gy; if (c.ev.land) c.ev.land = null; if (c.out && Math.abs(c.d) > HW + 3) pole(c); locate(c.x, c.z, c.i, c); if (FORK) route(c); const e = edgeAt(c.s, c.d < 0 ? -1 : 1).dist - .6, over = Math.abs(c.d) - e; if (over > 0) { at(c.s, tmp); const sd = Math.sign(c.d); c.x -= tmp.nx * sd * over; c.z -= tmp.nz * sd * over; c.d = sd * e; if (c.out) { const vn = c.vx * tmp.nx * sd + c.vz * tmp.nz * sd; if (vn > 0) { c.vx -= tmp.nx * sd * vn * 1.3; c.vz -= tmp.nz * sd * vn * 1.3; if (vn > 2.5) { const gx = Math.cos(c.h), gz = Math.sin(c.h), fx = tmp.nx * sd * gx + tmp.nz * sd * gz, lx = -tmp.nx * sd * gz + tmp.nz * sd * gx; hurt(c, Math.min(.4, vn * .02), fx * 2.1, lx * .9); } } } } }
+  function keepIn(c) { const gy = groundY(c.s, clamp(c.d, -15.4, 15.4)); ride(c, gy, DT); c.gy = gy; if (c.ev.land) c.ev.land = null; if (c.out && Math.abs(c.d) > HW + 3) pole(c); locate(c.x, c.z, c.i, c); if (FORK) route(c, RTS.slice(0, 1)); const e = edgeAt(c.s, c.d < 0 ? -1 : 1).dist - .6, over = Math.abs(c.d) - e; if (over > 0) { at(c.s, tmp); const sd = Math.sign(c.d); c.x -= tmp.nx * sd * over; c.z -= tmp.nz * sd * over; c.d = sd * e; if (c.out) { const vn = c.vx * tmp.nx * sd + c.vz * tmp.nz * sd; if (vn > 0) { c.vx -= tmp.nx * sd * vn * 1.3; c.vz -= tmp.nz * sd * vn * 1.3; if (vn > 2.5) { const gx = Math.cos(c.h), gz = Math.sin(c.h), fx = tmp.nx * sd * gx + tmp.nz * sd * gz, lx = -tmp.nx * sd * gz + tmp.nz * sd * gx; hurt(c, Math.min(.4, vn * .02), fx * 2.1, lx * .9); } } } } }
   /* a spun-out patrol car can wrap itself round a power pole too */
   function pole(c) { for (let a = -1; a < 2; a++) for (let b = -1; b < 2; b++) for (const t of TRUNK.get(tk(c.x + a * 8, c.z + b * 8)) || []) { const dx = c.x - t[0], dz = c.z - t[1], L = Math.hypot(dx, dz) || .01, R = 1.35 + t[3]; if (L > R) continue; const ux = dx / L, uz = dz / L, vn = -(c.vx * ux + c.vz * uz); c.x += ux * (R - L); c.z += uz * (R - L); if (vn <= 0) continue; c.vx = (c.vx + ux * vn * 1.2) * .6; c.vz = (c.vz + uz * vn * 1.2) * .6; const gx = Math.cos(c.h), gz = Math.sin(c.h); if (vn > 1.5) hurt(c, Math.min(.7, vn * .045), -(ux * gx + uz * gz) * 2, -(-ux * gz + uz * gx) * .9); } }
   const spin = (c, r) => { if (!c.out) { c.out = 1; c.st = 'out'; knocked++; S.knock = knocked; } c.r = clamp(r, -5, 5); };
@@ -129,23 +133,24 @@ export default function setup(X) {
     else { c.vx -= nx * dc * .9; c.vz -= nz * dc * .9; if (dc > 1.5 || c.out) spin(c, (c.r || 0) + (nx * -gz + nz * gx) * -arm * dc * -.22); if (c.st === 'park') c.st = 'park'; }
   }
   function tick() {
-    if (!/drive|end|bust/.test(S.mode)) return; const dt = DT, live = S.mode === 'drive'; at(me.s, tmp2); P.q = prog(me.s); P.s = me.s; P.d = me.d; P.dirt = me.s >= S1; P.v = Math.max(0, me.vx * tmp2.tx + me.vz * tmp2.tz); busy = 0; for (const c of cops) if (c.st === 'on' && /pull|shove/.test(c.mode) && c.gap < 42) busy = 1;
+    if (!/drive|end|bust/.test(S.mode)) return; const dt = DT, live = S.mode === 'drive'; at(me.s, tmp2); P.q = prog(me.s); P.s = me.s; P.d = me.d; P.turf = me.s >= S2; P.dirt = me.s >= S1 && !P.turf; P.v = Math.max(0, me.vx * tmp2.tx + me.vz * tmp2.tz); busy = 0; for (const c of cops) if (c.st === 'on' && /pull|shove/.test(c.mode) && c.gap < 42) busy = 1;
     const on = cops.filter(c => c.st === 'on').sort((a, b) => Math.abs(a.gap ?? 1e3) - Math.abs(b.gap ?? 1e3) || a.id - b.id); on.forEach((c, k) => { c.rank = k; });
     if (live) for (const c of cops) if (c.st === 'wait') {
       if (c.role === 'start' && S.t > c.t) { c.st = 'on'; c.v = 60; c.follow = c.side < 0; if (!seen) { seen = 1; say('Police behind you. Beat them to Wyoming', 1, 2.6); } }
-      if (c.role === 'join') { if (c.town && P.dirt && !c.moved && P.q > FORK[0] + 200) { c.moved = 1; put(c, PLAN.meet, 8.4); } if (!P.dirt && P.q > (c.moved ? FORK[1] + 25 : c.s0)) { c.st = 'on'; c.v = 14; } }
+      if (c.role === 'join') { if (c.town && P.dirt && !c.moved && P.q > FORK[0] + 200) { c.moved = 1; put(c, PLAN.meet, 8.4); } if (me.s < S1 && P.q > (c.moved ? FORK[1] + 25 : c.s0)) { c.st = 'on'; c.v = 14; } }
     }
     let close = 1e9; for (const c of cops) { if (c.st === 'wait') continue; c.px = c.x; c.pz = c.z; c.py = c.y; c.ph = c.h; if (c.st === 'on') { drive(c, dt); keepIn(c); } else if (c.out) { slide(c, dt); keepIn(c); again(c, dt); } if (!me.fall) touch(c); if (c.st === 'on' || !c.watch && Math.hypot(c.vx, c.vz) < 3) close = Math.min(close, Math.hypot(c.x - me.x, c.z - me.z)); }
     if (!live) return;
-    for (const p of PLAN.spikes) if (!P.dirt && me.s >= p.s && me.s < p.s + 3 && P.last < p.s && !me.flat) { if (me.d > p.from - .9 && me.d < p.to + .9) { me.flat = 1; me.bent = clamp(me.bent, -1, 1); popped = 1; burst(900, .3, .9); tone(120, .3, .4, 'square', 0, 50); say('Tire gone', 0, 1.1); } } P.last = P.dirt ? 0 : me.s;
+    for (const p of PLAN.spikes) if (me.s < S1 && me.s >= p.s && me.s < p.s + 3 && P.last < p.s && !me.flat) { if (me.d > p.from - .9 && me.d < p.to + .9) { me.flat = 1; me.bent = clamp(me.bent, -1, 1); popped = 1; burst(900, .3, .9); tone(120, .3, .4, 'square', 0, 50); say('Tire gone', 0, 1.1); } } P.last = me.s >= S1 ? 0 : me.s;
+    if (P.turf && !found && me.s > S2 + 95 && me.s < S2 + 400) { found = 1; say('You found the old road', 1, 2.2); }
     if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
     if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel road on the left goes around town', 1, 2.6); }
     if (TK.snow && !stormy && P.q > TK.stormSay) { stormy = 1; say('Storm closing in. The road is slick', 1, 2.4); }
-    if (!P.dirt) { for (const b of PLAN.blocks) if (!b.told && P.q > b.s - 330 && P.q < b.s) { b.told = 1; say(`Roadblock. Squeeze by on the ${b.gap > 0 ? 'right' : 'left'}, or ram it`, 1, 2.4); tone(660, .12, .2, 'square'); } for (const p of PLAN.spikes) if (!p.told && P.q > p.s - 280 && P.q < p.s) { p.told = 1; say(`Spikes ahead. Keep ${p.from < -3 ? 'right' : 'left'}`, 1, 2); tone(660, .12, .2, 'square'); } }
+    if (me.s < S1) { for (const b of PLAN.blocks) if (!b.told && P.q > b.s - 330 && P.q < b.s) { b.told = 1; say(`Roadblock. Squeeze by on the ${b.gap > 0 ? 'right' : 'left'}, or ram it`, 1, 2.4); tone(660, .12, .2, 'square'); } for (const p of PLAN.spikes) if (!p.told && P.q > p.s - 280 && P.q < p.s) { p.told = 1; say(`Spikes ahead. Keep ${p.from < -3 ? 'right' : 'left'}`, 1, 2); tone(660, .12, .2, 'square'); } }
   }
   /* the game would tow a stuck car back to the last checkpoint. With the police about, that is the end of the run */
   const stuck = () => cops.some(c => c.st === 'on') && (bust('You got stuck, and they caught up.'), true);
-  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } for (const b of [...PLAN.blocks, ...PLAN.spikes]) b.told = 0; B = warn = knocked = popped = seen = stormy = wrecked = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
+  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } for (const b of [...PLAN.blocks, ...PLAN.spikes]) b.told = 0; B = warn = knocked = popped = seen = stormy = wrecked = found = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
 
   /* ---------- what you see and hear ---------- */
   const css = document.createElement('style'); css.textContent = '#dmg{position:absolute;right:116px;top:25px;white-space:nowrap}#bar{position:absolute;left:50%;bottom:20px;width:30%;max-width:300px;transform:translateX(-50%);text-align:center;font:900 20px/1.1 var(--f);opacity:0}#bar i{display:block;height:12px;margin-top:5px;border-radius:6px;background:rgba(21,19,15,.6);overflow:hidden}#bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#e33124,#2b62f0)}#back{position:absolute;left:0;right:0;bottom:6px;height:40px}#back span{position:absolute;bottom:0;width:64px;margin-left:-32px;text-align:center;font:800 14px/1 var(--f);opacity:0}#back span::before{content:"";display:block;width:0;margin:0 auto 3px;border:11px solid transparent;border-top:0;border-bottom:13px solid var(--c)}'; document.head.append(css);
@@ -167,7 +172,7 @@ export default function setup(X) {
     if (Math.abs(shown - B) > .01 || B === 0 && shown) { shown = B; $('bar').style.opacity = B > .06 && S.mode === 'drive' ? 1 : 0; $('bar').lastElementChild.firstElementChild.style.width = Math.round(B * 100) + '%'; } siren(dt);
   }
   /* the map in the corner */
-  const MAP = {}; { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const L = i => i < N1 ? i * 2 >= M.start - 10 && i * 2 <= M.finish + 20 : true; for (let i = 0; i < N; i++) if (L(i)) { a = Math.min(a, Road.x[i]); b = Math.max(b, Road.x[i]); c = Math.min(c, Road.z[i]); d = Math.max(d, Road.z[i]); } const h = 156, k = (h - 22) / (d - c); MAP.h = h; MAP.X = x => 366 - (b - x) * k; MAP.Z = z => 11 + (z - c) * k; const path = (i0, i1) => { const p = new Path2D(); for (let i = i0; i < i1; i += 4) p.lineTo(MAP.X(Road.x[i]), MAP.Z(Road.z[i])); return p; }; MAP.road = path(M.start / 2 | 0, M.finish / 2 + 1 | 0); if (FORK) MAP.dirt = path(N1, N); const st = $('strip'); st.height = h; }
+  const MAP = {}; { let a = 1e9, b = -1e9, c = 1e9, d = -1e9; const L = i => i < N1 ? i * 2 >= M.start - 10 && i * 2 <= M.finish + 20 : i < N2; for (let i = 0; i < N; i++) if (L(i)) { a = Math.min(a, Road.x[i]); b = Math.max(b, Road.x[i]); c = Math.min(c, Road.z[i]); d = Math.max(d, Road.z[i]); } const h = 156, k = (h - 22) / (d - c); MAP.h = h; MAP.X = x => 366 - (b - x) * k; MAP.Z = z => 11 + (z - c) * k; const path = (i0, i1) => { const p = new Path2D(); for (let i = i0; i < i1; i += 4) p.lineTo(MAP.X(Road.x[i]), MAP.Z(Road.z[i])); return p; }; MAP.road = path(M.start / 2 | 0, M.finish / 2 + 1 | 0); if (FORK) MAP.dirt = path(N1, N2); const st = $('strip'); st.height = h; }
   function strip(cv) {
     const g = cv.getContext('2d'), { X: mx, Z: mz } = MAP, dot = (x, z, r, c) => { g.beginPath(); g.arc(mx(x), mz(z), r, 0, 7); g.fillStyle = c; g.fill(); g.lineWidth = 3; g.strokeStyle = '#15130f'; g.stroke(); }; g.clearRect(0, 0, cv.width, cv.height); g.lineJoin = g.lineCap = 'round';
     for (const [w, c, e] of [[11, 'rgba(21,19,15,.75)', '#0000'], [5, '#fff', '#d9b06a']]) { g.lineWidth = w; if (MAP.dirt) { g.strokeStyle = e === '#0000' ? c : e; g.stroke(MAP.dirt); } g.strokeStyle = c; g.stroke(MAP.road); }

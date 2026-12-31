@@ -158,8 +158,10 @@ const raw = Uint8Array.from(atob(DATA), c => c.charCodeAt(0)).buffer;
 const TY = { f4: Float32Array, i2: Int16Array, u2: Uint16Array, u1: Uint8Array };
 const arr = n => { const [o, c, t] = M.man[n]; return new TY[t](raw, o, c); };
 const RD = arr('road'), EDGE = arr('edge'), PROF = arr('prof'), ALT = arr('alt'), RL = arr('rlight'), N = M.n, HW = M.hw;
-/* some tracks have a second route that leaves the road and comes back. Its rows follow the main road's: s from S1 on. prog = how far along the run a spot is, whichever way you went */
-const N1 = M.n1 || N, FORK = M.fork || null, S1 = N1 * 2, prog = s => s < S1 ? s : lerp(FORK[0], FORK[1], clamp((s - S1) / ((N - N1 - 1) * 2), 0, 1));
+/* some tracks have other routes that leave the road and come back. Their rows follow the main road's: s from S1 on, and grass roads from S2 on. prog = how far along the run a spot is, whichever way you went */
+const N1 = M.n1 || N, FORK = M.fork || null, S1 = N1 * 2, MAIN = [0, N1], RTS = M.routes || (FORK ? [[N1, N, ...FORK]] : []), S2 = RTS[1] ? RTS[1][0] * 2 : 1e9;      // a route: first row, end row, where it leaves the main road, where it is back
+const span = i => { if (i >= N1) for (const r of RTS) if (i >= r[0] && i < r[1]) return r; return MAIN; };
+const prog = s => { if (s < S1) return s; const r = span(clamp(s / 2 | 0, N1, N - 1)); return lerp(r[2], r[3], clamp((s - r[0] * 2) / ((r[1] - r[0] - 1) * 2), 0, 1)); };
 const TUNS = M.tunnels || [[...M.tunnel, 4.9, 5.6]], SHEDS = M.shed ? [M.shed] : [], wide = s => TK.meadow ? ss(2400, 2500, s) * (1 - ss(3700, 3800, s)) : 0;      // tunnels: from, to, half width, height
 /* some tracks have a snow storm: how strong it is, 0 to 1, by distance along the run. The same for everyone, every time */
 const SNOW = TK.snow || null, stormAt = q => { if (!SNOW) return 0; let i = 1; while (i < SNOW.length - 1 && q > SNOW[i][0]) i++; const [a, u] = SNOW[i - 1], [b, v] = SNOW[i]; return lerp(u, v, clamp((q - a) / (b - a), 0, 1)); };
@@ -170,12 +172,12 @@ const Road = {
 };
 for (let i = 0; i < N; i++) { Road.x[i] = RD[i * 5]; Road.y[i] = RD[i * 5 + 1]; Road.z[i] = RD[i * 5 + 2]; Road.bank[i] = RD[i * 5 + 3]; Road.sh[i] = RD[i * 5 + 4]; }
 for (let i = 0; i < N; i++) {
-  const a = Math.max(i < N1 ? 0 : N1, i - 1), b = Math.min((i < N1 ? N1 : N) - 1, i + 1), dx = Road.x[b] - Road.x[a], dz = Road.z[b] - Road.z[a], L = Math.hypot(dx, dz);
+  const [e0, e1] = span(i), a = Math.max(e0, i - 1), b = Math.min(e1 - 1, i + 1), dx = Road.x[b] - Road.x[a], dz = Road.z[b] - Road.z[a], L = Math.hypot(dx, dz);
   Road.tx[i] = dx / L; Road.tz[i] = dz / L; Road.gr[i] = (Road.y[b] - Road.y[a]) / L; Road.h[i] = Math.atan2(dz, dx);
   const s = i * 2, inr = (r, m) => ss(r[0] - m, r[0] + m, s) * (1 - ss(r[1] - m, r[1] + m, s));
   Road.dark[i] = 1 - Math.max(0, ...TUNS.map(t => inr(t, 5) * .8), ...SHEDS.map(t => inr(t, 4) * .55));
 }
-for (let i = 1; i < N - 1; i++) if (i !== N1 && i !== N1 - 1) Road.k[i] = wrap(Road.h[i + 1] - Road.h[i - 1]) / 4;
+for (let i = 1; i < N - 1; i++) if (span(i - 1) === span(i + 1)) Road.k[i] = wrap(Road.h[i + 1] - Road.h[i - 1]) / 4;
 /* everything about one spot on the road: centre, direction, right-hand side */
 function at(s, o = {}) {
   const f = clamp(s / 2, 0, N - 1.001), i = f | 0, t = f - i, L = a => a[i] + (a[i + 1] - a[i]) * t;
@@ -191,16 +193,17 @@ function groundY(s, d) {
 function edgeAt(s, side) { const f = clamp(s / 2, 0, N - 1.001), i = f | 0, t = f - i, c = side < 0 ? 0 : 2; return { dist: lerp(EDGE[i * 4 + c], EDGE[i * 4 + 4 + c], t) / 10, kind: EDGE[(t < .5 ? i : i + 1) * 4 + c + 1] }; }
 /* find a point's place on the road, starting from where it was a moment ago */
 function locate(x, z, i, o) {
-  const e0 = i < N1 ? 0 : N1, e1 = (i < N1 ? N1 : N) - 2; i = clamp(i, e0, e1); let u = 0;
+  i = clamp(i, 0, N - 1); const sp = span(i), e0 = sp[0], e1 = sp[1] - 2; i = Math.min(i, e1); let u = 0;
   for (let g = 0; g < 40; g++) { const ax = Road.x[i], az = Road.z[i], bx = Road.x[i + 1] - ax, bz = Road.z[i + 1] - az; u = ((x - ax) * bx + (z - az) * bz) / (bx * bx + bz * bz); if (u < 0 && i > e0) { const px = Road.x[i - 1], pz = Road.z[i - 1], qx = ax - px, qz = az - pz, w = ((x - px) * qx + (z - pz) * qz) / (qx * qx + qz * qz); if (w >= 1) { u = 0; break; } i--; } else if (u > 1 && i < e1) { i++; } else break; }
   u = clamp(u, 0, 1); const px = lerp(Road.x[i], Road.x[i + 1], u), pz = lerp(Road.z[i], Road.z[i + 1], u), tx = lerp(Road.tx[i], Road.tx[i + 1], u), tz = lerp(Road.tz[i], Road.tz[i + 1], u), dx = x - px, dz = z - pz, side = tx * dz - tz * dx;
   o.i = i; o.s = (i + u) * 2; o.d = Math.sign(side || 1) * Math.hypot(dx, dz); return o;
 }
 /* where two routes meet, a car belongs to whichever road it is on */
 const other = {};
-function route(c) {
-  const on = c.s >= S1, j = on ? (c.s - S1 < 70 ? 0 : c.s > Road.len - 70 ? 1 : -1) : Math.abs(c.s - FORK[0]) < 45 ? 0 : Math.abs(c.s - FORK[1]) < 45 ? 1 : -1; if (j < 0) return;
-  const o = locate(c.x, c.z, on ? FORK[j] / 2 | 0 : j ? N - 2 : N1, other), a = Math.abs(o.d), b = Math.abs(c.d); if (on ? a < HW + .5 || a < b - 1 : b > HW + 1.5 && a < b - 1) { c.i = o.i; c.s = o.s; c.d = o.d; }
+function route(c, only = RTS) {
+  const R = span(c.i), b = Math.abs(c.d), go = o => { c.i = o.i; c.s = o.s; c.d = o.d; };
+  if (R !== MAIN) { const s0 = R[0] * 2, s1 = (R[1] - 1) * 2, w = c.s >= S2 ? 130 : 70, q = c.s - s0 < w ? R[2] + c.s - s0 : c.s > s1 - w ? R[3] - s1 + c.s : -1; if (q < 0) return; const o = locate(c.x, c.z, q / 2 | 0, other), a = Math.abs(o.d); if (a < HW + .5 || a < b - 1) go(o); return; }
+  if (b > HW + 1.5) for (const r of only) { const w = r[0] * 2 >= S2 ? 110 : 45, q = Math.abs(c.s - r[2]) < w ? r[0] + Math.max(0, c.s - r[2]) / 2 : Math.abs(c.s - r[3]) < w ? r[1] - 2 - Math.max(0, r[3] - c.s) / 2 : -1; if (q < 0) continue; const o = locate(c.x, c.z, q | 0, other); if (Math.abs(o.d) < b - 1) return go(o); }
 }
 
 /* ---------- 2 shaders and world ---------- */
@@ -276,7 +279,7 @@ void main(){ float d=vr.x, s=vr.y; vec4 a=texture2D(noise,wp.xz*.33), b=texture2
 { // the road itself, in 160 m pieces
   const NR = RL.length / 5;
   for (let i0 = 0; i0 < N1 - 1; i0 += 80) piece(i0, Math.min(N1 - 1, i0 + 80));
-  for (let i0 = N1 + 3; i0 < N - 4; i0 += 80) piece(i0, Math.min(N - 4, i0 + 80));       // the second route stops at the main road's edge
+  for (let i0 = N1 + 3, e = RTS[0]?.[1]; i0 < e - 4; i0 += 80) piece(i0, Math.min(e - 4, i0 + 80));       // the second route stops at the main road's edge. A grass road is part of the land
   function piece(i0, i1) {
     const rows = i1 - i0 + 1, pos = [], rd = [], ed = [], ix = [], W = 7;
     for (let r = 0; r < rows; r++) { const i = i0 + r, E = HW + Road.sh[i], nx = -Road.tz[i], nz = Road.tx[i], ds = [-E - .5, -E, -2, 0, 2, E, E + .5];
@@ -638,12 +641,12 @@ class Car {
     const ax = (t, v, up, dn) => v < t ? Math.min(t, v + up * dt) : Math.max(t, v - dn * dt);
     c.st = ax(inp.steer, c.st, inp.rate || 7, inp.rate || 7);  c.brk = ax(inp.brake, c.brk, 9, 12);
     const fx = Math.cos(c.h), fz = Math.sin(c.h), nx = -fz, nz = fx; let vf = c.vx * fx + c.vz * fz, vl = c.vx * nx + c.vz * nz;
-    const o = at(c.s, tmp), ad = Math.abs(c.d), dirt = c.s >= S1, ice = SNOW ? stormAt(prog(c.s)) * CAR.snow : 0, edge = ss(HW - .3, HW + .9, ad), gv = dirt ? 1 : edge, gd = dirt ? Math.max(.5, edge) : edge; c.gravel = gv; const mu = lerp(CAR.grip, CAR.gravel, gv) * G * (1 - HURT.grip * c.dmg) * (1 - .15 * c.flat) * (1 - .25 * ice) * Math.max(on, .02), along = fx * o.tx + fz * o.tz;
+    const o = at(c.s, tmp), ad = Math.abs(c.d), dirt = c.s >= S1, turf = c.s >= S2, ice = SNOW ? stormAt(prog(c.s)) * CAR.snow : 0, edge = ss(HW - .3, HW + .9, ad), gv = dirt ? 1 : edge, gd = turf ? Math.max(.34, edge * .9) : dirt ? Math.max(.5, edge) : edge; c.gravel = gv; const mu = lerp(CAR.grip, CAR.gravel, gv) * G * (1 - HURT.grip * c.dmg) * (1 - .15 * c.flat) * (1 - .25 * ice) * Math.max(on, .02), along = fx * o.tx + fz * o.tz;
     // forward
     let a = 0; const fwd = Math.max(vf, 0), most = Math.min(CAR.pull * lerp(1, .62, gd), CAR.power / Math.max(fwd, 8)) * (1 - HURT.power * c.dmg) * (1 - .16 * ice) * Math.max(on, .02), part = inp.gas > .04 && inp.gas < FULL;
     const need = part ? CAR.air * vf * Math.abs(vf) + G * o.gr * along * .8 + (holdSpeed(inp.gas) - vf) * 1.3 : 0; c.gas = ax(part ? clamp(need / most, 0, Math.min(1, .45 + .6 * inp.gas)) : inp.gas > .04 ? 1 : 0, c.gas, 6, 10); const pull = c.gas * most; a += pull;
     let slow = 0; if (c.brk > .02) { if (vf > .6) slow = c.brk * CAR.brake * lerp(1, .58, gv) * (1 - .22 * ice) * on; else if (vf > -7) a -= c.brk * 4.5; } if (part && vf > 0) a -= clamp(-need, 0, CAR.coast * 1.3); else if (c.gas < .05 && Math.abs(vf) > .3 && c.brk < .02) a -= Math.sign(vf) * CAR.coast; if (vf < -.2 && c.gas > .1) a += 5;
-    a -= slow; a -= CAR.air * vf * Math.abs(vf); if (dirt) a -= CAR.rut * vf * on; if (c.flat) a -= c.flat * 1.1 * clamp(vf / 15, 0, 1) * on; a -= gd * CAR.drag * (.9 + .075 * Math.abs(vf)) * clamp(vf, -1, 1) * on; a -= G * o.gr * along * .8 * on;
+    a -= slow; a -= CAR.air * vf * Math.abs(vf); if (dirt) a -= CAR.rut * vf * on * (turf ? .45 : 1); if (c.flat) a -= c.flat * 1.1 * clamp(vf / 15, 0, 1) * on; a -= gd * CAR.drag * (.9 + .075 * Math.abs(vf)) * clamp(vf, -1, 1) * on; a -= G * o.gr * along * .8 * on;
     if (!c.gas && !c.brk && Math.abs(vf) < .5) { vf *= .9; a = 0; }
     // sideways: tires pull the slide back to zero, up to the grip limit
     const use = clamp((slow || pull * .72) / mu, 0, .97), top = mu * Math.sqrt(1 - use * use * .62), want = -vl * 10; const sliding = Math.abs(want) > top; const al = sliding ? Math.sign(want) * top * .93 : want;
@@ -690,7 +693,7 @@ function chase(p, dt, snap) {
   const c = me, v = c.speed, vh = v > 3 ? Math.atan2(c.vz, c.vx) : p.h, back = Math.cos(wrap(vh - p.h)) < 0; const want = back ? p.h : p.h + wrap(vh - p.h) * .55; if (snap) cam.h = want; else cam.h = wrap(cam.h + wrap(want - cam.h) * (1 - Math.exp(-dt * 6.5)));
   const k = clamp(v / TOP, 0, 1), dist = 6.7 + c.v.back + 1.6 * k + clamp(c.acc * .05, -.35, .4); cam.dist = snap ? dist : lerp(cam.dist, dist, 1 - Math.exp(-dt * 4)); const cx = Math.cos(cam.h), cz = Math.sin(cam.h);
   if (c.fall) { cam.fx ??= [camera.position.clone(), p.x, p.y, p.z]; const t = ss(0, .75, c.fall), [f, ex, ey, ez] = cam.fx; camera.position.set(lerp(f.x, ex + (ex - f.x) * .35, t), lerp(f.y, ey + 4.2, t), lerp(f.z, ez + (ez - f.z) * .35, t)); camera.lookAt(look.set(p.x, p.y, p.z)); return; } cam.fx = null;
-  let x = p.x - cx * cam.dist, z = p.z - cz * cam.dist, o = locate(x, z, Math.max(c.i < N1 ? 0 : N1, c.i - 3), loc);
+  let x = p.x - cx * cam.dist, z = p.z - cz * cam.dist, o = locate(x, z, Math.max(span(c.i)[0], c.i - 3), loc);
   for (const s of [-1, 1]) { const e = edgeAt(o.s, s), m = e.kind === 1 ? e.dist - .45 : 30; if (o.d * s > m) { const q = at(o.s, tmp2), t = (Math.abs(o.d) - m) * s; x -= q.nx * t; z -= q.nz * t; o.d = m * s; } }
   let y = Math.max(p.y + 2.25 + c.v.up - .25 * k, groundY(o.s, clamp(o.d, -15, 15)) + 1.0); if (snap) cam.p.set(x, y, z); else { cam.p.x = x; cam.p.z = z; cam.p.y = lerp(cam.p.y, y - (JUMPS ? Math.min(c.up, 2) * .45 : 0), 1 - Math.exp(-dt * 10)); }
   cam.shake = Math.max(0, cam.shake - dt * 2.2); const rough = c.gravel * Math.min(1, v / 20) * .05, fast = ss(44, 70, v) * .022, j = calm ? 0 : cam.shake * .12 + rough + fast, t = clock * 1.0, w = (f, q) => Math.sin(t * f + q) * .6 + Math.sin(t * f * 1.73 + q * 2.1) * .4;
@@ -970,7 +973,7 @@ $('bPause').onclick = pause; $('bMute').onclick = () => { startAudio(); muteTo(O
 document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); AU.ctx?.suspend?.(); } else if (AU.ctx) AU.ctx.resume?.(); last = performance.now(); }); addEventListener('resize', size); addEventListener('orientationchange', () => setTimeout(size, 250));
 if (!/koehlgames|localhost|127\./.test(location.hostname)) for (const a of document.querySelectorAll('a[href="/"]')) { a.href = 'https://koehlgames.vercel.app/'; a.target = '_blank'; a.rel = 'noopener'; }
 if (SNOW) FALLING = (await import('./snow.js')).default({ THREE, scene, camera, renderer, U, isTouch });
-if (TK.chase) CH = (await import(TK.chase)).default({ THREE, scene, camera, renderer, VEH, M, Road, N, N1, S1, FORK, HW, EDGE, RL, SUN, U, PX, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, route, prog, put3, sign, signMat, paintSign, font, shadowTex, landY, clamp, lerp, ss, wrap, calm, stormAt, ride, me, S, AU, say, tone, burst, crash, puff, bust, viewW, viewH, get ghost() { return ghost; }, get clock() { return clock; } });
+if (TK.chase) CH = (await import(TK.chase)).default({ THREE, scene, camera, renderer, VEH, M, Road, N, N1, S1, S2, RTS, FORK, HW, EDGE, RL, SUN, U, PX, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, route, prog, put3, sign, signMat, paintSign, font, shadowTex, landY, clamp, lerp, ss, wrap, calm, stormAt, ride, me, S, AU, say, tone, burst, crash, puff, bust, viewW, viewH, get ghost() { return ghost; }, get clock() { return clock; } });
 document.body.classList.toggle('touch', isTouch); size(); loadBest(); try { const p = JSON.parse(localStorage.getItem(REC_KEY)); if (p) setRec(p); } catch { } setVehicle(OPT.veh); muteTo(OPT.mute === '1'); menu(); window.__up = true;
 document.fonts?.ready.then(() => { RADAR.last = -1; RADAR.draw(0); });
 if (TEST) window.mdr = { U, stormAt, CH, prog, locate, N1, S1, FORK, TK, TRACK, TUNS, gaveUp, openRacer, openTracks, menu, NET, openBoard, refresh, setRec, rivalName, get REC() { return REC; }, AU, ENG, buildAudio, setEngine, hear, engineLoop, crash, chime, tone, get BEST() { return BEST; }, get ghost() { return ghost; }, showTrees, VEH, setVehicle, get model() { return model; }, get CAR() { return me.v; }, CPS, TRUNK, dent, straighten, holdSpeed, me, S, M, Road, at, edgeAt, groundY, BENDS, THREE, scene, camera, renderer, begin, tick, advance, size, OPT, showOpt, cam, input, T, get level() { return level; }, set level(v) { level = v; size(); }, draw() { renderer.render(scene, camera); return renderer.info.render; } };
