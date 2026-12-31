@@ -79,9 +79,30 @@ test('a site that was set up before recordings existed makes the new table by it
 test('the fastest runs, one row each, whoever drove them', async () => {
   const game = 'snow-day-showdown', a = device(), b = device(), c = device(), run = (d, time, mode = '') => d.win(game, { result: 'done', mode, stats: { time } }), top = (d, n) => d.call(`?game=${game}&top=${n}`).then(r => r.top);
   assert.deepEqual(await top(a, 10), []); await a.name('Ann'); await b.name('Bo'); await run(a, 205000, 'coupe'); await run(a, 200000, 'rally'); await run(b, 203000); await a.win(game, { result: 'win' }); // no time, so not a run
-  const l = await top(a, 10); assert.deepEqual(l.map(r => [r.name, r.me, r.time, r.mode]), [['Ann', true, 200000, 'rally'], ['Bo', false, 203000, ''], ['Ann', true, 205000, 'coupe']]); assert.ok(Date.now() - new Date(l[0].at) < 60000); assert.equal('id' in l[0] || 'key' in l[0], false);
+  const l = await top(a, 10); assert.deepEqual(l.map(r => [r.name, r.me, r.time, r.mode]), [['Ann', true, 200000, 'rally'], ['Bo', false, 203000, ''], ['Ann', true, 205000, 'coupe']]); assert.ok(Date.now() - new Date(l[0].at) < 60000); assert.equal(typeof l[0].id, 'number'); assert.equal('key' in l[0], false);
   for (let i = 0; i < 12; i++) await run(c, 210000 + i * 1000); const m = await top(c, 10); assert.equal(m.length, 10); assert.equal(m[9].time, 216000); assert.match(m[3].name, /^Device \d+$/); assert.equal((await top(c, 'x')).length, 10); assert.equal((await top(c, 1)).length, 1);
   assert.equal((await a.board('game=' + game)).filter(r => r.time).length, 3); // the one-row-per-device board is unchanged
+});
+test('tracks: each has its own board, limit and recording, and old runs count as the first one', async () => {
+  const game = 'million-dollar-run', a = device(), b = device(), run = (d, time, track, mode = 'coupe') => d.win(game, { result: 'done', mode, stats: { time }, ...(track && { track }) }), top = (d, t) => d.call(`?game=${game}&top=20${t ? '&track=' + t : ''}`).then(r => r.top);
+  await a.name('Tess'); await b.name('Uma'); await S.query("delete from test.results where game = $1", [game]);
+  await run(a, 150000); await run(a, 280000, 'needles', 'rally'); await run(b, 270000, 'needles'); await run(b, 300000, 'sun');
+  assert.deepEqual((await top(a)).map(r => r.time), [150000]); assert.deepEqual((await top(a, 'needles')).map(r => [r.name, r.time, r.mode]), [['Uma', 270000, 'coupe'], ['Tess', 280000, 'rally']]); assert.deepEqual((await top(a, 'sun')).map(r => r.time), [300000]);
+  assert.equal((await run(a, 150000, 'needles')).status, 400); assert.equal((await run(a, 280000, 'nope')).status, 400); assert.equal((await a.win('propwash', { track: 'needles' })).status, 400); // too fast there, no such track, a game without tracks
+  assert.deepEqual((await a.board('game=' + game)).map(r => [r.name, r.time]), [['Tess', 150000]]); assert.deepEqual((await a.board(`game=${game}&track=needles`)).map(r => r.name), ['Uma', 'Tess']);
+  assert.deepEqual((await a.board()).find(r => r.me).games.map(g => [g.track, g.time]).sort(), [['', 150000], ['needles', 280000]]);
+  const put = (d, time, track, data) => d.call('', { replay: { game, time, track, data } }), get = t => a.call(`?replay=${game}&track=${t}`).then(r => r.replay);
+  assert.equal((await put(a, 280000, 'needles', 'slower')).ok, false); assert.equal((await put(b, 270000, 'needles', 'uma')).ok, true); assert.equal((await put(a, 150000, '', 'tess')).ok, true); assert.equal((await put(b, 270000, 'nope', 'x')).status, 400);
+  assert.equal((await get('needles')).data, 'uma'); assert.equal((await get('')).data, 'tess'); assert.equal(await get('sun'), null);
+});
+test('a racer profile: every track and vehicle, finished runs and restarts, across devices with the same name', async () => {
+  const game = 'million-dollar-run', a = device(), b = device(), c = device(), id = async d => (await d.board()).find(r => r.me).id, run = (d, time, o = {}) => d.win(game, { result: 'done', mode: 'rally', stats: { time }, ...o }), quit = (d, ran, o = {}) => d.win(game, { result: 'quit', mode: 'rally', stats: { ran }, ...o });
+  await a.name('Vic Racer'); await b.name('vic racer'); await c.name('Someone else'); await run(a, 150000); await run(a, 160000); await quit(a, 30000); await quit(a, 50000); await run(b, 170000); await run(b, 290000, { track: 'sun', mode: 'pickup' }); await quit(b, 60000, { track: 'sun', mode: 'muscle' }); await run(c, 140000);
+  const p = (await c.call(`?game=${game}&racer=${await id(a)}`)).racer; assert.equal(p.name, 'Vic Racer'); assert.equal(p.me, false); assert.equal((await b.call(`?game=${game}&racer=${await id(a)}`)).racer.me, true);
+  assert.deepEqual(p.rows.map(r => [r.track, r.mode, r.runs, r.quits, r.best, r.avg, r.quitAvg]), [['', 'rally', 3, 2, 150000, 160000, 40000], ['sun', 'muscle', 0, 1, null, null, 60000], ['sun', 'pickup', 1, 0, 290000, 290000, null]]);
+  assert.equal((await a.board('game=' + game)).find(r => r.me).played, 2); assert.equal((await a.board()).find(r => r.me).played, 2); // restarts never count as games played
+  assert.equal((await quit(a, 0)).status, 400); assert.equal((await quit(a, 'x')).status, 400); assert.equal((await a.call(`?game=${game}&racer=999999`)).racer, null); assert.equal((await a.call(`?game=${game}&racer=zz`)).racer, null);
+  const u = device(), v = device(); await u.name(''); await v.name(''); await run(u, 155000); await run(v, 156000); assert.equal((await u.call(`?game=${game}&racer=${await id(u)}`)).racer.rows[0].runs, 1); // two phones with no name are not the same person
 });
 test('who is playing right now, and how to join them', async () => {
   const a = device(), b = device(), c = device(), put = (d, r) => d.call('', { room: { game: 'grub-wars', code: 'ABCD', people: 1, seats: 2, doing: 'cpu', ...r } }), list = d => d.call('?rooms=1').then(r => r.rooms);

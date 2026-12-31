@@ -67,26 +67,26 @@ function tiles(r,id){
   return box;
 }
 function row(r,i){
-  const li=document.createElement('li'),one=$('g').value;if(r.me)li.className='me';
+  const li=document.createElement('li'),[one]=$('g').value.split('/');if(r.me)li.className='me';
   add(li,'span','n',i+1);
   const mid=document.createElement('div'),who=add(mid,'div','who',r.name);if(r.me)add(who,'small','','this device');li.append(mid);
   const w=add(li,'div','w',''),t=one&&r.time!=null;add(w,'b','',t?clock(r.time):r.wins.toLocaleString());w.append(t?'best time':r.wins===1?'win':'wins');
   if(one){li.append(tiles(r,one));return li;}
   const vs=r.played-r.runs,m=[];if(vs)m.push(count(vs,'game','games')+' played',pct(r.wins,vs)+' won');if(r.runs)m.push(count(r.runs,'timed run','timed runs'));add(mid,'div','more',m.join(' · '));
   const all=document.createElement('details');all.open=r.me;add(all,'summary','','Every game');
-  for(const g of r.games){add(all,'h2','',(games.find(x=>x.id===g.game)||{name:g.game}).name);all.append(tiles(g,g.game));}
+  for(const g of r.games){const x=games.find(x=>x.id===g.game)||{name:g.game},t=(x.tracks||[]).find(t=>t.id===(g.track||''));add(all,'h2','',x.name+(t?': '+t.name:''));all.append(tiles(g,g.game));}
   li.append(all);return li;
 }
 async function draw(){
   const t=++turn;
   try{
-    const r=await fetch('/api/stats?'+new URLSearchParams({game:$('g').value,people:$('p').value}));if(!r.ok)throw 0;
+    const [game,track='']=$('g').value.split('/'),r=await fetch('/api/stats?'+new URLSearchParams({game,track,people:$('p').value}));if(!r.ok)throw 0;
     const {board}=await r.json();if(t!==turn)return;
     if(board.length)list.replaceChildren(...board.map(row));else note('No finished matches here yet. Play one and it shows up.');
   }catch(e){if(t===turn)note('Could not load the stats. Pull down to refresh.');}
 }
 async function mine(){try{const m=await(await fetch('/api/stats?me=1')).json();$('mineT').textContent=m.name?'This device is “'+m.name+'”':'This device has no name yet';$('ren').textContent=m.name?'Change name':'Add a name';$('ren').onclick=async()=>{if(await KoehlStats.ask(m.name)!==null){mine();draw();}};}catch(e){$('mine').hidden=true;}}
-const list_=fetch('/games.json',{cache:'no-store'}).then(r=>r.json()).then(l=>{games=l;for(const g of l){const o=document.createElement('option');o.value=g.id;o.textContent=g.name;$('g').append(o);}
+const list_=fetch('/games.json',{cache:'no-store'}).then(r=>r.json()).then(l=>{games=l;for(const g of l)for(const t of g.tracks||[{id:'',name:''}]){const o=document.createElement('option');o.value=g.id+(t.id?'/'+t.id:'');o.textContent=g.name+(t.name?': '+t.name:'');$('g').append(o);}
   const w=new URLSearchParams(location.search).get('game');if(w&&l.some(g=>g.id===w))$('g').value=w;}).catch(()=>{});
 $('g').onchange=$('p').onchange=draw;addEventListener('koehl-named',()=>{mine();draw();});
 list_.then(draw);mine();
