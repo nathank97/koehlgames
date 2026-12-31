@@ -114,3 +114,9 @@ Andrew's laptop could not join the phone at all. The phone saw three tries of ab
 **There is no working relay.** Not one try on either device got a `relay` address: both of PeerJS's public relays answered with error 701 (cannot be reached), on that Wi-Fi and on cellular. So on any network like this, no online game on the hub can connect two devices. That needs a relay of our own, with a small file in `api/` that hands out short-lived passwords. It is Nathan's call; Andrew has the message for him.
 
 Build 5: a failed join on such a network now says to switch one device to cellular.
+
+## Stage 2, build 6 (2026-12-30): the relay
+Nathan put a relay of our own on `main` (`shared/koehl-relay.js`, `api/relay.js`, Cloudflare). Merged into this branch. `index.html` no longer lists PeerJS's two dead relays, only the two servers that say how a device can be reached; the shared code adds the relay.
+- Tested with nothing but a relay to connect through, handed out the way the live site does it (`HUB=1` before any test in `tests/weak-links/`): joining, playing and ten network changes all work, 3 s standstill for a guest and 5 to 6 s for a host.
+- In the readings, `"path":"relay"` means the relay is in use, `"direct"` means it was not needed.
+- Not tested from here: Cloudflare's relay itself, because this machine can only reach web pages. Andrew tries it on the Wi-Fi that keeps devices apart.

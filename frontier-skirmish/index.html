@@ -9,9 +9,9 @@
 <meta name="theme-color" content="#141b11">
 <script src="/shared/koehl-stats.js" defer></script>
 <script>
-/* Where the devices ask "how can others reach me?" (stun) and who passes messages on when they cannot reach each other (turn). The
-   shared room has one of the first kind built in. If that one does not answer, nobody can join, so this game asks two. */
-window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }, { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478?transport=tcp'], username: 'peerjs', credential: 'peerjsp' }] } };
+/* Where the devices ask "how can others reach me?". The shared room has one such server built in. If that one does not answer, nobody
+   can join directly, so this game asks two. /shared/koehl-relay.js adds our relay to this list, for networks that keep devices apart. */
+window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }] } };
 </script>
 <script src="/shared/koehl-room.js"></script>
 <script src="/shared/koehl-live.js"></script>
