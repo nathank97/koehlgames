@@ -81,7 +81,7 @@ export default function setup(X) {
   const ahead = (c, L) => { const s = c.s + L; if (!FORK) return s; if (c.s >= S1) return s > GL - 2 ? FORK[1] + s - GL + 2 : s; return c.dirt && c.s < FORK[0] + 25 && s > FORK[0] ? S1 + s - FORK[0] : Math.min(s, END - 2); };
   const obstacles = c => { // keep to the open side of roadblocks and spikes
     if (c.s >= S1) return null; for (const r of rows) if (c.s > r.s - (r.k ? PLAN.rows - 6 : 85) && c.s < r.s + 5) return [r.mid, 30]; for (const p of PLAN.spikes) if (c.s > p.s - 70 && c.s < p.s + 2) return [p.from < -3 ? 4.2 : -4.2, 60]; return null; };
-  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false, turf: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, seen = 0, stormy = 0, wrecked = 0, found = 0, mine = 1.5, rammed = -9;
+  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false, turf: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, stormy = 0, wrecked = 0, found = 0, mine = 1.5, rammed = -9;
   function drive(c, dt) {
     const q = prog(c.s), gap = P.q - q, same = !P.turf && c.s >= S1 === P.dirt, L = 7 + c.v * .42, dirt = c.s >= S1; c.tm += dt; c.gap = same || Math.abs(gap) > 60 ? gap : 1e3;
     if (FORK && c.s < FORK[0] + 20) c.dirt = P.dirt && c.follow ? 1 : 0;
@@ -136,7 +136,7 @@ export default function setup(X) {
     if (!/drive|end|bust/.test(S.mode)) return; const dt = DT, live = S.mode === 'drive'; at(me.s, tmp2); P.q = prog(me.s); P.s = me.s; P.d = me.d; P.turf = me.s >= S2; P.dirt = me.s >= S1 && !P.turf; P.v = Math.max(0, me.vx * tmp2.tx + me.vz * tmp2.tz); busy = 0; for (const c of cops) if (c.st === 'on' && /pull|shove/.test(c.mode) && c.gap < 42) busy = 1;
     const on = cops.filter(c => c.st === 'on').sort((a, b) => Math.abs(a.gap ?? 1e3) - Math.abs(b.gap ?? 1e3) || a.id - b.id); on.forEach((c, k) => { c.rank = k; });
     if (live) for (const c of cops) if (c.st === 'wait') {
-      if (c.role === 'start' && S.t > c.t) { c.st = 'on'; c.v = 60; c.follow = c.side < 0; if (!seen) { seen = 1; say('Police behind you. Beat them to Wyoming', 1, 2.6); } }
+      if (c.role === 'start' && S.t > c.t) { c.st = 'on'; c.v = 60; c.follow = c.side < 0; }
       if (c.role === 'join') { if (c.town && P.dirt && !c.moved && P.q > FORK[0] + 200) { c.moved = 1; put(c, PLAN.meet, 8.4); } if (me.s < S1 && P.q > (c.moved ? FORK[1] + 25 : c.s0)) { c.st = 'on'; c.v = 14; } }
     }
     let close = 1e9; for (const c of cops) { if (c.st === 'wait') continue; c.px = c.x; c.pz = c.z; c.py = c.y; c.ph = c.h; if (c.st === 'on') { drive(c, dt); keepIn(c); } else if (c.out) { slide(c, dt); keepIn(c); again(c, dt); } if (!me.fall) touch(c); if (c.st === 'on' || !c.watch && Math.hypot(c.vx, c.vz) < 3) close = Math.min(close, Math.hypot(c.x - me.x, c.z - me.z)); }
@@ -146,11 +146,10 @@ export default function setup(X) {
     if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
     if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel road on the left goes around town', 1, 2.6); }
     if (TK.snow && !stormy && P.q > TK.stormSay) { stormy = 1; say('Storm closing in. The road is slick', 1, 2.4); }
-    if (me.s < S1) { for (const b of PLAN.blocks) if (!b.told && P.q > b.s - 330 && P.q < b.s) { b.told = 1; say(`Roadblock. Squeeze by on the ${b.gap > 0 ? 'right' : 'left'}, or ram it`, 1, 2.4); tone(660, .12, .2, 'square'); } for (const p of PLAN.spikes) if (!p.told && P.q > p.s - 280 && P.q < p.s) { p.told = 1; say(`Spikes ahead. Keep ${p.from < -3 ? 'right' : 'left'}`, 1, 2); tone(660, .12, .2, 'square'); } }
   }
   /* the game would tow a stuck car back to the last checkpoint. With the police about, that is the end of the run */
   const stuck = () => cops.some(c => c.st === 'on') && (bust('You got stuck, and they caught up.'), true);
-  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } for (const b of [...PLAN.blocks, ...PLAN.spikes]) b.told = 0; B = warn = knocked = popped = seen = stormy = wrecked = found = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
+  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } B = warn = knocked = popped = stormy = wrecked = found = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
 
   /* ---------- what you see and hear ---------- */
   const css = document.createElement('style'); css.textContent = '#dmg{position:absolute;right:116px;top:25px;white-space:nowrap}#bar{position:absolute;left:50%;bottom:20px;width:30%;max-width:300px;transform:translateX(-50%);text-align:center;font:900 20px/1.1 var(--f);opacity:0}#bar i{display:block;height:12px;margin-top:5px;border-radius:6px;background:rgba(21,19,15,.6);overflow:hidden}#bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#e33124,#2b62f0)}#back{position:absolute;left:0;right:0;bottom:6px;height:40px}#back span{position:absolute;bottom:0;width:64px;margin-left:-32px;text-align:center;font:800 14px/1 var(--f);opacity:0}#back span::before{content:"";display:block;width:0;margin:0 auto 3px;border:11px solid transparent;border-top:0;border-bottom:13px solid var(--c)}'; document.head.append(css);
