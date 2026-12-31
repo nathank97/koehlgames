@@ -11,11 +11,16 @@
  *                                            the totals plus games: [one such row per game]
  * POST /api/stats { name }                -> name this device (an empty name means "skipped, do not ask again")
  * POST /api/stats { match: {...} }        -> save one finished match for this device
- * GET  /api/stats?game=<id>&top=10         -> { top: [{ name, me, time, mode, at }] }   the fastest runs, one row per run, so a name can show
- *                                            more than once. Up to 100. at = when it was saved
+ * GET  /api/stats?game=<id>&top=10         -> { top: [{ id, name, me, time, mode, at }] }   the fastest runs, one row per run, so a name can show
+ *                                            more than once. Up to 100. at = when it was saved, id = the device, for racer= below
+ * GET  /api/stats?game=<id>&racer=<device> -> { racer: { name, me, rows: [{ track, mode, runs, quits, best, avg, quitAvg, first, last }] } or null }   everything one
+ *                                            player has driven, on every device with that name. One row per track and mode. Times in milliseconds.
+ *                                            quits = runs started over or left, quitAvg = where the clock stood on average when that happened
  * GET  /api/stats?replay=<id>             -> { replay: { name, me, time, data } or null }   the recorded run to race in that game
  * POST /api/stats { replay: { game, time, data } } -> keep the recording of the fastest run in a game, one per game. { ok: false } unless this
  *                                            device already has that time and nobody is faster. data is any text up to 64 KB; only the game reads it
+ * A game with several tracks lists them in games.json ("tracks"). Send track: '<id>' with a match or replay, and add &track=<id> to game=, top= or replay=.
+ * No track means the first one, so runs saved before a game had tracks count as that.
  * GET  /api/stats?rooms=1                 -> { rooms: [{ name, me, game, title, link, code, people, seats, doing }] }   matches with a free spot right now
  * POST /api/stats { room: { game, code, people, seats, doing } } -> this device is in a match others can join. Send it again every 15 seconds or so: it drops
  *                                            off the list after 45. people: 0 takes it off now. doing = cpu (against the computer), match or wait
@@ -24,7 +29,7 @@ const crypto = require('crypto');
 const GAMES = require('../../games.json');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-const RESULTS = ['win', 'loss', 'draw', 'done']; // done = finished a run with nobody to beat, like a time trial
+const RESULTS = ['win', 'loss', 'draw', 'done', 'quit']; // done = finished a run with nobody to beat, like a time trial. quit = started one and gave up: only racer= counts those
 // Every number a game may send, with the most one match can add. Anything else is dropped.
 // Pairs that make a percentage: shots + hits, bombs + bombHits, drones + droneHits. level keeps the highest, time (milliseconds) the lowest, the rest add up.
 const LIMITS = { kills: 1e4, deaths: 1e4, shots: 1e5, hits: 1e5, downed: 1e4, crashed: 1e4, bombs: 1e4, bombHits: 1e4, drones: 1e4, droneHits: 1e4, level: 1e5, time: 864e5 };
@@ -36,17 +41,21 @@ const cleanName = s => String(s ?? '').replace(/[\u0000-\u001f\u007f<>]/g, '').r
 const readKey = req => { const m = new RegExp('(?:^|;\\s*)' + COOKIE + '=([^;]+)').exec(req.headers.cookie || ''); return m && UUID.test(m[1]) ? m[1] : null; };
 const whole = (v, max) => { const n = Math.round(Number(v)); return Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : null; };
 
+const trackOf = (game, id) => { const g = GAMES.find(g => g.id === game); return g && (id ? (g.tracks || []).find(t => t.id === id) : (g.tracks || []).find(t => !t.id) || {}); }; // undefined = no such track
+
 function cleanMatch(m) {
   if (!m || typeof m !== 'object' || !UUID.test(m.id) || !RESULTS.includes(m.result)) return null;
-  const g = GAMES.find(g => g.id === m.game); if (!g) return null;
+  const g = GAMES.find(g => g.id === m.game), t = trackOf(m.game, m.track); if (!t) return null;
+  const base = { id: m.id, game: m.game, result: m.result, mode: String(m.mode || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), rivals: whole(m.rivals, 20) || 0 }, track = m.track ? { track: t.id } : {};
+  if (m.result === 'quit') { const ran = whole(m.stats && m.stats.ran, LIMITS.time); return ran ? { ...base, stats: { ran, ...track } } : null; }
   const stats = {}; for (const k in LIMITS) { const n = m.stats && m.stats[k] != null ? whole(m.stats[k], LIMITS[k]) : null; if (n !== null && (n || k !== 'time')) stats[k] = n; }
-  if (stats.time != null && stats.time < (g.minTime || 0)) return null; // faster than anyone could really drive it
-  return { id: m.id, game: m.game, result: m.result, mode: String(m.mode || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 20), rivals: whole(m.rivals, 20) || 0, stats };
+  if (stats.time != null && stats.time < (t.minTime || g.minTime || 0)) return null; // faster than anyone could really drive it
+  return { ...base, stats: { ...stats, ...track } };
 }
 
 function cleanReplay(p) {
-  if (!p || typeof p !== 'object' || !GAMES.some(g => g.id === p.game) || !Number.isInteger(p.time) || p.time < 1 || p.time > LIMITS.time) return null;
-  return typeof p.data === 'string' && p.data && p.data.length <= REPLAY && !p.data.includes('\u0000') ? { game: p.game, time: p.time, data: p.data } : null;
+  if (!p || typeof p !== 'object' || !trackOf(p.game, p.track) || !Number.isInteger(p.time) || p.time < 1 || p.time > LIMITS.time) return null;
+  return typeof p.data === 'string' && p.data && p.data.length <= REPLAY && !p.data.includes('\u0000') ? { game: p.game, track: p.track || '', time: p.time, data: p.data } : null;
 }
 
 // a match other people can drop into. One per device
@@ -68,6 +77,7 @@ function byDevice(rows) {
 }
 
 function makeHandler(query, schema) {
+  const ON = "coalesce(r.stats->>'track', '')", slot = (game, track) => game + (track ? '/' + track : ''); // a run's track. A recording is kept under game/track
   const D = schema + '.devices', R = schema + '.results', P = schema + '.replays', O = schema + '.rooms';
   const SETUP = [
     `create schema if not exists ${schema}`,
@@ -94,7 +104,7 @@ function makeHandler(query, schema) {
     try {
       const key = readKey(req);
       if (req.method === 'GET') {
-        const q = req.query || {};
+        const q = req.query || {}, track = String(q.track || '');
         if (q.me) {
           const [d] = key ? await db(`select name from ${D} where key = $1`, [key]) : [];
           return res.status(200).json({ known: !!d && d.name !== null, name: (d && d.name) || '' });
@@ -106,22 +116,30 @@ function makeHandler(query, schema) {
         }
         if (q.replay) { // only while the run it came from is still on the board, so deleting a result takes its recording away too
           const [p] = await db(`select d.id, d.name, (d.key = $2::uuid) is true as me, p.time, p.data from ${P} p join ${D} d on d.id = p.device_id
-            where p.game = $1 and exists (select 1 from ${R} r where r.device_id = p.device_id and r.game = p.game and (r.stats->>'time')::int = p.time)`, [String(q.replay), key]);
+            where p.game = $1 and exists (select 1 from ${R} r where r.device_id = p.device_id and r.game = $3 and ${ON} = $4 and (r.stats->>'time')::int = p.time)`, [slot(q.replay, track), key, String(q.replay), track]);
           return res.status(200).json({ replay: p ? { name: p.name || 'Device ' + p.id, me: p.me, time: p.time, data: p.data } : null });
+        }
+        if (q.game && q.racer) { // one player's own record. A second phone with the same name is the same player
+          const who = whole(q.racer, 2147483647) || 0, [d] = await db(`select name from ${D} where id = $1`, [who]);
+          const rows = d ? await db(`select ${ON} as track, r.mode, bool_or(d.key = $3::uuid) is true as me, count(*) filter (where r.result = 'done')::int as runs, count(*) filter (where r.result = 'quit')::int as quits,
+              min((r.stats->>'time')::int) as best, round(avg((r.stats->>'time')::int))::int as avg, round(avg((r.stats->>'ran')::int))::int as "quitAvg", min(r.played_at) as first, max(r.played_at) as last
+            from ${R} r join ${D} d on d.id = r.device_id where r.game = $1 and r.result in ('done', 'quit') and (d.id = $2 or d.name <> '' and lower(d.name) = (select lower(x.name) from ${D} x where x.id = $2))
+            group by 1, 2 order by 1, count(*) desc, 2`, [String(q.game), who, key]) : [];
+          return res.status(200).json({ racer: d ? { name: d.name || 'Device ' + who, me: rows.some(r => r.me), rows: rows.map(({ me, ...r }) => r) } : null });
         }
         if (q.game && q.top) {
           const top = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, (r.stats->>'time')::int as time, r.mode, r.played_at as at
-            from ${R} r join ${D} d on d.id = r.device_id where r.game = $1 and r.stats->>'time' is not null
-            order by 4, r.played_at, r.id limit $2::int`, [String(q.game), Math.max(1, whole(q.top, 100) || 10), key]);
-          return res.status(200).json({ top: top.map(({ id, name, ...r }) => ({ name: name || 'Device ' + id, ...r })) });
+            from ${R} r join ${D} d on d.id = r.device_id where r.game = $1 and ${ON} = $4 and r.stats->>'time' is not null
+            order by 4, r.played_at, r.id limit $2::int`, [String(q.game), Math.max(1, whole(q.top, 100) || 10), key, track]);
+          return res.status(200).json({ top: top.map(r => ({ ...r, name: r.name || 'Device ' + r.id })) });
         }
         const game = String(q.game || ''), pull = k => `${k === 'level' ? 'max' : k === 'time' ? 'min' : 'sum'}((r.stats->>'${k}')::int)::int as "${k}"`;
-        const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, r.game, count(*)::int as played,
+        const rows = await db(`select d.id, d.name, (d.key = $3::uuid) is true as me, r.game, ${ON} as track, count(*)::int as played,
             ${['done', 'win', 'draw'].map((x, i) => `count(*) filter (where r.result = '${x}')::int as ${['runs', 'wins', 'draws'][i]}`).join(', ')}, ${Object.keys(LIMITS).map(pull).join(', ')}
           from ${R} r join ${D} d on d.id = r.device_id
-          where ($1 = '' or r.game = $1) and ($2 = 0 or r.rivals > 0)
-          group by d.id, r.game order by played desc, r.game limit 3000`, [game, q.people ? 1 : 0, key]);
-        const board = game ? rows.map(({ game: _, ...r }) => r) : byDevice(rows);
+          where ($1 = '' or r.game = $1 and ${ON} = $4) and ($2 = 0 or r.rivals > 0) and r.result <> 'quit'
+          group by d.id, r.game, ${ON} order by played desc, r.game, track limit 3000`, [game, q.people ? 1 : 0, key, track]);
+        const board = game ? rows.map(({ game: _, track: t, ...r }) => r) : byDevice(rows);
         board.sort((x, y) => (x.time ?? Infinity) - (y.time ?? Infinity) || y.wins - x.wins || x.played - y.played || x.id - y.id);
         return res.status(200).json({ board: board.slice(0, 100).map(r => ({ ...r, name: r.name || 'Device ' + r.id })) });
       }
@@ -133,9 +151,9 @@ function makeHandler(query, schema) {
       if (b.replay !== undefined) {
         const p = cleanReplay(b.replay); if (!p) return res.status(400).json({ error: 'replay' });
         const kept = key ? await db(`insert into ${P} (game, device_id, time, data) select $1, d.id, $2::int, $3 from ${D} d where d.key = $4::uuid
-            and exists (select 1 from ${R} r where r.device_id = d.id and r.game = $1 and (r.stats->>'time')::int = $2::int)
-            and not exists (select 1 from ${R} r where r.game = $1 and (r.stats->>'time')::int < $2::int)
-          on conflict (game) do update set device_id = excluded.device_id, time = excluded.time, data = excluded.data returning time`, [p.game, p.time, p.data, key]) : [];
+            and exists (select 1 from ${R} r where r.device_id = d.id and r.game = $5 and ${ON} = $6 and (r.stats->>'time')::int = $2::int)
+            and not exists (select 1 from ${R} r where r.game = $5 and ${ON} = $6 and (r.stats->>'time')::int < $2::int)
+          on conflict (game) do update set device_id = excluded.device_id, time = excluded.time, data = excluded.data returning time`, [slot(p.game, p.track), p.time, p.data, key, p.game, p.track]) : [];
         return res.status(200).json({ ok: kept.length > 0 });
       }
       const room = b.room === undefined ? null : cleanRoom(b.room); if (b.room !== undefined && !room) return res.status(400).json({ error: 'room' });

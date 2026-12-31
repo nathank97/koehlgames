@@ -8,6 +8,7 @@
  *   window.KoehlStats?.match({ result: 'win' | 'loss' | 'draw', rivals: 2, mode: 'ffa', stats: { kills, deaths, shots, hits, level } });
  * For a time trial, once per finished run (time in milliseconds, best time ranks first):
  *   await window.KoehlStats?.match({ result: 'done', stats: { time: 412350 } });
+ *   track: '<id>' when the game lists tracks in games.json. result: 'quit', stats: { ran: 41200 } = a run started over or left, at that point on the clock.
  *   rivals = how many PEOPLE were on the other side (0 = only the computer). mode and stats are optional.
  * Do not call it when two people share one screen: there is no telling whose win it was.
  * The ?. matters: in a Claude artifact this file does not exist and the game must still work.
@@ -44,8 +45,9 @@
 
   function match(o) {
     try {
-      held.push({ id: id(), game: game(), result: o.result, rivals: o.rivals || 0, mode: o.mode || '', stats: o.stats || {} });
-      held = held.slice(-30); store(QUEUE, JSON.stringify(held)); return flush();
+      held.push({ id: id(), game: game(), result: o.result, rivals: o.rivals || 0, mode: o.mode || '', track: o.track || '', stats: o.stats || {} });
+      while (held.length > 30) { var q = held.findIndex(function (x) { return x.result === 'quit'; }); held.splice(q < 0 ? 0 : q, 1); } // offline for long: finished matches outlast abandoned ones
+      store(QUEUE, JSON.stringify(held)); return flush();
     } catch (e) { return Promise.resolve(); }
   }
   function rename(name) { return next(function () { return post({ name: name }); }).then(function (r) { store(NAME, r.name); return r.name; }); }
