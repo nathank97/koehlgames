@@ -1,7 +1,9 @@
 /* The roadside on US 212: fences, power lines, side streets, town yards, landmarks, bales and cattle, and the state line.
    Only looks. What a car can hit is set in chase.js and by the road data. Everything here is made in code. */
-export default function prairie(X) {
-  const { THREE, scene, M, Road, N, N1, S1, FORK, HW, EDGE, SUN, TK, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, sign, signMat, paintSign, font, landY, clamp, lerp } = X;
+export default function prairie(X, PLAN) {
+  const { THREE, scene, M, Road, N, N1, S1, FORK, HW, EDGE, SUN, TK, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, sign, signMat, paintSign, font, landY, clamp, lerp, TRUNK, tk } = X;
+  /* something a car can hit: where it stands, how thick it is, and how much worse it is than a tree */
+  const solid = (x, z, y, r, k) => { const c = tk(x, z); (TRUNK.get(c) || TRUNK.set(c, []).get(c)).push([x, z, y, r, k]); };
   let seed = 212; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, END = (N1 - 1) * 2, far = {}, TOWN = TK.town;
   const flat = mat({ side: THREE.DoubleSide, po: -1, v: groundV.replace('SKY', 'vs=sky; fo=vec2(0.);'), f: groundF });
   const wireMat = mat({ t: 1, v: 'varying vec3 wp; void main(){ wp=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', f: 'uniform float op; varying vec3 wp; void main(){ gl_FragColor=vec4(.20,.18,.16,op*smoothstep(130.,25.,length(wp-cam))*(1.-.5*'+(TK.snow?'storm':'0.')+')); }', u: { op: { value: .7 } } });
@@ -34,9 +36,9 @@ export default function prairie(X) {
       if (q % 40 === 39 || s + 8 > b) { if (B.p.length) B.mesh(); if (F.p.length) F.mesh(flat); lines(W); B = new Build(); F = new Build(); W = []; }
     }
   }
-  /* power line on the right side of the highway */
-  { let B = new Build(), W = [], last = null, q = 0; for (let s = 40; s < END - 10; s += 58, q++) { at(s, o); const e = edgeAt(s, 1).dist, d = e + 1.7, g = groundY(s, Math.min(d, 15.9)), x = o.x + o.nx * d, z = o.z + o.nz * d; if (nearFork(s, x, z)) { last = null; continue; }
-      B.box({ x, y: g - .5, z, h: o.h }, .26, 9.8, .26, [.36, .27, .20]); B.box({ x, y: g + 8.5, z, h: o.h }, 2.5, .14, .14, [.40, .31, .23]); const T = [-1.15, 1.15].map(u => [x + o.nx * u, g + 8.75, z + o.nz * u]);
+  /* power line on the right side of the highway. It stands in the ditch, inside the fence, so stay off it. At a roadblock it steps back to leave the gap open */
+  { let B = new Build(), W = [], last = null, q = 0; for (let s = 40; s < END - 10; s += 58, q++) { at(s, o); const e = edgeAt(s, 1).dist, shut = PLAN.blocks.some(b => s > b.s - 50 && s < b.s + PLAN.rows + 45), d = shut ? e + 1.2 : e > 13 ? 12.3 : e - .75, g = groundY(s, Math.min(d, 15.9)), x = o.x + o.nx * d, z = o.z + o.nz * d; if (nearFork(s, x, z)) { last = null; continue; }
+      if (!shut) solid(x, z, g, .17, 2.6); B.box({ x, y: g - .5, z, h: o.h }, .28, 9.8, .28, [.36, .27, .20]); B.box({ x, y: g + 8.5, z, h: o.h }, 2.5, .14, .14, [.40, .31, .23]); const T = [-1.15, 1.15].map(u => [x + o.nx * u, g + 8.75, z + o.nz * u]);
       if (last) T.forEach((t, k) => { const f = last[k], n = 7, c = j => { const u = j / n; return [lerp(f[0], t[0], u), lerp(f[1], t[1], u) - 4 * .9 * u * (1 - u), lerp(f[2], t[2], u)]; }; for (let j = 0; j < n; j++) W.push(...c(j), ...c(j + 1)); }); last = T; if (q % 6 === 5) { B.mesh(); lines(W); B = new Build(); W = []; } } if (B.p.length) B.mesh(); lines(W); }
   /* landmarks */
   const B = new Build(), tint = (c, k) => c.map(v => v * k), ring = (x, y, z, r0, r1, h, n, col, cap) => { for (let i = 0; i < n; i++) { const a = i / n * 6.2832, b = (i + 1) / n * 6.2832, p = (r, u, t) => [x + Math.cos(t) * r, y + u, z + Math.sin(t) * r]; B.quad(p(r0, 0, b), p(r0, 0, a), p(r1, h, a), p(r1, h, b), tint(col, i % 2 ? 1 : .95), undefined, .9); if (cap) B.tri(p(r1, h, b), p(r1, h, a), [x, y + h, z], col, .5, .9); } };
@@ -56,6 +58,6 @@ export default function prairie(X) {
   const us = plate([['US', 96, 64], ['212', 236, 124]]); for (const s of [420, 1620, 2700, 4840, 6120]) sign(us, s, HW + 2.6, 1.3, 1.6, 1.6, .1);
   const arrow = signMat(paintSign(512, 256, (g, w, h) => { g.fillStyle = '#e8740c'; g.fillRect(0, 0, w, h); g.strokeStyle = '#15130f'; g.lineWidth = 8; g.strokeRect(12, 12, w - 24, h - 24); g.fillStyle = '#15130f'; g.textAlign = 'center'; g.font = font(900, 70); g.fillText('GRAVEL ROAD', w / 2, 96, w - 50); g.beginPath(); g.moveTo(70, 176); g.lineTo(150, 122); g.lineTo(150, 156); g.lineTo(430, 156); g.lineTo(430, 196); g.lineTo(150, 196); g.lineTo(150, 230); g.fill(); })); if (FORK) { sign(arrow, FORK[0] - 230, -HW - 3.4, 4.2, 2.1, 1.5, -.1, 2); sign(arrow, FORK[0] - 70, -HW - 3.4, 4.2, 2.1, 1.5, -.1, 2); sign(arrow, FORK[0] + 17, -HW - 5, 4.2, 2.1, 1.5, .1, 2); }
   { // a gantry over the finish, tall enough to see from the last curve
-    const s = M.finish, G = new Build(), st = [.50, .51, .52]; at(s, o); for (const d of [-9.6, 9.6]) { const p = P(o, s, d, -1); G.box({ x: p[0], y: p[1], z: p[2], h: o.h }, .5, 10.6, .5, st); } G.box({ x: o.x, y: o.y + 6.4, z: o.z, h: o.h }, 19.6, .3, .3, st); G.box({ x: o.x, y: o.y + 9.1, z: o.z, h: o.h }, 19.6, .3, .3, st); G.mesh();
+    const s = M.finish, G = new Build(), st = [.50, .51, .52]; at(s, o); for (const d of [-9.6, 9.6]) { const p = P(o, s, d, -1); G.box({ x: p[0], y: p[1], z: p[2], h: o.h }, .5, 10.6, .5, st); solid(p[0], p[2], o.y, .3, 2.6); } G.box({ x: o.x, y: o.y + 6.4, z: o.z, h: o.h }, 19.6, .3, .3, st); G.box({ x: o.x, y: o.y + 9.1, z: o.z, h: o.h }, 19.6, .3, .3, st); G.mesh();
     const m = signMat(paintSign(1024, 160, (g, w, h) => { g.fillStyle = '#5b3a22'; g.fillRect(0, 0, w, h); g.strokeStyle = '#f3ead8'; g.lineWidth = 8; g.strokeRect(10, 10, w - 20, h - 20); g.fillStyle = '#f3ead8'; g.textAlign = 'center'; g.font = font(900, 104); g.fillText('WYOMING STATE LINE', w / 2, 118, w - 60); })), b = new THREE.Mesh(new THREE.PlaneGeometry(16, 2.5), m); b.position.set(o.x - o.tx * .3, o.y + 7.9, o.z - o.tz * .3); b.rotation.y = -o.h - Math.PI / 2; b.updateMatrix(); b.matrixAutoUpdate = false; m.uniforms.sl.value = .62; scene.add(b); }
 }

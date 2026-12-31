@@ -76,6 +76,10 @@ def side_road():                                  # a second route: leaves the m
     for i,k in ((ia,w),(ib,w[::-1])): m=ss(k/70);e=y[i]*(1-m)+e*m
     FORK=[float(s[ia]),float(s[ib])];n=len(q);s=np.r_[s,s[-1]+2+np.arange(n)*2.];x=np.r_[x,g1(q[:,0],1.5,mode='nearest')];z=np.r_[z,g1(q[:,1],1.5,mode='nearest')];y=np.r_[y,e];src=np.r_[src,np.full(n,-1000.)];seg=np.r_[seg,np.ones(n)];N=len(s);say('second route leaves at',FORK,'and is',2*n,'m long')
 if OPT('BRANCH'): side_road()
+HILL=np.zeros(N)                                  # rolling hills on a flat road: (metres along, height, half length). The land beside the road rises with them
+for l_,s0_ in ((OPT('HILLS',[]),0.),(OPT('HILLS2',[]),N1*2.)):
+    for c_,h_,w_ in l_: q_=np.clip((s-s0_-c_)/w_,-1,1);HILL+=np.where((s>=s0_)&(s<(N1*2. if s0_==0 else 1e9)),h_*(.5+.5*np.cos(np.pi*q_)),0)
+y=y+HILL
 def per(f,*a):                                    # run something along each route on its own, so nothing smooths across the gap between them
     return np.concatenate([f(*[q[i:j] for q in a]) for i,j in ((0,N1),(N1,N)) if j>i])
 tx,tz=per(lambda q:np.gradient(q,2),x),per(lambda q:np.gradient(q,2),z);L=np.hypot(tx,tz);tx/=L;tz/=L;nx,nz=-tz,tx                                  # n points right of travel
@@ -108,6 +112,7 @@ def taller(X,Z,H,a):                              # far peaks stand a little tal
     return H
 def ground(X,Z,extra=False):
     X=np.asarray(X,float).ravel();Z=np.asarray(Z,float).ravel();H,R=natural(X,Z,True);d,i,sd=local(X,Z);E=HW+sh[i];a=np.abs(sd);yr=y[i]+bank[i]*np.clip(sd,-E,E)
+    if HILL.any(): H=H+HILL[i]*(1-ss((a-60)/240))
     far=np.where(a<60,ss((a-E)/np.where(H>yr,2.4,1.6)),1);out=taller(X,Z,yr*(1-far)+H*far,a);return (out,R,d,i,sd) if extra else out
 # ---- edges: rock wall or drop, on each side, every 2 m
 edge={};prof=np.zeros((N,33))
@@ -348,7 +353,7 @@ for q in range(len(uk)): uv,inv=np.unique(tri[ki==q],return_inverse=True);assert
 vo=np.concatenate(vo);io=np.concatenate(io);say('blocks',len(blocks),'verts',vb,'tris',ib//3)
 put('tpos',np.c_[V[vo,0]*4,V[vo,1]*8,V[vo,2]*4].ravel(),'i2');put('tcol',u8(np.c_[col[vo],lum[vo]]).ravel(),'u1');cano=den*np.clip((D-105)/120,0,1)*np.clip((slope-4)/9,.25,1);put('tsky',np.round(np.clip(sky,0,1)*255)[vo]+256*np.round(np.clip(cano,0,1)*15)[vo]+4096*np.round(np.clip(asp*TR.__dict__.get('GOLD',.6),0,1)*7)[vo],'i2');put('tidx',io,'u2')
 put('road',np.c_[x,y,z,bank,sh].ravel(),'f4');alt=np.full(N,np.nan);m=np.abs(seg-np.round(seg))<.01;m&=seg>0
-al=smooth(np.array(y),1);
+al=smooth(np.array(y-HILL),1);
 for n,(g,dx,dz,dy,_,_) in enumerate(off): q=m&(np.round(seg)==n+1);alt[q]=al[q]-dy
 ok=~np.isnan(alt);alt=np.interp(s,s[ok],alt[ok]);say('real altitude ft, start and finish',alt[30]*3.28084,alt[int(fin/2)]*3.28084);put('alt',alt*3.28084,'u2')
 put('edge',np.c_[edge['L'][0]*10,edge['L'][1],edge['R'][0]*10,edge['R'][1]].ravel(),'u1');put('prof',np.clip(prof[::2]*100,-32000,32000).ravel(),'i2');put('rlight',u8(rl).ravel(),'u1')

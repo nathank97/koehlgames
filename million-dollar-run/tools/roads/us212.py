@@ -19,6 +19,9 @@ ROUND=[(9154,12)]                                 # Dartmouth Avenue corner
 TOWN=(8450,10330)
 def OPEN(src):                                    # open ground on both sides as far as the fence, and less between the houses
     t=np.clip((src-TOWN[0])/40,0,1)*np.clip((TOWN[1]-src)/40,0,1);return 15.4-3.9*t
+# Ours, not the survey's: this stretch is nearly flat. Sharp enough on top that a car leaves the ground at about 115 mph
+HILLS=[(400,3.9,76),(590,3.7,70),(900,4.3,76),(1120,3.9,74),(1640,4.2,76),(1880,4.7,78),(2110,4.2,76),(3390,3.0,64),(4010,4.4,76),(4280,4.5,76),(6130,3.2,72),(6580,4.8,76),(6862,5.0,78)]
+HILLS2=[(330,3.6,68),(600,3.9,68),(880,4.0,68),(1180,3.7,68),(2010,3.8,68),(2290,4.1,68),(2570,3.9,68),(2850,3.5,68)]
 STREETS=(420,dict(primary=8.5,secondary=8,tertiary=7.5,residential=7.5,unclassified=6.5,service=4.5))
 MARK=dict(tower=(-606,72),grain=(-350,648))       # the real water tower and grain bins
 def rock_ways(ways): return []
