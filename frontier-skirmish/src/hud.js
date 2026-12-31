@@ -42,12 +42,13 @@
     let armies = [];
     function names(list) { for (const a of armies) a.name.textContent = list[a.o] || ''; }
 
+    const cards = () => $('#hForms').classList.toggle('many', chips.length * (pc ? 46 : 38) > W - (pc ? 275 : 190));   // too many to fit side by side: smaller ones, in rows
     function battle(s, seat, isPc, label) {
       sim = s; who = seat; pc = isPc; live = true; sel.clear(); groups = {}; view.me.who = who; view.me.bit = who >= 0 ? 1 << s.team[who] : 255; $('#hLog').replaceChildren(); shown = null;
       const order = { foot: 0, guns: 1, horse: 2 }; chips = mine().sort((a, b) => order[TYPE[s.ftyp[a]].cls] - order[TYPE[s.ftyp[b]].cls] || s.ftyp[a] - s.ftyp[b] || a - b).map(f => {
         const el = document.createElement('button'), c = view.portrait(s.ftyp[f], s.opt.players[who].color, pc ? 80 : 68), n = document.createElement('b'), bar = document.createElement('i'), g = document.createElement('em'); el.append(c, n, bar, g); el.title = TYPE[s.ftyp[f]].name; el.setAttribute('aria-label', TYPE[s.ftyp[f]].name);
         el.onclick = e => { if (sel.size === 1 && sel.has(f)) look(f); else if (e.shiftKey && sel.has(f)) { sel.delete(f); fresh(); } else pick([f], e.shiftKey); }; return { f, el, n, bar, g };
-      }); $('#hForms').replaceChildren(...chips.map(c => c.el));
+      }); $('#hForms').replaceChildren(...chips.map(c => c.el)); cards();
       armies = s.opt.players.map((p, o) => { const el = document.createElement('div'), i = document.createElement('i'), name = document.createElement('span'), u = document.createElement('u'), bar = document.createElement('s'); i.style.background = root.FSView.COLORS[p.color]; u.append(bar); el.append(i, name, u); return { o, el, name, bar }; }); $('#hArmies').replaceChildren(...armies.map(a => a.el)); names(label);
       home(); fresh();
     }
@@ -131,7 +132,7 @@
       if (glide) { const k = 1 - Math.exp(-dt / 130); cam.x += (glide.x - cam.x) * k; cam.y += (glide.y - cam.y) * k; if (Math.hypot(glide.x - cam.x, glide.y - cam.y) < 2) glide = null; }
       if (now - drawnT > 220) { drawnT = now; fresh(); } if (now - mapT > 200) { mapT = now; view.minimap($('#hMap canvas')); }
     }
-    return { battle, frame, events, names, tip, log, all, sel, size(w, h) { W = w; H = h; }, set live(v) { live = v; if (!v) { sel.clear(); drop(); } }, get who() { return who; }, close() { sim = null; live = false; drop(); } };
+    return { battle, frame, events, names, tip, log, all, sel, size(w, h) { W = w; H = h; cards(); }, set live(v) { live = v; if (!v) { sel.clear(); drop(); } }, get who() { return who; }, close() { sim = null; live = false; drop(); } };
   }
   root.FSHud = { create, ICON };
 })(typeof self !== 'undefined' ? self : this);

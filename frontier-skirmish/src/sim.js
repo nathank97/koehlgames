@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js')); else root.FSSim = make(root.FSData, root.FSAI); })(typeof self !== 'undefined' ? self : this, function (D, AI) {
   'use strict';
-  const VERSION = 's2-2';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's2-3';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -39,10 +39,10 @@
   const EV = { SHOT: 1, DEATH: 2, BLOW: 3, ROUT: 4, VOLLEY: 5, CANNON: 6, ARROW: 7, HIT: 8, OUT: 9, RALLY: 10 };
   const HALFW = 58, BANK = 62;                             // half the width of the river, and how far past the water a crossing begins and ends
 
-  /* opt: { seed, map (size in pixels), players: [{ nation, mix, team, more, brain }], people (fair share each) } */
+  /* opt: { seed, map (size in pixels), land (which kind, see D.LANDS), players: [{ nation, mix, team, men (0 = recommended), brain }], people (fair share each) } */
   function create(opt) {
     const seed = opt.seed >>> 0 || 1, armies = opt.players.length, size = opt.map || 3200;
-    const lists = opt.players.map(p => D.army(p.nation, p.mix, opt.people, p.more)), F = lists.reduce((n, l) => n + l.length, 0), W = size * SUB, TW = size / 64;
+    const lists = opt.players.map(p => D.army(p.nation, p.mix, opt.people, p.men)), F = lists.reduce((n, l) => n + l.length, 0), W = size * SUB, TW = size / 64;
     const heads = ([t, n]) => TYPE[t].cls === 'guns' ? n : n + 3, N = lists.reduce((n, l) => n + l.reduce((m, x) => m + heads(x), 0), 0), base = [];
     lists.reduce((n, l, o) => { base[o] = n; return n + l.length; }, 0); base.push(F);
     const I = n => new Int32Array(n);
@@ -65,7 +65,9 @@
     function rnd(n) { let r = M[1]; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; M[1] = r; return (r >>> 0) % n; }
 
     /* ---------- the land: heights, woods and perhaps a river, grown from the seed ---------- */
-    const hgt = I((TW + 1) * (TW + 1)), wood = new Uint8Array(TW * TW), RN = size / 32, riv = I(RN + 2), cross = [];   // riv: middle of the river for every 32 pixels along it
+    const hgt = I((TW + 1) * (TW + 1)), wood = new Uint8Array(TW * TW), RN = size / 32, riv = I(RN + 2), cross = [], peaks = [], LAND = opt.land | 0, sea = I(RN + 2);   // riv: middle of the river for every 32 pixels along it. peaks: mountains nobody can climb [x, y, radius]. sea: how far the water reaches in from its edge
+    let wx = 0, wy = 0;   // answers from the questions about the way
+    let coast = 0, seaTall = 0, seaFar = 0, shore = 0;   // is there a sea, is it on the left or right (1) or at the top or bottom (0), is that the far edge, and how far in on average
     let wet = 0, tall = 0;   // is there a river, and does it run up and down (1) or side to side (0)
     (function land() {
       let r = (seed * 7 + 12345) | 0; const lr = n => { r ^= r << 13; r ^= r >>> 17; r ^= r << 5; return (r >>> 0) % n; };
@@ -80,22 +82,39 @@
       };
       const n = TW + 1, big = field(n, 14), mid = field(n, 6), w1 = field(n, 8), w2 = field(n, 3), c = TW / 2, bends = field(RN + 2, 26), at = lr(1024);
       for (let k = 0; k < 6; k++) lr(9);
-      wet = opt.river === undefined ? (lr(100) < 55 ? 1 : 0) : opt.river; tall = lr(2);
+      wet = opt.river === undefined ? (lr(100) < 55 && LAND === 0 ? 1 : 0) : opt.river; tall = lr(2);
       const mean = Math.floor(size / 2) + Math.floor((at - 512) * size / 5000);
-      for (let v = 0; v < RN + 2; v++) riv[v] = mean + Math.floor((bends[v] - 512) * size / 5200);
-      if (wet) { const k = size > 3300 ? 4 : 3, gap = Math.floor(size / k); for (let i = 0; i < k; i++) { const v = Math.floor(gap * i + gap / 2 + (lr(1024) - 512) * gap / 3000), bridge = (i + tall) % 2; cross.push({ v, u: riv[Math.floor(v / 32)], bridge, half: bridge ? 46 : 105 }); } }
+      for (let v = 0; v < RN + 2; v++) { const u = mean + Math.floor((bends[v] - 512) * size / 5200); riv[v] = v ? clamp(u, riv[v - 1] - 24, riv[v - 1] + 24) : u; }   // never so steep that an army cannot step off a bridge
+      if (wet) { const k = size > 6000 ? 6 : size > 5000 ? 5 : size > 3300 ? 4 : 3, gap = Math.floor(size / k); for (let i = 0; i < k; i++) { const v = Math.floor(gap * i + gap / 2 + (lr(1024) - 512) * gap / 3000), bridge = (i + tall) % 2; const w = Math.floor(v / 32), t = v - w * 32; cross.push({ v, u: Math.floor((riv[w] * (32 - t) + riv[w + 1] * t) / 32), bridge, half: bridge ? 46 : 105 }); } }
+      if (LAND === 3) {   // the sea: one edge of the field, with bays and headlands
+        coast = 1; seaTall = lr(2); seaFar = lr(2); shore = Math.floor(size * (21 + lr(5)) / 100); const bays = field(RN + 2, 22);
+        for (let v = 0; v < RN + 2; v++) sea[v] = clamp(shore + Math.floor((bays[v] - 512) * size / 5600), Math.floor(size * 9 / 100), Math.floor(size * 34 / 100));
+      }
+      if (LAND === 2) {   // mountains, with passes between them wide enough for an army
+        const want = Math.floor(size / 64 * size / 64 / 480), spots = opt.players.map((p, o) => camp(o));
+        for (let t = 0; t < want * 60 && peaks.length < want; t++) {
+          const r = 170 + lr(peaks.length < want / 2 ? 250 : 110), px = r + 230 + lr(Math.max(1, size - 2 * r - 460)), py = r + 230 + lr(Math.max(1, size - 2 * r - 460)), clear = (a, b, m) => (a - px) * (a - px) + (b - py) * (b - py) > m * m;
+          if (peaks.every(q => clear(q[0], q[1], q[2] + r + 290)) && spots.every(q => clear(q[0], q[1], r + 430))) peaks.push([px, py, r]);
+        }
+      }
+      const crag = peaks.length ? field(n, 2) : null, rise = [[470, 150, 110], [470, 40, 30], [380, 210, 150], [470, 150, 110]][LAND];
       const off = (px, py) => wet ? Math.abs((tall ? px : py) - riv[clamp(Math.floor((tall ? py : px) / 32), 0, RN)]) : 9999;
-      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const h = clamp(Math.floor(((big[j * n + i] * 3 + mid[j * n + i]) / 4 - 470) * 150 / 554), 0, 110), q = off(i * 64, j * 64); hgt[j * n + i] = q < 130 ? 0 : q < 400 ? Math.floor(h * (q - 130) / 270) : h; }
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let h = clamp(Math.floor(((big[j * n + i] * 3 + mid[j * n + i]) / 4 - rise[0]) * rise[1] / 554), 0, rise[2]); const q = Math.min(off(i * 64, j * 64), coast ? 90 - deep(i * CELL, j * CELL) : 9999); h = q < 130 ? 0 : q < 400 ? Math.floor(h * (q - 130) / 270) : h;
+        for (const [a, b, r] of peaks) { const m = Math.floor(r * 135 / 100), d = isqrt((i * 64 - a) * (i * 64 - a) + (j * 64 - b) * (j * 64 - b)); if (d >= m) continue; const t = Math.floor((m - d) * 1024 / m), up = Math.floor(Math.floor(t * t / 1024) * (2048 - t) / 1024), tip = Math.floor(r * 72 / 100) + 12; h = Math.max(0, Math.floor(h * (1024 - up) / 1024) + Math.floor(tip * up / 1024) + (d < r ? Math.floor(Math.floor((crag[j * n + i] - 512) * tip / 1024) * up / 2400) : 0)); }
+        hgt[j * n + i] = h; }
       for (let j = 0; j < TW; j++) for (let i = 0; i < TW; i++) {
-        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110;
+        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110 || coast && deep(i * CELL + CELL / 2, j * CELL + CELL / 2) > -90, skirt = 0;
+          for (const [a, b, r] of peaks) { const d2 = (i * 64 + 32 - a) * (i * 64 + 32 - a) + (j * 64 + 32 - b) * (j * 64 + 32 - b); if (d2 < (r + 50) * (r + 50)) near = true; else if (d2 < (r + 330) * (r + 330)) skirt = 55; }
         for (const k of cross) { const a = (tall ? j : i) * 64 + 32 - k.v, b = (tall ? i : j) * 64 + 32 - k.u; if (a * a + b * b < 230 * 230) near = true; }
         for (let o = 0; o < armies; o++) { const [sx, sy] = camp(o), a = i * 64 + 32 - sx, b = j * 64 + 32 - sy; if (a * a + b * b < 300 * 300) near = true; }
-        wood[j * TW + i] = v > 660 && !near ? 1 : 0;
+        wood[j * TW + i] = v + skirt > (LAND === 1 ? 790 : 660) && !near ? 1 : 0;
       }
     })();
+    function heart() { const m = Math.floor(size / 2); if (!coast) return [m, m]; const u = seaFar ? Math.floor((size - shore) / 2) : Math.floor((size + shore) / 2); return seaTall ? [u, m] : [m, u]; }   // the middle of the dry land
     function camp(o) {   // where an army starts, in pixels: a ring around the middle, with teammates side by side
-      const order = opt.players.map((p, i) => i).sort((a, b) => opt.players[a].team - opt.players[b].team || a - b), k = order.indexOf(o), a = Math.floor(k * 256 / armies + (armies === 2 ? 128 : 224)) & 255, rad = Math.floor(size * (armies < 3 ? 36 : 37) / 100);
-      let px = Math.floor(size / 2 + COS[a] * rad / 1024), py = Math.floor(size / 2 + SIN[a] * rad / 1024);
+      const order = opt.players.map((p, i) => i).sort((a, b) => opt.players[a].team - opt.players[b].team || a - b), k = order.indexOf(o), a = Math.floor(k * 256 / armies + (armies === 2 ? 128 : 224) + (coast && seaTall ? 64 : 0)) & 255, rad = Math.floor(size * (armies < 3 ? 36 : 37) / 100), [mx, my] = heart(), in_ = Math.floor(rad * (size - shore) / size);
+      let px = Math.floor(mx + COS[a] * (coast && seaTall ? in_ : rad) / 1024), py = Math.floor(my + SIN[a] * (coast && !seaTall ? in_ : rad) / 1024);
+      if (coast) { keep(px * SUB, py * SUB, 330); px = Math.floor(wx / SUB); py = Math.floor(wy / SUB); }
       if (wet) { const m = riv[clamp(Math.floor((tall ? py : px) / 32), 0, RN)], q = (tall ? px : py) - m; if (Math.abs(q) < 330) { const to = clamp(m + (q < 0 ? -330 : 330), 260, size - 260); if (tall) px = to; else py = to; } }
       return [px, py];
     }
@@ -108,19 +127,33 @@
     /* the river. How far from its middle a spot is (minus on one bank, plus on the other), and what is there: 0 land, 1 water, 2 ford, 3 bridge */
     function side(px, py) { const u = tall ? px : py, v = Math.floor((tall ? py : px) / SUB), k = clamp(Math.floor(v / 32), 0, RN), t = clamp(v - k * 32, 0, 32); return Math.floor(u / SUB) - Math.floor((riv[k] * (32 - t) + riv[k + 1] * t) / 32); }
     function water(px, py) {
-      if (!wet) return 0; const s = side(px, py); if (s > HALFW || s < -HALFW) return 0;
+      if (coast) return deep(px, py) > 0 ? 1 : 0; if (!wet) return 0; const s = side(px, py); if (s > HALFW || s < -HALFW) return 0;
       const v = Math.floor((tall ? py : px) / SUB); for (let k = 0; k < cross.length; k++) { const d = v - cross[k].v; if (d <= cross[k].half && d >= -cross[k].half) return cross[k].bridge ? 3 : 2; } return 1;
     }
+    /* the sea and the mountains. deep: how far out in the water a spot is (0 or less: on land). keep: the nearest spot at least m pixels clear of
+     * both, in wx, wy. around: is a mountain in the way? Then wx, wy is where to go first to get past it */
+    function deep(px, py) { const b = Math.floor((seaTall ? py : px) / SUB), k = clamp(Math.floor(b / 32), 0, RN), t = clamp(b - k * 32, 0, 32), u = Math.floor((seaTall ? px : py) / SUB); return Math.floor((sea[k] * (32 - t) + sea[k + 1] * t) / 32) - (seaFar ? size - u : u); }
+    function rock(px, py, m) { for (let k = 0; k < peaks.length; k++) { const q = peaks[k], a = px - q[0] * SUB, b = py - q[1] * SUB, R = (q[2] + m) * SUB; if (a < R && a > -R && b < R && b > -R && a * a + b * b < R * R) return k; } return -1; }
+    function keep(px, py, m) {
+      wx = px; wy = py; if (coast) { const d = deep(px, py) + m; if (d > 0) { const by = (seaFar ? -d : d) * SUB; if (seaTall) wx = clamp(px + by, 0, W - 1); else wy = clamp(py + by, 0, W - 1); } return; }
+      const k = rock(px, py, m); if (k < 0) return; const q = peaks[k], a = px - q[0] * SUB, b = py - q[1] * SUB, R = (q[2] + m) * SUB, d = isqrt(a * a + b * b); if (d < 64) { wx = q[0] * SUB + R; return; } wx = q[0] * SUB + Math.trunc(a * R / d); wy = q[1] * SUB + Math.trunc(b * R / d);
+    }
+    function around(px, py, tx, ty, pad) {
+      wx = tx; wy = ty; const a = Math.floor((tx - px) / 16), b = Math.floor((ty - py) / 16), len = isqrt(a * a + b * b); if (len < 8) return false; let best = -1, bd = 9e15, turnTo = 1;   // sixteenths keep the products small enough to be exact
+      for (let k = 0; k < peaks.length; k++) { const q = peaks[k], c = Math.floor((q[0] * SUB - px) / 16), d = Math.floor((q[1] * SUB - py) / 16), along = Math.floor((c * a + d * b) / len); if (along <= 0 || along >= len || along >= bd) continue; const off = Math.floor((a * d - b * c) / len), R = (q[2] + pad) * SUB / 16; if (off < R && off > -R) { bd = along; best = k; turnTo = off > 0 || (off === 0 && k & 1) ? 1 : -1; } }
+      if (best < 0) return false; const q = peaks[best], R = (q[2] + pad + 24) * SUB; wx = clamp(q[0] * SUB + Math.trunc(b * R / len) * turnTo, 0, W - 1); wy = clamp(q[1] * SUB - Math.trunc(a * R / len) * turnTo, 0, W - 1); return true;
+    }
+    const hard = () => coast || peaks.length > 0, shut = (px, py) => water(px, py) === 1 || rock(px, py, 0) >= 0;
     /* the way from here to there. Straight, unless the river is in between: then by way of a crossing. Answers in wx, wy */
-    let wx = 0, wy = 0;
+
     function nearest(px, py, tx, ty) { const at = q => Math.floor((tall ? q[1] : q[0]) / SUB), a = at([px, py]), b = at([tx, ty]); let best = 0, bd = 9e9; for (let k = 0; k < cross.length; k++) { const d = Math.abs(cross[k].v - a) + Math.abs(cross[k].v - b); if (d < bd) { bd = d; best = k; } } return best; }
     function way(px, py, tx, ty, k, spread) {
       wx = tx; wy = ty; if (!wet) return false; const s = side(px, py), e = side(tx, ty), inside = s < HALFW + 8 && s > -HALFW - 8; if ((s < 0) === (e < 0) && !inside) return false;
-      const c = cross[k < 0 ? nearest(px, py, tx, ty) : k], v = Math.floor((tall ? py : px) / SUB), lane = clamp(spread, -c.half + 14, c.half - 14), near = Math.abs(v - c.v) <= c.half - 4 && Math.abs(s) < HALFW + BANK + 26, to = e < 0 ? -1 : 1;
+      const c = cross[k < 0 ? nearest(px, py, tx, ty) : k], v = Math.floor((tall ? py : px) / SUB), lane = clamp(spread, -c.half + 14, c.half - 14), near = Math.abs(v - c.v) <= c.half - 4 && Math.abs(Math.floor((tall ? px : py) / SUB) - c.u) < HALFW + BANK + 26, to = e < 0 ? -1 : 1;
       const u = c.u + (near ? to : s < 0 ? -1 : 1) * (HALFW + BANK), q = c.v + lane; if (tall) { wx = u * SUB; wy = q * SUB; } else { wx = q * SUB; wy = u * SUB; } return true;
     }
-    function dry(px, py) {   // the nearest spot to stand that is not in or right beside the river
-      wx = px; wy = py; if (!wet) return; const s = side(px, py), m = HALFW + 46; if (s > m || s < -m) return; const by = (s < 0 ? -m - s : m - s) * SUB; if (tall) wx = clamp(px + by, 0, W - 1); else wy = clamp(py + by, 0, W - 1);
+    function dry(px, py, own, more) {   // the nearest spot to stand that is not in or right beside the river. own: on that side of it (less or more than 0), more: so much further back
+      if (hard()) { keep(px, py, 46); return; } wx = px; wy = py; if (!wet) return; const s = side(px, py), m = HALFW + 46 + (more | 0); if (own ? own < 0 ? s < -m : s > m : s > m || s < -m) return; const by = ((own || s) < 0 ? -m - s : m - s) * SUB; if (tall) wx = clamp(px + by, 0, W - 1); else wy = clamp(py + by, 0, W - 1);
     }
 
     /* ---------- where each man stands in his formation: forward (sa) and right (sb) of the middle ---------- */
@@ -149,23 +182,24 @@
 
     /* ---------- set up the armies, facing the middle ---------- */
     (function muster() {
-      M[1] = (seed ^ 0x5bd1e995) | 0 || 1; const mid = size / 2;
+      M[1] = (seed ^ 0x5bd1e995) | 0 || 1; const mid = size / 2, [hx_, hy_] = heart(), room = armies < 3 ? Math.floor(size * 62 / 100) : Math.floor(size * 74 / 100 * SIN[Math.floor(128 / armies)] / 1024 * 92 / 100);   // how wide an army may stand
       for (let o = 0, i = 0; o < armies; o++) {
         const P = opt.players[o], list = lists[o], nat = D.NATIONS[P.nation]; nation[o] = P.nation; team[o] = P.team; brain[o] = P.brain | 0; am1[o] = -1; am4[o] = o * 3;
-        const [cx, cy] = camp(o), face = angle(mid - cx, mid - cy), right = (face + 64) & 255; hx[o] = cx * SUB; hy[o] = cy * SUB;
-        { const m = Math.max(1, Math.max(Math.abs(cx - mid), Math.abs(cy - mid))); ex[o] = clamp(Math.floor(mid + (cx - mid) * mid / m), 0, size - 1) * SUB; ey[o] = clamp(Math.floor(mid + (cy - mid) * mid / m), 0, size - 1) * SUB; }   // the way off the field
+        const [cx, cy] = camp(o), face = angle(hx_ - cx, hy_ - cy), right = (face + 64) & 255; hx[o] = cx * SUB; hy[o] = cy * SUB;
+        { const m = Math.max(1, Math.max(Math.abs(cx - mid), Math.abs(cy - mid))); ex[o] = clamp(Math.floor(mid + (cx - mid) * mid / m), 0, size - 1) * SUB; ey[o] = clamp(Math.floor(mid + (cy - mid) * mid / m), 0, size - 1) * SUB; if (coast && deep(ex[o], ey[o]) > -60) { if (seaTall) ey[o] = cy < mid ? 0 : W - 1; else ex[o] = cx < mid ? 0 : W - 1; keep(ex[o], ey[o], 60); ex[o] = wx; ey[o] = wy; } }   // the way off the field
         const rows = [[], [], []]; list.forEach((x, k) => { const c = TYPE[x[0]].cls; rows[c === 'guns' ? 1 : c === 'horse' ? 2 : 0].push(k); });   // foot in front, guns behind, horses at the back
         const width = k => { const n = list[k][1], T = TYPE[list[k][0]]; return (T.cls === 'guns' ? n : Math.ceil(n / ranksFor(n))) * T.gap + 46; };
-        const spot = []; let back = 0; for (const row of rows) for (let q = 0; q < row.length; q += 5) { const part = row.slice(q, q + 5), all = part.reduce((s, k) => s + width(k), 0); let at = -all / 2; for (const k of part) { const w = width(k); spot[k] = [Math.floor(at + w / 2), back]; at += w; } back += 115; }
+        const spot = [], lines = []; for (const row of rows) { let part = [], all = 0; for (const k of row) { const w = width(k); if (part.length && (all + w > room || part.length > 4)) { lines.push([part, all]); part = []; all = 0; } part.push(k); all += w; } if (part.length) lines.push([part, all]); }
+        let back = -Math.floor(Math.max(0, (lines.length - 3) * 115) / 2); for (const [part, all] of lines) { let at = -all / 2; for (const k of part) { const w = width(k); spot[k] = [Math.floor(at + w / 2), back]; at += w; } back += 115; }
         for (let k = 0; k < list.length; k++) {
           const f = base[o] + k, [t, cnt] = list[k], T = TYPE[t], guns = T.cls === 'guns';
           fown[f] = o; ftyp[f] = t; fst[f] = 1; fdir[f] = fpd[f] = face; fmor[f] = 1000; ftgt[f] = fnear[f] = fcr[f] = -1; fnd[f] = 99999; fdd[f] = -1; fn0[f] = heads(list[k]); fstance[f] = DEFEND; fsee[f] = 255;
-          fx[f] = clamp(hx[o] + Math.floor((COS[right] * spot[k][0] - COS[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB); fy[f] = clamp(hy[o] + Math.floor((SIN[right] * spot[k][0] - SIN[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB);
+          fx[f] = clamp(hx[o] + Math.floor((COS[right] * spot[k][0] - COS[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB); fy[f] = clamp(hy[o] + Math.floor((SIN[right] * spot[k][0] - SIN[face] * spot[k][1]) * SUB / 1024), 40 * SUB, W - 40 * SUB); if (hard()) { keep(fx[f], fy[f], coast ? 190 : 120); fx[f] = wx; fy[f] = wy; }
           dry(fx[f], fy[f]); fx[f] = fpx[f] = wx; fy[f] = fpy[f] = wy; fN[f] = cnt; fcols[f] = guns ? cnt : Math.max(4, Math.ceil(cnt / ranksFor(cnt)));
           for (let s = 0; s < fn0[f]; s++, i++) {
             const lead = s >= cnt ? s - cnt : -1; own[i] = o; frm[i] = f; typ[i] = lead >= 0 ? nat.leaders[lead] : t; slot[i] = lead >= 0 ? 0 : s;
             place(f, slot[i], TYPE[typ[i]].role); const C = COS[face], S = SIN[face];
-            x[i] = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1); y[i] = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1);
+            x[i] = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1); y[i] = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1); if (hard()) { keep(x[i], y[i], 8); x[i] = wx; y[i] = wy; }
             dir[i] = face; hp[i] = TYPE[typ[i]].hp; foe[i] = -1; rel[i] = T.shot && lead < 0 ? rnd(12) : 0; start[o]++;
           }
         }
@@ -205,11 +239,12 @@
       const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t && away2(f, g) < 260 * SUB * 260 * SUB) shaken(g, 80);
     }
     const SOFT = [100, 100, 65, 74, 80, 84, 87, 90, 90][armies];   // the fewer the armies, the bigger they are and the faster they meet, so blows count for a little less and a battle lasts 5 to 10 minutes
-    function hurt(t, dmg, by, shot) {
+    /* shot: armor helps. how, for the eyes only: 0 blade, 1 shot, 2 cannon */
+    function hurt(t, dmg, by, shot, how) {
       dmg = Math.floor(dmg * SOFT / 100);
       if (hp[t] <= 0) return; if (shot) dmg = Math.floor(dmg * (100 - TYPE[typ[t]].armor) / 100); hp[t] -= dmg; if (hp[t] > 0) return;
       hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1;
-      if (evOn) ev.push(EV.DEATH, x[t], y[t], o, typ[t] * 256 + dir[t]);
+      if (evOn) ev.push(EV.DEATH, x[t], y[t], o + 8 * angle(x[t] - x[by], y[t] - y[by]), (typ[t] * 4 + (how | 0)) * 256 + dir[t]);
       const from = angle(x[by] - fx[f], y[by] - fy[f]), flank = Math.abs(turn(fdir[f], from)) > 64 && (fshape[f] !== SQUARE || fnar[f]);
       shaken(f, Math.floor(1450 / Math.max(6, fn0[f])) * (flank ? 17 : 10) / 10 + (r === OFFICER ? 110 : r ? 55 : 0) | 0);
     }
@@ -223,14 +258,14 @@
       if (T.shot === 3) { cannon(i, g, best, px); return; }
       if (evOn) ev.push(T.shot === 2 ? EV.ARROW : EV.SHOT, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
       const up = clamp(heightAt(x[i], y[i]) - heightAt(x[best], y[best]), -60, 60); let p = Math.floor(chance(px, T.shot - 1) * T.acc / 100); p += Math.floor(p * up / 200); if (woodAt(x[best], y[best])) p >>= 1;
-      if (floose[frm[i]]) p = Math.floor(p * 8 / 10); if (rnd(1000) < p) hurt(best, T.shot === 2 ? 48 + rnd(50) : 105 + rnd(90), i, 1);
+      if (floose[frm[i]]) p = Math.floor(p * 8 / 10); if (rnd(1000) < p) hurt(best, T.shot === 2 ? 48 + rnd(50) : 105 + rnd(90), i, 1, 1);
     }
     function cannon(i, g, j, px) {   // up close a spray of small shot, farther off a ball that skips through the ranks
       const T = TYPE[typ[i]]; let hits = 0; if (evOn) ev.push(EV.CANNON, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
-      if (px < 190) { for (let k = 0; k < 10; k++) { const m = fL[fA[g] + rnd(fN[g])]; if (hp[m] > 0 && rnd(100) < 46 - Math.floor(px / 8)) hurt(m, 60 + rnd(60), i, 1); } return; }
+      if (px < 190) { for (let k = 0; k < 10; k++) { const m = fL[fA[g] + rnd(fN[g])]; if (hp[m] > 0 && rnd(100) < 46 - Math.floor(px / 8)) hurt(m, 60 + rnd(60), i, 1, 2); } return; }
       const e = Math.floor(px * 100 / (15 * T.acc)), C = COS[dir[i]], S = SIN[dir[i]], off = (rnd(2 * e + 1) - e) * SUB, bx = x[j] - Math.floor(S * off / 1024), by = y[j] + Math.floor(C * off / 1024), a = fA[g], n = fN[g];
       if (evOn) ev.push(EV.HIT, bx, by, own[i], dir[i]);
-      for (let k = 0; k < n && hits < 6; k++) { const m = fL[a + k]; if (hp[m] <= 0) continue; const dx = x[m] - bx, dy = y[m] - by, along = Math.floor((dx * C + dy * S) / 1024), side_ = Math.floor((dy * C - dx * S) / 1024); if (along > -34 * SUB && along < 125 * SUB && side_ < 11 * SUB && side_ > -11 * SUB && rnd(100) < 50) { hits++; hurt(m, 130 + rnd(80), i, 0); } }
+      for (let k = 0; k < n && hits < 6; k++) { const m = fL[a + k]; if (hp[m] <= 0) continue; const dx = x[m] - bx, dy = y[m] - by, along = Math.floor((dx * C + dy * S) / 1024), side_ = Math.floor((dy * C - dx * S) / 1024); if (along > -34 * SUB && along < 125 * SUB && side_ < 11 * SUB && side_ > -11 * SUB && rnd(100) < 50) { hits++; hurt(m, 130 + rnd(80), i, 0, 2); } }
       shaken(g, 16);
     }
     function post(f) { fpx[f] = fx[f]; fpy[f] = fy[f]; fpd[f] = fdir[f]; }
@@ -272,8 +307,8 @@
         }
       }
       if (sp > 0) {
-        const far = way(fx[f], fy[f], tx, ty, fcr[f], 0); let last = 1;
-        if (far) { if (fcr[f] < 0) { fcr[f] = nearest(fx[f], fy[f], tx, ty); way(fx[f], fy[f], tx, ty, fcr[f], 0); } last = 0; const a = wx - fx[f], b = wy - fy[f]; fnar[f] = a * a + b * b < 330 * SUB * 330 * SUB ? 1 : 0; if (fnar[f] && run && fst[f] === 1 && T.cls !== 'horse') { run = 0; sp = T.walk; } } else { fcr[f] = -1; if (fnar[f] && flag[f] < 30) fnar[f] = 0; }
+        const far = peaks.length ? around(fx[f], fy[f], tx, ty, 80) : way(fx[f], fy[f], tx, ty, fcr[f], 0); let last = 1;
+        if (far) { if (fcr[f] < 0 && wet) { fcr[f] = nearest(fx[f], fy[f], tx, ty); way(fx[f], fy[f], tx, ty, fcr[f], 0); } last = 0; const a = wx - fx[f], b = wy - fy[f]; fnar[f] = a * a + b * b < 330 * SUB * 330 * SUB ? 1 : 0; if (fnar[f] && run && fst[f] === 1 && T.cls !== 'horse') { run = 0; sp = T.walk; } } else { fcr[f] = -1; if (fnar[f] && flag[f] < 30) fnar[f] = 0; }
         const dx = wx - fx[f], dy = wy - fy[f], d = isqrt(dx * dx + dy * dy), a = angle(dx, dy), off = turn(fdir[f], a), sq = fshape[f] === SQUARE && !fnar[f];
         if (!fmov[f] && Math.abs(off) > 90 && !sq) {   // about face: the back rank becomes the front
           fdir[f] = (fdir[f] + 128) & 255; const c = fcols[f], full = Math.ceil(n / c) * c; for (let k = 0; k < n; k++) { const i = fL[fA[f] + k]; slot[i] = Math.max(0, full - 1 - slot[i]); } fdirty[f] = 1;
@@ -283,14 +318,15 @@
         const lag = fnar[f] ? 70 : 46; if (flag[f] > lag && fst[f] === 1) sp = 0; else if (flag[f] > lag >> 1) sp >>= 1;        // wait for the men to keep up
         if (d <= sp || d < 64) { fx[f] = wx; fy[f] = wy; if (last && mode === MOVE) { ford[f] = 0; if (fdd[f] >= 0) fdir[f] = fdd[f]; post(f); } }
         else if (sp > 0) {
-          const nx = fx[f] + Math.trunc(dx * sp / d), ny = fy[f] + Math.trunc(dy * sp / d), climb = heightAt(nx, ny) - heightAt(fx[f], fy[f]), k = climb > 1 ? 7 : 10;
+          const nx = fx[f] + Math.trunc(dx * sp / d), ny = fy[f] + Math.trunc(dy * sp / d), climb = heightAt(nx, ny) - heightAt(fx[f], fy[f]), k = climb * 640 > sp * 4 ? 5 : climb > 1 ? 7 : 10;
           fx[f] = clamp(fx[f] + Math.trunc(dx * sp * k / (d * 10)), 0, W - 1); fy[f] = clamp(fy[f] + Math.trunc(dy * sp * k / (d * 10)), 0, W - 1);
         }
         if (fst[f] === 1 && sp > 0 && !far && d > 110 * SUB) {   // steer around friends instead of marching through them
           let px = 0, py = 0; const t = team[o], R = 150 * SUB;
           for (let g = 0; g < F; g++) { if (g === f || fN[g] === 0 || fst[g] !== 1 || team[fown[g]] !== t) continue; const ax = fx[f] - fx[g], ay = fy[f] - fy[g], q = ax * ax + ay * ay; if (q >= R * R) continue; const l = isqrt(q); if (l < 64) { px += f > g ? 1000 : -1000; continue; } px += Math.trunc(ax * 1000 / l); py += Math.trunc(ay * 1000 / l); }
-          if (px || py) { const nx = clamp(fx[f] + Math.trunc(clamp(px, -1000, 1000) * sp * 6 / 10000), 0, W - 1), ny = clamp(fy[f] + Math.trunc(clamp(py, -1000, 1000) * sp * 6 / 10000), 0, W - 1); if (!water(nx, ny)) { fx[f] = nx; fy[f] = ny; } }
+          if (px || py) { const nx = clamp(fx[f] + Math.trunc(clamp(px, -1000, 1000) * sp * 6 / 10000), 0, W - 1), ny = clamp(fy[f] + Math.trunc(clamp(py, -1000, 1000) * sp * 6 / 10000), 0, W - 1); if (!water(nx, ny) && rock(nx, ny, 40) < 0) { fx[f] = nx; fy[f] = ny; } }
         }
+        if (hard()) { keep(fx[f], fy[f], 40); fx[f] = wx; fy[f] = wy; }
         fmov[f] = 1; fstill[f] = 0; fvol[f] = 0;
       } else { fmov[f] = 0; if (fnar[f] && !water(fx[f], fy[f])) fnar[f] = 0; if (fstill[f] < 9999) fstill[f]++; }
       frun[f] = run;
@@ -315,7 +351,7 @@
           if (d < bd && team[own[j]] !== t) { bd = d; best = j; }
         }
       }
-      if (px || py) { const nx = clamp(x[i] + clamp(px, -2, 2) * 90, 0, W - 1), ny = clamp(y[i] + clamp(py, -2, 2) * 90, 0, W - 1); if (water(nx, ny) !== 1) { x[i] = nx; y[i] = ny; } }
+      if (px || py) { const nx = clamp(x[i] + clamp(px, -2, 2) * 90, 0, W - 1), ny = clamp(y[i] + clamp(py, -2, 2) * 90, 0, W - 1); if (!shut(nx, ny)) { x[i] = nx; y[i] = ny; } }
       return best;
     }
 
@@ -325,12 +361,12 @@
         if (tall) { nx = x[i]; ny = clamp(y[i] + (dy < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dy) < sp) ny = ty_; } else { ny = y[i]; nx = clamp(x[i] + (dx < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dx) < sp) nx = tx; }
         if (water(nx, ny) === 1) { const o = (side(x[i], y[i]) < 0 ? -1 : 1) * sp; nx = clamp(tall ? x[i] + o : x[i], 0, W - 1); ny = clamp(tall ? y[i] : y[i] + o, 0, W - 1); }   // a bend in the way: step back from it
       }
-      x[i] = nx; y[i] = ny;
+      if (hard()) { keep(nx, ny, 5); nx = wx; ny = wy; } x[i] = nx; y[i] = ny;
     }
 
     function men(f) {
       const n = fN[f]; if (n === 0) { flag[f] = 0; fload[f] = 0; return; }
-      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], Z = M[0], away = fst[f] === 2, F_ = TYPE[ftyp[f]], charging = ford[f] === CHARGE || fauto[f] && !F_.shot || ford[f] === ATTACK && !F_.shot, hot = fhot[f]; let late = 0, count = 0, load = 0, trees = 0;
+      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], Z = M[0], away = fst[f] === 2, F_ = TYPE[ftyp[f]], charging = ford[f] === CHARGE || fauto[f] && !F_.shot || ford[f] === ATTACK && !F_.shot, hot = fhot[f], mid = wet ? side(fx[f], fy[f]) : 0, bank = mid > HALFW + 8 ? 1 : mid < -HALFW - 8 ? -1 : 0; let late = 0, count = 0, load = 0, trees = 0;
       for (let k = 0; k < n; k++) {
         const i = fL[a + k]; if (hp[i] <= 0) continue;
         const T = TYPE[typ[i]], inWood = woodAt(x[i], y[i]); if (inWood) trees++; if (wait[i] > 0) wait[i]--; if (actT[i] > 0) actT[i]--;
@@ -357,9 +393,11 @@
         }
         place(f, slot[i], T.role); if (away) { sa = sa * 2 + (((i * 37) % 60) - 30) * SUB; sb = sb * 2 + (((i * 53) % 80) - 40) * SUB; }
         let tx = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1), ty = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1); const face = sd;
+        if (hard()) { keep(tx, ty, 12); tx = wx; ty = wy; } else if (wet && !away) { const s = side(tx, ty); if (bank ? (s < 0) !== (bank < 0) || water(tx, ty) === 1 : water(tx, ty) === 1) { dry(tx, ty, bank, bank ? slot[i] % 6 * 11 - 30 : 0); tx = wx; ty = wy; } }   // nobody stands on the other side of the river from his officer
         let dx = tx - x[i], dy = ty - y[i], d2 = dx * dx + dy * dy; const lag = join[i] ? 0 : isqrt(d2); if (lag > 380 * SUB) join[i] = 1;   // the formation does not wait for stragglers. They run to catch up
-        if (wet && d2 > 900) { if (water(tx, ty) === 1) { dry(tx, ty); tx = wx; ty = wy; } if (way(x[i], y[i], tx, ty, fcr[f], ((slot[i] % 7) - 3) * 14)) { tx = wx; ty = wy; } dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
-        if (away && (x[i] < 50 * SUB || y[i] < 50 * SUB || x[i] > W - 50 * SUB || y[i] > W - 50 * SUB)) { const ax = ex[own[i]] - x[i], ay = ey[own[i]] - y[i]; if (ax * ax + ay * ay < 420 * SUB * 420 * SUB) { hp[i] = 0; deaths[own[i]]++; fdirty[f] = 1; continue; } }   // off the field for good
+        if (wet && d2 > 900) { if (away && water(tx, ty) === 1) { dry(tx, ty); tx = wx; ty = wy; } if (way(x[i], y[i], tx, ty, fcr[f], ((slot[i] % 7) - 3) * 14)) { tx = wx; ty = wy; } dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
+        if (d2 > 900 && peaks.length && around(x[i], y[i], tx, ty, 12)) { tx = wx; ty = wy; dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
+        if (away && (x[i] < 50 * SUB || y[i] < 50 * SUB || x[i] > W - 50 * SUB || y[i] > W - 50 * SUB || lag < 40 * SUB && Math.abs(fx[f] - ex[own[i]]) + Math.abs(fy[f] - ey[own[i]]) < 90 * SUB)) { const ax = ex[own[i]] - x[i], ay = ey[own[i]] - y[i]; if (ax * ax + ay * ay < 420 * SUB * 420 * SUB) { hp[i] = 0; deaths[own[i]]++; fdirty[f] = 1; continue; } }   // off the field for good
         const steady = T.shot && !fmov[f] && !away && d2 < 36 * SUB * SUB;   // shuffling to keep in line does not stop a man from loading
         if (d2 > 30 * 30) {
           const near = d2 < 9 * SUB * 9 * SUB; let sp = frun[f] ? T.run : near ? F_.walk : Math.floor(F_.walk * 14 / 10); if (frun[f] && !near) sp = Math.floor(sp * 11 / 10); if (join[i]) sp = T.run;
@@ -444,12 +482,12 @@
       for (const A of got) for (let i = 0; i < A.length; i++) { let v = 0, sh = 0, c; do { if (p >= raw.length) return false; c = raw.charCodeAt(p++); v |= (c & 127) << sh; sh += 7; } while (c > 127); A[i] = (v >>> 1) ^ -(v & 1); }
       ALL.forEach((A, k) => A.set(got[k])); sortMen(); return true;
     }
-    const self = { N, F, W, size, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
-      own, typ, frm, x, y, dir, hp, act, actT, rel, wait, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, ftgt, fmor, fnear, fnd, fN, fA, fL, fn0, floose, fstance, fsee, fload, fvol, fmov, fauto, fhot, fwood, frev, flag, fnar, fcr, slot, foe, join, kills, deaths, left, start, out, brain, nation, hx, hy, team, am1, am2, am3, am4, rnd, order, away2, dry: (px, py) => { dry(px, py); return [wx, wy]; } };
+    const self = { N, F, W, size, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, land: LAND, peaks, coast, sea, deep, seaTall, seaFar, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
+      own, typ, frm, x, y, dir, hp, act, actT, rel, wait, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, ftgt, fmor, fnear, fnd, fN, fA, fL, fn0, floose, fstance, fsee, fload, fvol, fmov, fauto, fhot, fwood, frev, flag, fnar, fcr, slot, foe, join, kills, deaths, left, start, out, brain, nation, hx, hy, team, am1, am2, am3, am4, rnd, order, away2, dry: (px, py) => { dry(px, py); return [wx, wy]; }, road: (px, py, tx, ty) => peaks.length && around(px * SUB, py * SUB, tx * SUB, ty * SUB, 170) ? [Math.floor(wx / SUB), Math.floor(wy / SUB)] : null };
     const mind = AI.create(self, { SUB, TYPE, COS, SIN, angle, isqrt, turn, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE });
     sortMen(); return self;
   }
 
-  const mapFor = n => n < 3 ? 3200 : n < 5 ? 3456 : 3840;   // how big the field is for so many armies
+  const mapFor = (n, all) => all > 2000 ? 4224 : n < 3 ? 3200 : n < 5 ? 3456 : 3840;   // the recommended size of the field for so many armies and people
   return { VERSION, TPS, SUB, create, mapFor, angle, isqrt, turn, COS, SIN, TYPE, ACT, EV, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, BRAIN };
 });

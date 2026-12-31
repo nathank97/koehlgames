@@ -6,6 +6,7 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 ## Where things stand
 - **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
 - **Stage 2, Battle:** done, waiting for Andrew's try-out. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
+- **Added at Andrew's request (2026-12-31, build 7):** blood and clearer deaths, army sizes chosen by the players, land and map size chosen by the host.
 - Stage 3 (Build-up) and stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
@@ -120,3 +121,23 @@ Nathan put a relay of our own on `main` (`shared/koehl-relay.js`, `api/relay.js`
 - Tested with nothing but a relay to connect through, handed out the way the live site does it (`HUB=1` before any test in `tests/weak-links/`): joining, playing and ten network changes all work, 3 s standstill for a guest and 5 to 6 s for a host.
 - In the readings, `"path":"relay"` means the relay is in use, `"direct"` means it was not needed.
 - Not tested from here: Cloudflare's relay itself, because this machine can only reach web pages. Andrew tries it on the Wi-Fi that keeps devices apart.
+
+## Stage 2, build 7 (2026-12-31): deaths, army sizes, land
+Andrew asked for these after playing build 6.
+- **Deaths.** Men cut down drop where they stand, men who are shot are knocked over with blood behind them, cannons throw men and pieces. Bodies and blood stay. Only `view.js` and `art.js` know about it; the battle just says how a man died in its events, which are not compared. `LEVELS` in `view.js` sets how much a slower device keeps.
+- **Army sizes.** Every army has its own number of soldiers, 10 or more (`men`, 0 = recommended). The recommended sizes add up to about 1,600, as before. All armies together stay at or under `MOST` = 3,200, the number stage 1 proved. This took the place of the +25 to +100% handicap. The host sets anybody's, a guest only their own, and the host's device enforces the limit.
+- **Land:** Countryside (hills, woods, sometimes a river), Open plains, Mountains (nobody can climb them, passes in between are at least 290 pixels wide) and Coast (the sea along one side, only to look at and be stopped by until there are ships). **Map size:** Small 3,200, Medium 4,224, Large 5,632, Huge 7,168 pixels wide, or recommended for the number of armies. All of it grows from the seed, in whole numbers. Build-up will use the same maps, plus how much there is to mine.
+- `peaks` are circles, so walking around them is simple geometry (`around` and `keep` in `sim.js`). A formation goes around on its own.
+- Fixed on the way: where a river ran steeply, a formation could wait forever at a bridge (1 in 100 matches on normal maps, 1 in 3 on huge ones). Two Iroquois computers could hide from each other forever. A last runaway could get stuck at the edge of the field.
+
+Checks: 2,543 of 2,543 the same in Safari's engine and in Node over all four lands. Eight players, half Chrome and half Safari's engine, 3,200 soldiers, mountains, the biggest map, 7 minutes: 401 of 403 equal, the other 2 were the planted fault. Work with 3,200 soldiers, slowed 6 times to act like an old phone: 2.3 ms a picture, 6 ms a battle step (of 100). Not yet seen on Andrew's phone.
+
+Computer against computer, Normal, recommended sizes and countryside. None of more than 800 matches on normal maps was still going after 20 minutes:
+| Armies | Middle length | British | Spanish | Iroquois | Aztec |
+|---|---|---|---|---|---|
+| 2 (160 matches) | 5.2 min | 45% | 60% | 40% | 55% |
+| 4 (96) | 6.3 min | 20% | 16% | 36% | 28% |
+| 8 (64) | 8.2 min | 2% | 7% | 23% | 17% |
+
+- On the biggest map battles take 6 to 8 minutes with 2 armies and 10 to 15 with 8.
+- For stage 4: now that Iroquois computers no longer wait forever, they do best in big free-for-alls and the British worst.

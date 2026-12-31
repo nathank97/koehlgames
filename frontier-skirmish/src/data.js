@@ -53,13 +53,24 @@
     n.armies = n.armies.map(([name, l]) => ({ name, list: l.split(' ').map(t => n.troops[t]) }));
   });
   const LEVELS = ['', 'Easy', 'Normal', 'Hard'];
-  const SEATS = 8, PEOPLE = 1600;
+  /* PEOPLE: what the recommended armies add up to. MOST: never more than this on the field, so phones keep up. LEAST: the smallest army */
+  const SEATS = 8, PEOPLE = 1600, MOST = 3200, LEAST = 10;
+  const LANDS = ['Countryside', 'Open plains', 'Mountains', 'Coast'], MAPS = [['Small', 3200], ['Medium', 4224], ['Large', 5632], ['Huge', 7168]];
 
-  /* What one player brings: a list of formations [type, soldiers]. people = this player's fair share of the 1,600.
-   * more = extra soldiers in percent, a handicap the host can give a computer player. */
-  function army(nation, mix, people, more) {
-    const n = NATIONS[nation], total = Math.floor(people * n.share * (100 + (more || 0)) / 10000), list = n.armies[mix].list, all = total >= 430 ? list.concat(list) : list, each = total / all.length;
-    return all.map(t => { const T = TYPES[t]; return [t, T.cls === 'guns' ? Math.max(2, Math.min(6, Math.round(each / T.men / 1.9))) : Math.max(8, Math.round(each / T.men * (T.men > 1 ? 1.25 : 1)))]; });
+  /* What one player brings: a list of formations [type, soldiers].
+   * people = a fair share of the recommended 1,600, and then every nation gets what suits it. men = exactly this many, because the player says so */
+  function army(nation, mix, people, men) {
+    const n = NATIONS[nation], kinds = n.armies[mix].list, fair = Math.floor(people * n.share / 100);
+    if (!men && fair >= 130) {
+      const all = fair >= 430 ? kinds.concat(kinds) : kinds, each = fair / all.length;
+      return all.map(t => { const T = TYPES[t]; return [t, T.cls === 'guns' ? Math.max(2, Math.min(6, Math.round(each / T.men / 1.9))) : Math.max(8, Math.round(each / T.men * (T.men > 1 ? 1.25 : 1)))]; });
+    }
+    const want = Math.max(LEAST, Math.min(MOST, men || fair)), k = want < 26 ? 1 : want < 52 ? 2 : want < 84 ? 3 : want < 120 ? 4 : want < 150 ? 5 : want < 430 ? 6 : want < 1100 ? 12 : want < 2000 ? 18 : 24, all = [];
+    for (let i = 0; i < k; i++) all.push(kinds[k < 6 ? Math.floor(i * 6 / k) : i % 6]);
+    const list = all.map(t => [t, 0]), foot = [], w = t => TYPES[t].cls === 'horse' ? 100 : 128; let rest = want, sum = 0;
+    for (const x of list) if (TYPES[x[0]].cls === 'guns') { x[1] = Math.max(1, Math.min(8, Math.floor((want * 10 / k + 57) / 114))); rest -= x[1] * 3; } else { foot.push(x); rest -= 3; sum += w(x[0]); }
+    let over = rest; for (const x of foot) { x[1] = Math.floor(rest * w(x[0]) / sum); over -= x[1]; } for (let i = 0; over > 0; i++, over--) foot[i % foot.length][1]++; return list;
   }
-  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, OFFICER, DRUMMER, FLAG, army };
+  const heads = list => list.reduce((n, [t, k]) => n + (TYPES[t].cls === 'guns' ? k * 3 : k + 3), 0);   // people in an army: an officer, a drummer and a flag with every formation, three men with every cannon
+  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, MOST, LEAST, LANDS, MAPS, OFFICER, DRUMMER, FLAG, army, heads };
 });

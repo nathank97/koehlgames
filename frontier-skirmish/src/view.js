@@ -6,9 +6,9 @@
   const COLORS = ['#c03a2e', '#3566b8', '#e0ab2b', '#2f9a93', '#8a4fb5', '#dc7426', '#e9e3d2', '#3d3f49'], NAMES = ['Red', 'Blue', 'Gold', 'Teal', 'Purple', 'Orange', 'White', 'Black'];
   const EXTRA = ['#ffffff', '#8fe06a', '#ffd34d', '#ff6a4d', '#10140d', '#7fb7ff'], WHITE = 8, GREEN = 9, YELLOW = 10, RED = 11, DARK = 12, SKY = 13;
   const POSE = Object.keys(A.POSES), POSES = POSE.length, P = {}; POSE.forEach((n, i) => { P[n] = i; });
-  const FLOATS = 12, MAXDOWN = 4000, rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-  // each step down saves work: sharpness of the picture, how many smoke puffs, how many of the fallen stay
-  const LEVELS = [{ dpr: 2, smoke: 700, down: 4000 }, { dpr: 1.5, smoke: 500, down: 3000 }, { dpr: 1.2, smoke: 320, down: 2000 }, { dpr: 1, smoke: 180, down: 1200 }];
+  const FLOATS = 12, MAXDOWN = 9000, rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
+  // each step down saves work: sharpness of the picture, how many smoke puffs, how many marks of the fallen stay (a body and its blood are two or three), how many pieces fly about
+  const LEVELS = [{ dpr: 2, smoke: 700, down: 9000, bits: 160 }, { dpr: 1.5, smoke: 500, down: 7000, bits: 100 }, { dpr: 1.2, smoke: 320, down: 4500, bits: 50 }, { dpr: 1, smoke: 180, down: 2500, bits: 20 }];
 
   const VS = `#version 300 es
     in vec2 q;in vec2 p;in vec4 r;in vec4 t;in vec2 k;uniform vec4 cam;uniform vec3 tint[14];out vec3 v;out vec4 c;
@@ -19,18 +19,20 @@
     in vec3 p;uniform vec4 cam;uniform float size;out vec2 u;out vec2 w;void main(){vec2 f=vec2(p.x,p.y*${SY}-p.z*${SZ});vec2 s=(f-cam.xy)*cam.zw;gl_Position=vec4(s.x,-s.y,0.,1.);u=p.xy/size;w=vec2(p.x,p.y*${SY});}`;
   const GFS = `#version 300 es
     precision highp float;uniform sampler2D base,det,riv;uniform float time,wet;in vec2 u;in vec2 w;out vec4 o;
+    float crag(vec2 p){return (1.-abs(texture(det,p/560.).b-.5)*5.)*.62+(1.-abs(texture(det,p/210.+.3).b-.5)*5.)*.3+texture(det,p/300.).g*.3;}
     void main(){vec4 b=texture(base,u);vec3 d=texture(det,w/430.).rgb,e=texture(det,w/1510.+.37).rgb;float l=dot(b.rgb,vec3(.35,.5,.15));
-    float open=1.-b.a+(d.g-.5)*.9+(e.b-.5)*.7-.04,s=999.,ford=0.;if(wet>.5){vec4 q=texture(riv,u);s=abs((q.r-.50196)*510.)+(e.b-.5)*12.;ford=q.g;open+=smoothstep(92.,56.,s)*.62;}
-    float bare=smoothstep(.34,.62,open);vec3 grass=b.rgb*(.62+.76*d.r)*(.62+.76*e.b);vec3 dirt=vec3(.70,.57,.40)*(.42+1.05*l)*(.45+1.1*d.g)*(.7+.6*e.b);vec3 g=mix(grass,dirt,bare*.86);
-    if(s<62.){float a=texture(det,w/310.+vec2(time*.012,time*.02)).b,a2=texture(det,w/190.-vec2(time*.017,time*.011)).b,depth=smoothstep(56.,24.,s)*(1.-ford*.72);float r=smoothstep(.55,.72,a+a2*.55-.27);
-    vec3 water=mix(vec3(.33,.42,.33),vec3(.13,.27,.32),depth)+vec3(.16,.2,.2)*r*(.35+.65*depth);float k=smoothstep(56.,51.,s)*mix(.62,.93,depth);g=mix(g,water,k);g+=vec3(.2)*smoothstep(4.,0.,abs(s-50.-3.*sin(time*.8+w.x*.02)))*.55;}
+    float open=1.-b.a+(d.g-.5)*.9+(e.b-.5)*.7-.04,s=999.,ford=0.,sea=-999.;vec4 q=texture(riv,u);if(wet>1.5){sea=(q.r-.50196)*510.+(.5-e.b)*16.;s=56.-sea;open+=smoothstep(-130.,-60.,sea)*.9;}else if(wet>.5){s=abs((q.r-.50196)*510.)+(e.b-.5)*12.;ford=q.g;open+=smoothstep(92.,56.,s)*.62;}
+    float bare=smoothstep(.34,.62,open);vec3 grass=b.rgb*(.62+.76*d.r)*(.62+.76*e.b);vec3 dirt=vec3(.70,.57,.40)*(.42+1.05*l)*(.45+1.1*d.g)*(.7+.6*e.b);dirt=mix(dirt,vec3(.80,.70,.50)*(.55+.62*d.g)*(.75+.5*e.b),smoothstep(-120.,-50.,sea));vec3 g=mix(grass,dirt,bare*mix(.86,1.,smoothstep(-110.,-50.,sea)));
+    if(q.b>.01){vec2 k=vec2(2.6,2.1);float c=clamp(1.+(crag(w+k)-crag(w-k))*2.1,.5,1.55);g=mix(g,b.rgb*c*(.66+.68*d.g),smoothstep(.2,.6,q.b+(d.g-.5)*.9+(e.b-.5)*.8));}
+    if(s<62.){float a=texture(det,w/310.+vec2(time*.012,time*.02)).b,a2=texture(det,w/190.-vec2(time*.017,time*.011)).b,depth=wet>1.5?smoothstep(0.,210.,sea):smoothstep(56.,24.,s)*(1.-ford*.72);float r=smoothstep(.55,.72,a+a2*.55-.27);vec3 west=wet>1.5?vec3(.07,.21,.31):vec3(.13,.27,.32);
+    vec3 water=mix(wet>1.5?vec3(.34,.52,.47):vec3(.33,.42,.33),west,depth)+vec3(.16,.2,.2)*r*(wet>1.5?.2:.35+.65*depth);float k=smoothstep(56.,51.,s)*mix(.62,.93,depth);g=mix(g,water,k);g+=vec3(.2)*smoothstep(4.,0.,abs(s-50.-3.*sin(time*.8+w.x*.02)))*.55;if(wet>1.5){float f=fract(time*.07+e.b*.9);g+=vec3(.2)*smoothstep(7.,0.,abs(sea-70.*(1.-f)+4.))*f*(1.-f)*3.;}}
     vec2 m=min(u,1.-u);float edge=smoothstep(0.,.03,min(m.x,m.y));o=vec4(g*mix(.35,1.,edge),1.);}`;
 
   function create(canvas, opt = {}) {
     let gl, prog, gprog, L, G, quad, dyn, still, gmesh, gn, picT, baseT, detT, rivT, lost = false;
-    let sim = null, N = 0, hue = [], X0, Y0, phase, side, trees = [], downN = 0, downAt = 0, tufts = 0, stillData, gdata = null, detail = null, map = null;
+    let sim = null, N = 0, hue = [], X0, Y0, phase, side, trees = [], downN = 0, downAt = 0, freshA = 0, freshN = 0, tufts = 0, stillData, gdata = null, detail = null, map = null;
     let W = 1, H = 1, dpr = 1, level = 0, sheets = [], layerOf = [], lut = {}, rects = [], from = {};
-    const cam = { x: 0, y: 0, zoom: 1 }, scale = opt.scale || 2, puff = [], falls = [], shots = [], marks = []; let buf = new Float32Array(FLOATS * 9000);
+    const cam = { x: 0, y: 0, zoom: 1 }, scale = opt.scale || 2, puff = [], falls = [], bits = [], shots = [], marks = []; let buf = new Float32Array(FLOATS * 9000);
     const stats = { drawn: 0, smoke: 0, cpu: 0, level: 0 }, me = { bit: 255, picked: new Set(), who: -1, guide: null };   // me: which team is looking, what is selected, and the way a new line will face
 
     function shader(vs, fs) { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.linkProgram(p); return p; }
@@ -83,9 +85,9 @@
       sim = s; N = s.N; hue = s.opt.players.map(p => p.color); line = []; pack([...new Set(s.nation)].sort((a, b) => a - b)); for (const w of work.values()) w.return(); work.clear(); X0 = new Int32Array(s.x); Y0 = new Int32Array(s.y); phase = new Float32Array(N); side = new Uint8Array(N); for (let i = 0; i < N; i++) { phase[i] = i % 6; side[i] = (s.dir[i] + 16 >> 5) & 7; }
       let r = s.seed * 31 + 7; const R = () => (r = (r * 16807) % 2147483647) / 2147483647; R(); trees = []; const T = s.TW;
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (s.wood[j * T + i]) for (let k = 0; k < 2; k++) { const x = (i + R()) * 64, y = (j + R()) * 64, n = (i * 5 + j * 3) % 7 < 2 ? 4 + (R() * 2 | 0) : R() * 4 | 0; trees.push({ x, y, s: y * SY - hAt(x, y) * SZ, r: lut['tree/' + n], z: 0.85 + R() * 0.45 }); }
-      stillData = new Float32Array(FLOATS * (2700 + MAXDOWN)); tufts = 0; for (let k = 0; k < 2600; k++) { const x = R() * s.size, y = R() * s.size; if (s.wet && Math.abs(s.side(x * SUB, y * SUB)) < 74) continue; put(stillData, tufts++, x, y * SY - hAt(x, y) * SZ, R() < 0.93 ? lut['tuft/' + (R() * 5 | 0)] : lut['rock/' + (R() * 2 | 0)], 0.8 + R() * 0.7, WHITE + 0.92); }
+      const grass = Math.min(9000, Math.round(s.size * s.size / 4600)); stillData = new Float32Array(FLOATS * (grass + 100 + MAXDOWN)); tufts = 0; for (let k = 0; k < grass; k++) { const x = R() * s.size, y = R() * s.size; if (s.wet && Math.abs(s.side(x * SUB, y * SUB)) < 74 || s.coast && s.deep(x * SUB, y * SUB) > -70) continue; const bare = s.peaks.some(q => (x - q[0]) * (x - q[0]) + (y - q[1]) * (y - q[1]) < q[2] * q[2] * 1.2); if (bare && k % 2) continue; put(stillData, tufts++, x, y * SY - hAt(x, y) * SZ, !bare && R() < 0.93 ? lut['tuft/' + (R() * 5 | 0)] : lut['rock/' + (R() * 2 | 0)], 0.8 + R() * 0.7, WHITE + 0.92); }
       for (const c of s.cross) if (c.bridge) put(stillData, tufts++, s.tall ? c.u : c.v, (s.tall ? c.v : c.u) * SY, lut['bridge/' + (s.tall ? 0 : 1)], 1, WHITE + 0.99);
-      downN = downAt = 0; puff.length = falls.length = shots.length = marks.length = 0; me.picked.clear(); gdata = A.ground(s); map = null; if (!lost) field();
+      downN = downAt = freshN = 0; puff.length = falls.length = bits.length = shots.length = marks.length = 0; me.picked.clear(); gdata = A.ground(s); map = null; if (!lost) field();
     }
 
     /* the battle calls these around every step */
@@ -95,8 +97,8 @@
     function after() {
       const now = performance.now(), e = sim.ev, E = S.EV;
       for (let i = 0; i < e.length; i += 5) {
-        const w = e[i], x = e[i + 1] / SUB, y = e[i + 2] / SUB, own = e[i + 3], v = e[i + 4]; if (w !== E.SHOT && w !== E.DEATH && w !== E.CANNON && w !== E.ARROW && w !== E.HIT) continue; const s = y * SY - hAt(x, y) * SZ;
-        if (w === E.DEATH) { falls.push({ x, y, s, kind: v >> 8, side: ((v & 255) + 16 >> 5) & 7, own, t: now }); continue; } if (document.hidden) continue;
+        const w = e[i], x = e[i + 1] / SUB, y = e[i + 2] / SUB, own = e[i + 3] & 7, v = e[i + 4]; if (w !== E.SHOT && w !== E.DEATH && w !== E.CANNON && w !== E.ARROW && w !== E.HIT) continue; const s = y * SY - hAt(x, y) * SZ;
+        if (w === E.DEATH) { death(x, y, s, v >> 10, (v >> 8) & 3, v & 255, e[i + 3] >> 3, own, now); continue; } if (document.hidden) continue;
         const a = (v & 255) / 128 * Math.PI, c = Math.cos(a), n = Math.sin(a), far = v >> 8;
         if (w === E.SHOT) smoke(x + c * 29, s + n * 29 * SY - 22, c * 20 + 5, n * 9 - 2, now + Math.random() * 100, 32 + Math.random() * 20);
         else if (w === E.ARROW) { const ex = x + c * far, ey = y + n * far; if (shots.length < 400) shots.push({ x, s: s - 22, ex, es: ey * SY - hAt(ex, ey) * SZ - 12, t: now + Math.random() * 90, d: 260 + far * 1.5, up: far * 0.16, r: lut['arrow/' + (((v & 255) + 16 >> 5) & 7)] }); }
@@ -105,9 +107,22 @@
       }
       for (let i = 0; i < N; i++) { const dx = sim.x[i] - X0[i], dy = sim.y[i] - Y0[i], d = Math.abs(dx) + Math.abs(dy); if (d > 100 * SUB) { X0[i] = sim.x[i]; Y0[i] = sim.y[i]; } }
     }
-    function lay(f) {   // the fallen stay where they fell
-      const most = LEVELS[level].down, n = tufts + downAt; put(stillData, n, f.x, f.s, pic(f.kind, P.dead, (f.x | 0) % 2, f.side), 1, hue[f.own] + 0.93); if (gl && !lost) { gl.bindBuffer(gl.ARRAY_BUFFER, still); gl.bufferSubData(gl.ARRAY_BUFFER, n * FLOATS * 4, stillData.subarray(n * FLOATS, (n + 1) * FLOATS)); }
-      downAt = (downAt + 1) % most; downN = Math.min(most, Math.max(downN, downAt || most));
+    /* Somebody dies. how: 0 cut down in a fight, he drops where he stands; 1 shot, he is knocked over and blood goes out behind him;
+     * 2 hit by a cannon, he is thrown and pieces fly. push: which way the blow went */
+    const any = n => Math.random() * n | 0;
+    function death(x, y, s, kind, how, dir, push, own, now) {
+      const T = TYPE[kind], man = T.cls === 'foot', a = push / 128 * Math.PI, c = Math.cos(a), n = Math.sin(a), far = !man ? (T.cls === 'horse' ? how * 6 : 0) : how === 2 ? 26 + Math.random() * 34 : how ? 7 + Math.random() * 8 : 0, ex = x + c * far, ey = y + n * far;
+      falls.push({ x, s, ex, es: ey * SY - hAt(ex, ey) * SZ, kind, side: ((man && how ? push + 128 : dir) + 16 >> 5) & 7, own, t: now, d: how === 2 ? 560 : how ? 400 : 460, up: how === 2 && man ? 16 + Math.random() * 14 : 0, z: man ? (how === 2 ? 1.25 : 0.85 + Math.random() * 0.25) : T.cls === 'horse' ? 1.7 : 1.9, r: lut['blood/' + any(5)] });
+      if (how) decal(x + c * 9, s + n * 9 * SY, lut['spray/' + ((push + 16 >> 5) & 7)], how === 2 ? 1.5 : 0.8 + Math.random() * 0.4, WHITE + 0.9); if (document.hidden) return;
+      puff.push({ x: x + c * 5, y: s - (T.cls === 'horse' ? 30 : 19), vx: c * 26, vy: n * 15 - 4, t: now, life: how === 2 ? 620 : 420, z: how === 2 ? 46 : 27, r: lut.mist });
+      if (how === 2 || man && Math.random() < 0.06) for (let k = how === 2 ? 2 + any(3) : 1; k > 0 && bits.length < LEVELS[level].bits; k--) { const b = a + (Math.random() - 0.5) * 1.7, q = 24 + Math.random() * (how === 2 ? 82 : 14), bx = x + Math.cos(b) * q, by = y + Math.sin(b) * q; bits.push({ x, s: s - 14, ex: bx, es: by * SY - hAt(bx, by) * SZ, t: now, d: 380 + q * 5, up: 20 + q * 0.42, r: any(3) * 4, w: any(4), own }); }
+    }
+    function decal(x, s, r, z, k) {   // a mark that stays on the ground. When there are too many, the oldest go
+      const most = LEVELS[level].down; put(stillData, tufts + downAt, x, s, r, z, k); if (!freshN) freshA = downAt; freshN = Math.min(most, freshN + 1); downAt = (downAt + 1) % most; downN = Math.min(most, Math.max(downN, downAt || most));
+    }
+    function sendMarks() {   // the new marks go to the graphics chip together, once a picture
+      if (!freshN || lost) return; const most = LEVELS[level].down, part = (a, n) => { if (n > 0) gl.bufferSubData(gl.ARRAY_BUFFER, (tufts + a) * FLOATS * 4, stillData.subarray((tufts + a) * FLOATS, (tufts + a + n) * FLOATS)); }; gl.bindBuffer(gl.ARRAY_BUFFER, still);
+      if (freshA >= most || freshN >= most) part(0, most); else { const n = Math.min(freshN, most - freshA); part(freshA, n); part(0, freshN - n); } freshN = 0;
     }
     function mark(x, y, kind) { marks.push({ x, y, s: y * SY - hAt(x, y) * SZ, t: performance.now(), kind }); if (marks.length > 12) marks.shift(); }   // shows an order the moment it is given
 
@@ -119,10 +134,10 @@
     function toScreen(x, y) { return [(x - cam.x) * cam.zoom + W / 2, (y * SY - hAt(x, y) * SZ - cam.y) * cam.zoom + H / 2]; }
     function bind(b) { gl.bindBuffer(gl.ARRAY_BUFFER, b); const f = (l, n, o) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, o * 4); gl.vertexAttribDivisor(l, 1); }; f(L.p, 2, 0); f(L.r, 4, 2); f(L.t, 4, 6); f(L.k, 2, 10); }
 
-    let last = 0; const MAX = 8192, keyS = new Float32Array(MAX), keyI = new Int32Array(MAX), order = new Int32Array(MAX), count = new Int32Array(4098), crowd = new Int32Array(4096), rec = { x: new Float32Array(MAX), r: new Int32Array(MAX), z: new Float32Array(MAX), k: new Float32Array(MAX) };
+    let last = 0; const MAX = 16384, keyS = new Float32Array(MAX), keyI = new Int32Array(MAX), order = new Int32Array(MAX), count = new Int32Array(4098), crowd = new Int32Array(4096), rec = { x: new Float32Array(MAX), r: new Int32Array(MAX), z: new Float32Array(MAX), k: new Float32Array(MAX) };
     function draw(alpha) {
       if (!sim || lost || !gl) return; const t0 = performance.now(), now = t0, dt = Math.min(100, now - (last || now)); last = now; clampCam();
-      const z = cam.zoom, hw = W / 2 / z, hh = H / 2 / z, x0 = cam.x - hw - 70, x1 = cam.x + hw + 70, y0 = cam.y - hh - 20, y1 = cam.y + hh + 110, ACT = S.ACT, x = sim.x, y = sim.y, act = sim.act, hp = sim.hp, room = FLOATS * (N * 3 + trees.length + sim.F * 12 + 3200);
+      const z = cam.zoom, hw = W / 2 / z, hh = H / 2 / z, x0 = cam.x - hw - 70, x1 = cam.x + hw + 70, y0 = cam.y - hh - 20, y1 = cam.y + hh + 110, ACT = S.ACT, x = sim.x, y = sim.y, act = sim.act, hp = sim.hp, room = FLOATS * (N * 3 + trees.length * 2 + sim.F * 12 + falls.length * 2 + bits.length + 3200);
       if (buf.length < room) buf = new Float32Array(room);
       const TW = sim.TW, stamp = crowd[4095] = (crowd[4095] + 1) & 0x3fffffff; let n = 0, m = 0, men = 0; const shade = lut.shadow, add = (px, s, r, zz, k) => { if (n >= MAX - 2) return; rec.x[n] = px; keyS[n] = s; rec.r[n] = r; rec.z[n] = zz; rec.k[n] = k; n++; };
       for (const f of me.picked) if (sim.fN[f] > 0 && sim.ford[f] === S.MOVE) { const dx = sim.fdx[f] / SUB, dy = sim.fdy[f] / SUB; put(buf, m++, dx, dy * SY - hAt(dx, dy) * SZ, lut.ping, 46, GREEN + 0.55); }
@@ -137,13 +152,17 @@
         const picked = me.picked.has(f); if (picked) put(buf, m++, px, s + 0.5, lut.ring, guns ? 2.6 : horse ? 1.7 : 1, GREEN + 0.95); put(buf, m++, px, s, shade, guns ? 2.4 : horse ? 1.7 : 1, WHITE + 0.9); add(px, s, pic(ty, p, k, side[i]), 1, hue[sim.own[i]] + 0.99); men++;
       }
       for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
-      for (let i = falls.length - 1; i >= 0; i--) { const f = falls[i]; if (now - f.t > 330) { lay(f); falls.splice(i, 1); } else if (f.x > x0 && f.x < x1) add(f.x, f.s, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); }
+      for (let i = falls.length - 1; i >= 0; i--) {   // falling, then the blood spreads, then both stay where they are
+        const f = falls[i], u = (now - f.t) / f.d, v = (now - f.t - f.d) / 900, dead = pic(f.kind, P.dead, (f.x | 0) % 2, f.side); if (v >= 1) { decal(f.ex, f.es, f.r, f.z, WHITE + 0.92); decal(f.ex, f.es, dead, 1, hue[f.own] + 0.96); falls.splice(i, 1); continue; } if (f.ex < x0 || f.ex > x1 || f.es < y0 || f.es > y1) continue;
+        if (u >= 1) { put(buf, m++, f.ex, f.es, f.r, f.z * (0.35 + 0.65 * Math.sqrt(v)), WHITE + 0.92); add(f.ex, f.es - 3, dead, 1, hue[f.own] + 0.99); continue; } const q = 1 - (1 - u) * (1 - u), px = f.x + (f.ex - f.x) * q, ps = f.s + (f.es - f.s) * q; put(buf, m++, px, ps, shade, 1, WHITE + 0.7); add(px, ps, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); if (f.up) keyS[n - 1] = ps - f.up * 4 * u * (1 - u);
+      }
+      for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i], u = (now - b.t) / b.d; if (u >= 1) { decal(b.ex, b.es, lut['bit/' + (b.r + b.w)], 1, hue[b.own] + 0.97); bits.splice(i, 1); continue; } const px = b.x + (b.ex - b.x) * u; if (px > x0 && px < x1) add(px, b.s + (b.es - b.s) * u - b.up * 4 * u * (1 - u), lut['bit/' + (b.r + ((now / 90 + b.w | 0) & 3))], 1, hue[b.own] + 0.99); }
       count.fill(0); const ks = 4095 / (y1 - y0 + 1); for (let i = 0; i < n; i++) { const c = Math.max(0, Math.min(4095, (keyS[i] - y0) * ks | 0)); keyI[i] = c; count[c + 1]++; } for (let c = 0; c < 4096; c++) count[c + 1] += count[c]; for (let i = 0; i < n; i++) order[count[keyI[i]]++] = i;   // farthest first, so nearer men cover them
       for (let j = 0; j < n; j++) { const i = order[j]; put(buf, m++, rec.x[i], keyS[i], rec.r[i], rec.z[i], rec.k[i]); }
       for (let i = shots.length - 1; i >= 0; i--) { const q = shots[i], u = (now - q.t) / q.d; if (u < 0) continue; if (u >= 1) { shots.splice(i, 1); continue; } put(buf, m++, q.x + (q.ex - q.x) * u, q.s + (q.es - q.s) * u - q.up * 4 * u * (1 - u), q.r, 1, WHITE + 0.99); }
       let seen = 0; for (let i = puff.length - 1; i >= 0; i--) {
         const p = puff[i], a = now - p.t; if (a < 0) continue; if (a > p.life) { puff.splice(i, 1); continue; } const u = a / p.life, sl = 1 - Math.exp(-a / 700), px = p.x + p.vx * sl + a * 0.004, py = p.y + p.vy * sl - a * 0.0012; if (px < x0 || px > x1 || py < y0 || py > y1 || m > room / FLOATS - 700) continue; seen++;
-        const dust = p.r === lut.dust, zz = p.z * (0.35 + 1.5 * Math.pow(u, 0.42)), fade = a < 110 ? 0.75 : 0.62 * Math.pow(1 - u, 1.35); put(buf, m++, px, py, p.r, zz, WHITE + fade * 0.98); if (a < 85 && !dust) put(buf, m++, p.x - p.vx * 0.35, p.y + 1, lut.flash, p.z > 45 ? 1.8 : 0.9, WHITE + 0.98);
+        const dust = p.r === lut.dust || p.r === lut.mist, zz = p.z * (0.35 + 1.5 * Math.pow(u, 0.42)), fade = a < 110 ? 0.75 : 0.62 * Math.pow(1 - u, 1.35); put(buf, m++, px, py, p.r, zz, WHITE + fade * 0.98); if (a < 85 && !dust) put(buf, m++, p.x - p.vx * 0.35, p.y + 1, lut.flash, p.z > 45 ? 1.8 : 0.9, WHITE + 0.98);
       }
       /* over everything: how many are left (bar) and how steady they are (its color), then the marks of orders just given */
       const u = Math.max(0.8, 1 / z); for (let f = 0; f < sim.F; f++) {
@@ -155,24 +174,24 @@
       for (let i = marks.length - 1; i >= 0; i--) { const q = marks[i], a = (now - q.t) / 650; if (a > 1) { marks.splice(i, 1); continue; } const c = q.kind === 'attack' ? RED : q.kind === 'look' ? SKY : GREEN; for (const b of [a, a - 0.25]) if (b > 0) put(buf, m++, q.x, q.s, lut.ping, (92 - 66 * b) * u, c + (1 - b) * 0.95); }
 
       gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0.07, 0.1, 0.07, 1); gl.clear(gl.COLOR_BUFFER_BIT); const cw = 2 * z / W, ch = 2 * z / H;
-      gl.disable(gl.BLEND); gl.useProgram(gprog); gl.uniform4f(G.cam, cam.x, cam.y, cw, ch); gl.uniform1f(G.size, sim.size); gl.uniform1f(G.time, now / 1000 % 3600); gl.uniform1f(G.wet, sim.wet); [[baseT, 0, G.base], [detT, 1, G.det], [rivT, 2, G.riv]].forEach(([t, i, l]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(l, i); });
+      gl.disable(gl.BLEND); gl.useProgram(gprog); gl.uniform4f(G.cam, cam.x, cam.y, cw, ch); gl.uniform1f(G.size, sim.size); gl.uniform1f(G.time, now / 1000 % 3600); gl.uniform1f(G.wet, sim.coast ? 2 : sim.wet); [[baseT, 0, G.base], [detT, 1, G.det], [rivT, 2, G.riv]].forEach(([t, i, l]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(l, i); });
       for (const k of ['q', 'p', 'r', 't', 'k']) if (L[k] !== G.p) gl.disableVertexAttribArray(L[k]); gl.bindBuffer(gl.ARRAY_BUFFER, gmesh[0]); gl.enableVertexAttribArray(G.p); gl.vertexAttribPointer(G.p, 3, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(G.p, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gmesh[1]); gl.drawElements(gl.TRIANGLES, gn, gl.UNSIGNED_SHORT, 0);
       gl.enable(gl.BLEND); gl.useProgram(prog); gl.uniform4f(L.cam, cam.x, cam.y, cw, ch); gl.uniform3fv(L.tint, tints); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, picT); gl.uniform1i(L.pic, 3); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(L.q); gl.vertexAttribPointer(L.q, 2, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(L.q, 0);
-      bind(still); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tufts + downN); gl.bindBuffer(gl.ARRAY_BUFFER, dyn); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, m * FLOATS), gl.STREAM_DRAW); bind(dyn); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m);
+      sendMarks(); bind(still); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tufts + downN); gl.bindBuffer(gl.ARRAY_BUFFER, dyn); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, m * FLOATS), gl.STREAM_DRAW); bind(dyn); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m);
       stats.drawn = men; stats.smoke = seen; stats.level = level; stats.cpu += (performance.now() - t0 - stats.cpu) * 0.05;
     }
     const tints = new Float32Array(42); [...COLORS, ...EXTRA].forEach((c, i) => tints.set(rgb(c), i * 3));
 
     function minimap(cv) {   // small map: land once, then a dot for every formation in sight
       const g = cv.getContext('2d'), w = cv.width, h = cv.height, k = w / sim.size; if (!map) {
-        map = document.createElement('canvas'); map.width = w; map.height = h; const im = document.createElement('canvas'); im.width = im.height = gdata.canvas.width; const c = im.getContext('2d'), d = new ImageData(new Uint8ClampedArray(gdata.image.data), im.width, im.height); for (let i = 3; i < d.data.length; i += 4) d.data[i] = 255; c.putImageData(d, 0, 0);
+        map = document.createElement('canvas'); map.width = w; map.height = h; const im = document.createElement('canvas'); im.width = im.height = gdata.canvas.width; const c = im.getContext('2d'), d = new ImageData(new Uint8ClampedArray(gdata.image.data), im.width, im.height); const sea = sim.coast ? gdata.river.data : null; for (let i = 3; i < d.data.length; i += 4) { d.data[i] = 255; if (sea && sea[i - 3] > 127) { const k = Math.min(1, (sea[i - 3] - 127) / 90); d.data[i - 3] = 74 - 50 * k; d.data[i - 2] = 122 - 60 * k; d.data[i - 1] = 128 - 42 * k; } } c.putImageData(d, 0, 0);
         const q = map.getContext('2d'); q.drawImage(im, 0, 0, w, h); q.fillStyle = 'rgba(30,48,26,.8)'; for (const t of trees) q.fillRect(t.x * k, t.y * k, 1.5, 1.5);
         if (sim.wet) { q.strokeStyle = '#3f6f80'; q.lineWidth = 116 * k; q.beginPath(); for (let v = 0; v <= sim.size / 32; v++) { const u = sim.riv[v] * k, t = v * 32 * k; if (sim.tall) q.lineTo(u, t); else q.lineTo(t, u); } q.stroke(); for (const c of sim.cross) { q.fillStyle = c.bridge ? '#b58d5c' : '#a8a27c'; const a = 150 * k, b = c.half * 2 * k; if (sim.tall) q.fillRect(c.u * k - a / 2, c.v * k - b / 2, a, b); else q.fillRect(c.v * k - b / 2, c.u * k - a / 2, b, a); } }
       }
       g.drawImage(map, 0, 0); const r = Math.max(2, w / 66); for (let f = 0; f < sim.F; f++) if (sim.fN[f] && !unseen(f)) { const a = sim.fx[f] / SUB * k, b = sim.fy[f] / SUB * k; if (me.picked.has(f)) { g.fillStyle = '#fff'; g.fillRect(a - r - 1.5, b - r - 1.5, r * 2 + 3, r * 2 + 3); } g.fillStyle = COLORS[sim.opt.players[sim.fown[f]].color]; g.fillRect(a - r, b - r, r * 2, r * 2); }
       g.strokeStyle = 'rgba(255,248,220,.95)'; g.lineWidth = Math.max(1, w / 130); g.strokeRect((cam.x - W / 2 / cam.zoom) * k, (cam.y - H / 2 / cam.zoom) / SY * k, W / cam.zoom * k, H / cam.zoom / SY * k);
     }
-    function setLevel(n) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); downN = Math.min(downN, LEVELS[level].down); downAt %= LEVELS[level].down; size(W, H); }
+    function setLevel(n) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); downN = Math.min(downN, LEVELS[level].down); downAt %= LEVELS[level].down; freshA = 0; freshN = LEVELS[level].down; size(W, H); }
     function portrait(t, color, px) {   // a soldier for the menus, on a small canvas of his own
       const T = TYPE[t], s = need(T.nation), a = s.at[T.look + '/stand/0/1'], c = document.createElement('canvas'), z = px / 46; c.width = Math.ceil(a.lw * z); c.height = Math.ceil(a.lh * z); const g = c.getContext('2d'); g.drawImage(s.canvas, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data, q = rgb(COLORS[color]); for (let i = 0; i < d.length; i += 4) { const m = Math.max(0, Math.min(d[i], d[i + 2]) - d[i + 1]); d[i] += -m + m * q[0] * 1.12; d[i + 1] += m * q[1] * 1.12; d[i + 2] += -m + m * q[2] * 1.12; } g.putImageData(im, 0, 0); return c;

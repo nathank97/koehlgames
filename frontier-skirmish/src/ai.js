@@ -6,7 +6,7 @@
  * Hard   thinks every second, strikes together, uses squares, charges men who are reloading, pulls shaken troops back
  *
  * Each nation has a style: line (British), push (Spanish), ambush (Iroquois), swarm (Aztec).
- * Notes kept per army: am1 = which army to go for, am2 = when to think again about the plan, am3 = hiding place, am4 = next thought
+ * Notes kept per army: am1 = which army to go for, am2 = when to think again about the plan, am3 = hiding place (-1: no more hiding until am2), am4 = next thought
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js')); else root.FSAI = make(root.FSData); })(typeof self !== 'undefined' ? self : this, function (D) {
   'use strict';
@@ -33,7 +33,7 @@
         am1[o] = best; if (am3[o] === 0) am2[o] = T + 200;
       }
       const e = am1[o]; if (e < 0) return; middle(e, bit); let tx = mx, ty = my; const seen = mn > 0;
-      if (!seen) { const c = s.camp(e), k = Math.floor(T / 350) % 4, m = Math.floor(s.size / 2); if (far(cx, cy, c[0], c[1]) > 340 && k !== 3) { tx = c[0]; ty = c[1]; } else { const a = (Math.floor(T / 250) * 77 + o * 31) & 255; tx = m + Math.floor(COS[a] * s.size * 28 / 102400); ty = m + Math.floor(SIN[a] * s.size * 28 / 102400); } }   // nobody in sight: search
+      if (!seen) { const c = s.camp(e), k = Math.floor(T * 9 / s.size) % 4, m = Math.floor(s.size / 2); if (far(cx, cy, c[0], c[1]) > 340 && k !== 3) { tx = c[0]; ty = c[1]; } else { const a = (Math.floor(T * 13 / s.size) * 77 + o * 31) & 255; tx = m + Math.floor(COS[a] * s.size * 28 / 102400); ty = m + Math.floor(SIN[a] * s.size * 28 / 102400); } }   // nobody in sight: search
       const D0 = far(cx, cy, tx, ty), to = angle(tx - cx, ty - cy);
 
       aimed.fill(0); let joined = 0; for (const f of mine) { if (ftgt[f] >= 0) aimed[ftgt[f]]++; if (fnd[f] < 420) joined++; } const battle = joined * 3 >= mine.length;
@@ -90,13 +90,16 @@
       const stop = style === 'line' ? 330 : style === 'swarm' ? 330 : 300, leap = style === 'line' ? 330 : style === 'swarm' ? 620 : 420;
       if (moving * 3 > free.length && s.rnd(8)) return;
       if (D0 <= stop + 40 && seen) { for (const f of free) if (!ford[f] && fnear[f] >= 0) give(shoots(f) ? ATTACK : CHARGE, [f], fnear[f]); return; }
-      const go = Math.min(leap, Math.max(120, D0 - (seen ? stop : 0))); give(MOVE, free, cx + Math.floor(COS[to] * go / 1024), cy + Math.floor(SIN[to] * go / 1024), to);
+      const by = s.road(cx, cy, tx, ty), at = by ? angle(by[0] - cx, by[1] - cy) : to, go = by ? Math.min(leap, Math.max(150, far(cx, cy, by[0], by[1]))) : Math.min(leap, Math.max(120, D0 - (seen ? stop : 0)));   // a mountain in between? Past it first
+      give(MOVE, free, cx + Math.floor(COS[at] * go / 1024), cy + Math.floor(SIN[at] * go / 1024), at);
     }
 
     /* Iroquois: slip into woods near the enemy, wait there, and strike when somebody comes by. Tired of waiting, move closer */
     function plan(o, free, cx, cy, tx, ty, D0, seen, lv, give, alive) {
       const T = s.tick, TW = s.TW, thick = (i, j) => { let n = 0; for (let b = -1; b < 2; b++) for (let a = -1; a < 2; a++) if (i + a >= 0 && j + b >= 0 && i + a < TW && j + b < TW) n += s.wood[(j + b) * TW + i + a]; return n; };
+      if (am3[o] < 0) { if (T < am2[o]) return false; am3[o] = 0; }
       if (am3[o] === 0 || T >= am2[o]) {
+        if (alive < 5 && am3[o] > 0 && (!seen || D0 >= 560) && s.rnd(3) === 0) { am3[o] = -1; am2[o] = T + 900; return false; }   // nobody comes by: go and find them
         if (am3[o] > 0 && seen && D0 < 560 && (alive < 5 || s.rnd(3) === 0)) { am3[o] = 0; am2[o] = T + 300; return false; }   // waited long enough and they are close: go
         let best = -1, bd = 9e9; for (let j = 1; j < TW - 1; j++) for (let i = 1; i < TW - 1; i++) { if (!s.wood[j * TW + i] || thick(i, j) < 6) continue; const x = i * 64 + 32, y = j * 64 + 32, a = far(x, y, tx, ty), b = far(x, y, cx, cy); if (a < 230 || a > D0 + 100 || b > 1500) continue; const d = Math.abs(a - 330) * 2 + b; if (d < bd) { bd = d; best = j * TW + i; } }
         if (best >= 0 && best + 1 === am3[o] && alive > 4) { am2[o] = T + 300; return true; }   // a good place: let the others wear each other out
