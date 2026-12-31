@@ -1,0 +1,50 @@
+{
+  "_version": "1.0",
+  "_description": "Global research deck configuration for Supremacy 2020. The deck is assembled from research_cards.json, minus any cards dealt to players at setup.",
+  "deckComposition": {
+    "totalCards": 100,
+    "companyCards": 90,
+    "abmTechCards": 4,
+    "icbmTechCards": 6,
+    "resourceDistribution": {
+      "mineral": 30,
+      "oil": 30,
+      "grain": 30
+    }
+  },
+  "setup": {
+    "cardsDealtPerPlayer": 3,
+    "cardsDealtPerPlayerFastGame": 6,
+    "dealRule": "Deal company cards only. Tech cards remain in deck. After dealing, shuffle remaining cards into a single face-down global deck.",
+    "misdeal": "A player may declare a misdeal ONCE: discard hand and draw new cards."
+  },
+  "researchRules": {
+    "phase": "build",
+    "maxAttemptsPerTurn": 3,
+    "costPerCardFlip": 200,
+    "procedure": [
+      "1. Player announces the TYPE they are researching: mineral, oil, grain, ICBM, or ABM.",
+      "2. Player flips cards one at a time from the top of the global deck, paying $200B each.",
+      "3. When the player reaches the FIRST card matching their announced type, research succeeds. Remove that card from the deck.",
+      "4. If company card: player keeps it (subject to seizure by territory controller).",
+      "5. If tech card (ICBM/ABM): player gains the technology unlock. Return the card to the deck and reshuffle.",
+      "6. Player may choose to HALT research before finding a match. Research fails. No card gained. Money already spent is lost.",
+      "7. All flipped non-matching cards are placed back in the deck and reshuffled."
+    ],
+    "techCardBehavior": {
+      "onSuccess": "Return tech card to deck. Reshuffle. Player records technology unlock on Strategic Reserves.",
+      "firstBuild": "On the turn technology is researched, player may build exactly 1 unit. Cash cost is included in research cost. Must still pay mineral cost.",
+      "subsequentBuilds": "Next turn onward, may build as many as resources and cash allow."
+    },
+    "nukedCompanyBehavior": "If a company card's territory has been nuked (mushroom cloud), the card is returned to the deck. If drawn again during research, the money is wasted and the research attempt fails.",
+    "seizureOnFlip": "If the flipped company is in a superpower's territory, the controller of that territory gets an immediate option to SEIZE it. If seized: controller becomes owner. If declined: card remains unowned."
+  },
+  "slowGameVariant": {
+    "restriction": "Players cannot research ICBM or ABM technology until turn 3."
+  },
+  "fastGameVariant": {
+    "startingCards": 6,
+    "icbmPreUnlocked": true,
+    "description": "Every player starts with ICBM technology. They do not need to research it."
+  }
+}

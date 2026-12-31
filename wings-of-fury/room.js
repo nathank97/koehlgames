@@ -40,6 +40,16 @@
     });
     return peerLoad;
   }
+  var relayLoad = null;
+  function loadRelay() { // our relay, see /shared/koehl-relay.js. Without it we connect as before, so it never fails
+    if (!relayLoad) relayLoad = new Promise(function (res) {
+      var s = document.createElement('script');
+      s.src = SCRIPT_BASE + 'koehl-relay.js';
+      s.onload = s.onerror = res; setTimeout(res, 3000);
+      document.head.appendChild(s);
+    });
+    return relayLoad;
+  }
   var CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   function newCode() { var c = ''; for (var i = 0; i < 4; i++) c += CH[Math.random() * CH.length | 0]; return c; }
   function cleanCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }
@@ -52,13 +62,14 @@
   function later(f) { setTimeout(f, 0); }
 
   function connect(role, code, game) {
-    return loadPeer().then(function () {
+    return Promise.all([loadPeer(), loadRelay()]).then(function () {
+      return window.KoehlRelay ? window.KoehlRelay(role) : window.__PEER_OPTS || { debug: 0 };
+    }).then(function (opts) {
       return new Promise(function (resolve, reject) {
         game = (game || gameId()).toLowerCase().replace(/[^a-z0-9-]/g, '');
         code = cleanCode(code);
         if (code.length !== 4) { reject({ code: 'bad-code' }); return; }
         var hostId = 'koehl-' + game + '-' + code.toLowerCase();
-        var opts = window.__PEER_OPTS || { debug: 0 };
         var FAST = [], DIRECT = []; /* ADDED */
         function lane(c) { try { var pc = c.peerConnection; if (!pc || c.__fast) return; var ch = pc.createDataChannel('fast', { negotiated: true, id: 77, ordered: false, maxRetransmits: 0 }); ch.binaryType = 'arraybuffer'; ch.onmessage = function (e) { FAST.forEach(function (f) { try { f(e.data, c.peer); } catch (x) { console.error(x); } }); }; c.__fast = ch; } catch (e) {} }
         function quick(c, buf) { var ch = c.__fast; try { if (ch && ch.readyState === 'open') { if (ch.bufferedAmount < 60000) ch.send(buf); } else if (c.open) c.send({ t: 'f', d: buf }); } catch (e) {} }

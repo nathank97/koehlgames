@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Online play check</title>
+<!-- Two players on one page, for checking online play after a change. Open /tests/online.html on a test version or the live site.
+     The table runs all four copies of the room code twice: as usual, and through the relay only. ?game=grub-wars shows two of that game side by side. -->
+<style>body{font:16px/1.5 system-ui,sans-serif;margin:16px;background:#181210;color:#f6efe2}td,th{text-align:left;padding:4px 14px 4px 0}iframe{border:1px solid #5a3a22;width:49%;height:88vh}.x{position:absolute;width:1px;height:1px;border:0;left:-9px}</style></head><body>
+<script>
+const game = new URLSearchParams(location.search).get('game');
+if (game && /^[a-z0-9-]+$/.test(game)) {
+  document.body.innerHTML = `<iframe title="Player 1" src="/${game}/"></iframe> <iframe title="Player 2" src="/${game}/"></iframe>`;
+} else {
+  document.body.innerHTML = '<h1>Online play check</h1><p id="r"></p><p id="b"></p><table><thead><tr><th>Room code<th>Connection<th>Result<th>Path<th>Time to join</thead><tbody></tbody></table><p id="d">Running</p>';
+  const COPIES = ['shared/koehl-room.js', 'propwash/room.js', 'snow-day-showdown/room.js', 'wings-of-fury/room.js'], pause = ms => new Promise(r => setTimeout(r, ms));
+  const player = (src, only) => new Promise(done => {
+    const f = document.createElement('iframe'); f.className = 'x'; f.title = 'player';
+    f.srcdoc = `<script>window.__PEER_OPTS=${only ? "{config:{iceTransportPolicy:'relay',iceServers:[]}}" : 'undefined'};window.PCS=[];RTCPeerConnection=class extends RTCPeerConnection{constructor(...a){super(...a);PCS.push(this)}}<\/script><script src="/${src}"><\/script>`;
+    f.onload = () => done(f); document.body.append(f);
+  });
+  // Two bare connections inside this page, none of our code. On some computers and networks even that is blocked
+  async function direct() {
+    const a = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }), b = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] }), ch = a.createDataChannel('x');
+    const all = p => Promise.race([new Promise(r => { p.onicegatheringstatechange = () => p.iceGatheringState === 'complete' && r(); }), pause(4000)]);
+    await a.setLocalDescription(); await all(a); await b.setRemoteDescription(a.localDescription); await b.setLocalDescription(); await all(b); await a.setRemoteDescription(b.localDescription);
+    for (let i = 0; i < 80 && ch.readyState !== 'open'; i++) await pause(100);
+    const ok = ch.readyState === 'open'; a.close(); b.close(); return ok;
+  }
+  async function path(f) {
+    for (const pc of f.contentWindow.PCS) {
+      if (pc.connectionState !== 'connected') continue;
+      const all = [...(await pc.getStats()).values()], t = all.find(s => s.type === 'transport' && s.selectedCandidatePairId), pair = all.find(s => t ? s.id === t.selectedCandidatePairId : s.type === 'candidate-pair' && s.nominated && s.state === 'succeeded');
+      if (pair) return [pair.localCandidateId, pair.remoteCandidateId].map(i => all.find(s => s.id === i)?.candidateType).includes('relay') ? 'relay' : 'direct';
+    }
+    return '?';
+  }
+  async function run(src, only) {
+    const a = await player(src, only), b = await player(src, only), code = a.contentWindow.KoehlRoom.newCode(); let host, guest, out;
+    try {
+      host = await a.contentWindow.KoehlRoom.connect('host', code, 'check'); const t = performance.now(); guest = await b.contentWindow.KoehlRoom.connect('guest', code, 'check');
+      while (!guest.connected() && performance.now() - t < 20000) await pause(30);
+      const took = Math.round(performance.now() - t); let heard = false; host.on('hi', m => { if (!m.isMe) heard = true; });
+      if (guest.connected()) { await pause(300); guest.emit('hi', 1); for (let i = 0; i < 60 && !heard; i++) await pause(50); }
+      out = guest.connected() ? [heard ? 'Joined and talking' : 'Joined, but no messages', await path(b), (took / 1000).toFixed(1) + ' s'] : ['Did not connect', '', ''];
+    } catch (e) { out = ['Error: ' + (e && (e.code || e.message)), '', '']; }
+    try { guest?.leave(); host?.leave(); } catch (e) { } a.remove(); b.remove(); return out;
+  }
+  (async () => {
+    const servers = await fetch('/api/relay', { method: 'POST' }).then(r => r.json()).then(d => d.iceServers.length, () => -1);
+    document.getElementById('r').textContent = servers > 0 ? 'The relay is on.' : servers ? 'The relay service did not answer.' : 'The relay is off (no key), so the relay-only rows cannot connect.';
+    document.getElementById('b').textContent = await direct().catch(() => false) ? 'This browser can connect to itself directly.' : 'This computer or its network keeps devices apart, so here "as usual" needs the relay too.';
+    for (const only of [false, true]) for (const src of COPIES) { const tr = document.querySelector('tbody').insertRow(); for (const x of [src, only ? 'relay only' : 'as usual', ...await run(src, only)]) tr.insertCell().textContent = x; }
+    document.getElementById('d').textContent = 'Finished';
+  })();
+}
+</script></body></html>

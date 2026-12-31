@@ -1,0 +1,149 @@
+{
+  "_version": "2.0",
+  "_description": "Strategic Reserves data for Supremacy 2020. Source: rulebook v2.8 + Strategic Reserve card image.",
+
+  "salaries": {
+    "armyPerUnit": 10,
+    "navyPerUnit": 10,
+    "companyPerCard": 50,
+    "_note": "Salaries are mandatory. Unpaid armies/navies are disbanded. Unpaid companies are closed (no production)."
+  },
+
+  "buildCosts": {
+    "conventional": {
+      "cash": 300,
+      "resources": { "mineral": 1, "oil": 1, "grain": 1 },
+      "produces": "3 Armies and/or Navies",
+      "producesCount": 3,
+      "_note": "Must build in sets of 3. Cannot build just 1 or 2."
+    },
+    "icbm": {
+      "cash": 500,
+      "resources": { "mineral": 1 },
+      "produces": "1 ICBM",
+      "producesCount": 1,
+      "requiresTech": true
+    },
+    "abm": {
+      "cash": 1000,
+      "resources": { "mineral": 2 },
+      "produces": "1 ABM",
+      "producesCount": 1,
+      "requiresTech": true
+    }
+  },
+
+  "placement": {
+    "armies": "Controlled home area city",
+    "navies": "Any sea area adjacent to a controlled home area, even if occupied by enemy Navies"
+  },
+
+  "storageTracks": {
+    "abm":     { "min": 0, "max": 12 },
+    "icbm":    { "min": 0, "max": 12 },
+    "mineral": { "min": 0, "max": 12, "startMarkerPosition": 3 },
+    "oil":     { "min": 0, "max": 12, "startMarkerPosition": 3 },
+    "grain":   { "min": 0, "max": 12, "startMarkerPosition": 3 },
+    "_note": "Resources beyond max are lost. Start marker positions from Strategic Reserve card image (black dot at position 3 for mineral, 3 for oil, 3 for grain — these indicate starting production already recorded from initial 3 company cards)."
+  },
+
+  "financialTracks": {
+    "bonds": { "min": 0, "max": 12, "unit": 1000 },
+    "loans": { "min": 0, "max": 12, "unit": 1000 },
+    "_note": "Bonds and Loans are in $1,000B (trillion) increments. Track positions 1-12 correspond to $1,000B - $12,000B."
+  },
+
+  "interestTable": {
+    "_description": "Interest payment per turn in $1,000B units. Applies to BOTH bonds and loans. Index = track position (1-12).",
+    "_displayValues": [0.1, 0.1, 0.2, 0.3, 0.4, 0.7, 0.8, 1.2, 1.4, 1.8, 2.4, 3.2],
+    "cashValues": [100, 100, 200, 300, 400, 700, 800, 1200, 1400, 1800, 2400, 3200],
+    "_note": "cashValues are in $BL for engine use. E.g. position 5 = $400BL interest per turn. Bonds: bank pays player. Loans: player pays bank."
+  },
+
+  "redeployCosts": {
+    "army": {
+      "resource": "grain",
+      "amount": 1,
+      "range": 1,
+      "_note": "1 grain moves a GROUP: all pieces in 1 area to any destination(s) in range, OR any pieces to the same destination."
+    },
+    "navy": {
+      "resource": "oil",
+      "amount": 1,
+      "range": 3,
+      "_note": "1 oil moves a GROUP of navies up to 3 sea areas."
+    },
+    "railTransport": {
+      "resource": "oil",
+      "amount": 1,
+      "range": "unlimited",
+      "_note": "Instead of grain, spend 1 oil to move armies unlimited distance through continuous controlled land areas."
+    },
+    "airLift": {
+      "resource": "oil",
+      "amount": 1,
+      "units": 3,
+      "range": "any controlled area",
+      "_note": "Spend 1 oil to airlift up to 3 armies to any controlled area."
+    }
+  },
+
+  "combatCosts": {
+    "conventionalAttack": {
+      "mineral": 1,
+      "oil": 1,
+      "grain": 1,
+      "_note": "Attacker spends 1 set of resources per attack. Up to 3 operations per attack."
+    }
+  },
+
+  "navalTransport": {
+    "capacityPerNavy": 3,
+    "_note": "Each navy can carry up to 3 armies. Transported armies cannot fire. If navy destroyed, cargo armies destroyed."
+  },
+
+  "netWorth": {
+    "cash": "face value",
+    "companyCard": 1200,
+    "blockadedCompany": 600,
+    "armyOrNavy": 200,
+    "icbm": 1000,
+    "abm": 2000,
+    "loans": "subtract face value",
+    "bonds": "add face value"
+  },
+
+  "nuclearWinter": {
+    "triggerDetonation": 12,
+    "initialDieTarget": 6,
+    "subsequentModifier": 1,
+    "_note": "12th nuclear LAND detonation: roll die, nuclear winter on 6. Each subsequent detonation adds +1 to result. Player who triggers it finishes last."
+  },
+
+  "commoditiesMarket": {
+    "priceUnit": 100,
+    "priceTrack": [100, 200, 300, 400, 500, 500, 600, 700, 800, 900, 1000],
+    "pricePositions": 10,
+    "startPosition": 5,
+    "startPrice": 500,
+    "_note": "Prices in $BL. Start at high $500BL (position 5). Buying moves price up, selling moves price down. Move spaces equal to quantity traded. Max 3 trades per player per phase (buy OR sell each resource, not both same resource). Price cannot go below min or above max but trading continues at those prices."
+  },
+
+  "setup": {
+    "startingCash": 7000,
+    "startingUnits": 9,
+    "startingCompanyCards": 3,
+    "startingCompanyCardsFastGame": 6,
+    "_note": "Players choose any combination of armies/navies totaling 9. Armies in home areas, navies in adjacent sea areas."
+  },
+
+  "armsSales": {
+    "minorBuyPrice": "2x build cost in cash",
+    "minorSellPrice": "2x what they paid",
+    "_note": "After building, players may sell to other players or minors. Minors with ICBMs always fire at attackers.",
+    "examples": {
+      "minorBuysICBM": 1000,
+      "playerBuysBackICBM": 2000
+    }
+  }
+}

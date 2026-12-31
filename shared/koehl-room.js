@@ -37,6 +37,16 @@
     });
     return peerLoad;
   }
+  var relayLoad = null;
+  function loadRelay() { // our relay, see /shared/koehl-relay.js. Without it we connect as before, so it never fails
+    if (!relayLoad) relayLoad = new Promise(function (res) {
+      var s = document.createElement('script');
+      s.src = SCRIPT_BASE + 'koehl-relay.js';
+      s.onload = s.onerror = res; setTimeout(res, 3000);
+      document.head.appendChild(s);
+    });
+    return relayLoad;
+  }
   var CH = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
   function newCode() { var c = ''; for (var i = 0; i < 4; i++) c += CH[Math.random() * CH.length | 0]; return c; }
   function cleanCode(c) { return String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); }
@@ -49,13 +59,14 @@
   function later(f) { setTimeout(f, 0); }
 
   function connect(role, code, game) {
-    return loadPeer().then(function () {
+    return Promise.all([loadPeer(), loadRelay()]).then(function () {
+      return window.KoehlRelay ? window.KoehlRelay(role) : window.__PEER_OPTS || { debug: 0 };
+    }).then(function (opts) {
       return new Promise(function (resolve, reject) {
         game = (game || gameId()).toLowerCase().replace(/[^a-z0-9-]/g, '');
         code = cleanCode(code);
         if (code.length !== 4) { reject({ code: 'bad-code' }); return; }
         var hostId = 'koehl-' + game + '-' + code.toLowerCase();
-        var opts = window.__PEER_OPTS || { debug: 0 };
         var H = {}, PH = [], CHS = [], conns = new Map(), roster = new Map(), myPres = {};
         var myId = null, done = false, resolved = false, retryT = null, tryT = null, hostConn = null, open = false, lastList = [];
 
