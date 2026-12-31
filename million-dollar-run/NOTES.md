@@ -8,7 +8,7 @@
 | Million Dollar Highway, US 550 | `road.js` | 3.62 mi | 2:32 | 2:10 |
 | Needles Highway, SD 87 | `needles.js` | 5.41 mi | 4:57 | 3:50 |
 | Going-to-the-Sun Road | `sun.js` | 6.23 mi | 4:22 | 3:25 |
-| Run for the State Line, US 212 | `us212.js` | 4.24 mi | 2:25 to 2:45 | 1:50 |
+| Run for the State Line, US 212 | `us212.js` | 4.24 mi | 2:25 to 2:55 | 1:50 |
 
 - "Typical" is a scripted driver whose time on the first road matches the middle of the first 62 real runs there. Falls, wrecks and hits: none, in all four vehicles.
 - Nathan's asks: start Needles below Sylvan Lake, finish just past the scenic view, about 5 minutes. Each track has its own leaderboard, ghost and record.
@@ -31,7 +31,8 @@ Andrew wanted a flat road the pickup can win. The police chase you to the Wyomin
 - Busted: under 18 mph within 11 m of a patrol car for 2.3 seconds, a wreck, or getting stuck off the road. No time is saved; it counts as an attempt, like a restart (`bust`).
 - Roadblocks: three, each two rows 90 m apart with opposite sides open. Low cars weave through the 5.6 m gaps, the pickup goes down the middle at about 16 mph lost a row. The gravel road skips the first two.
 - Spike strips: two. A flat (`me.flat`) costs grip and speed to the finish.
-- Balance, scripted drivers with the police on: good driver, pickup 2:17 to 2:20, rally hatch 2:21, coupe 2:23 to 2:27, muscle car 2:24 to 2:28. Shaky drivers: pickup 2:21 to 2:28, the rest 2:34 to 2:46. The gravel road is about 15 to 20 seconds slower but much calmer. Fastest found without police: pickup 2:11.9.
+- Snow storm (Andrew's ask, the same evening): `snow` in `tracks.js` gives its strength from 0 to 1 by distance along the run (`stormAt`), so it is the same for everyone. It starts as a dusting and is at full strength for the last mile. It closes in the haze, whitens the land and road, and cuts grip, launch and braking (at most 25, 16 and 22%, times the vehicle's own `snow` number in `VEH`). The police lose grip too. `snow.js` is the falling flakes. The rest is in the shaders (`STORM`, `white`, `snake`) and is left out completely on tracks without `snow`.
+- Balance, scripted drivers with the police and the storm: good driver, pickup 2:25 to 2:27, rally hatch 2:30 to 2:34, muscle car 2:36 to 2:38, coupe 2:42 to 2:44. Average driver: pickup 2:30, rally hatch 2:38 to 2:42, coupe and muscle car about 2:45 to 2:50. The gravel road is about 20 seconds slower for the pickup and 10 for the rally hatch, but calmer.
 - `rut` in `VEH` is how much the gravel road holds back a low car. It only applies on a second route, so the other tracks never see it.
 - Patrol cars are our own design with no agency's markings. Nobody is ever shown hurt.
 

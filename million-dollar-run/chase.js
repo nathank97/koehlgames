@@ -18,7 +18,7 @@ export const MASS = { coupe: 1.4, rally: 1.2, muscle: 1.7, pickup: 2.6 }, COP = 
 const BUST = { near: 11, slow: 8, time: 2.3 };
 
 export default function setup(X) {
-  const { THREE, scene, camera, VEH, M, Road, N, N1, S1, FORK, HW, EDGE, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, mat, PX, at, groundY, edgeAt, locate, route, prog, sign, signMat, paintSign, font, shadowTex, clamp, lerp, ss, wrap, calm, me, S, AU, say, tone, burst, crash, puff, bust } = X;
+  const { THREE, scene, camera, VEH, M, Road, N, N1, S1, FORK, HW, EDGE, G, DT, TK, TRUNK, tk, PAINTS, SHAPES, makeCar, Build, rockMat, mat, PX, at, groundY, edgeAt, locate, route, prog, sign, signMat, paintSign, font, shadowTex, clamp, lerp, ss, wrap, calm, stormAt, U, me, S, AU, say, tone, burst, crash, puff, bust } = X;
   const $ = i => document.getElementById(i), tmp = {}, tmp2 = {}, far = {}, END = (N1 - 1) * 2;
 
   /* ---------- the lie of the road: edges, walls, speed a patrol car can carry ---------- */
@@ -32,7 +32,7 @@ export default function setup(X) {
       for (let d = -e + .9; d < in_ - 11.4; d += 1.45) { const [x, z, y] = barrier(s + 1, g * d, Math.PI / 2 * .98); solid(x, z, y, .55); } }
   }
   walls.mesh();
-  const limit = new Float32Array(N); for (let i = 0; i < N; i++) { const dirt = i >= N1; limit[i] = Math.min(dirt ? COP.dirtTop : COP.top, Math.sqrt((dirt ? COP.dirtGrip : COP.grip) * G / Math.max(Math.abs(Road.k[i]), 1e-5))); }
+  const limit = new Float32Array(N); for (let i = 0; i < N; i++) { const dirt = i >= N1; limit[i] = Math.min(dirt ? COP.dirtTop : COP.top, Math.sqrt((dirt ? COP.dirtGrip : COP.grip) * (1 - .22 * stormAt(prog(i * 2))) * G / Math.max(Math.abs(Road.k[i]), 1e-5))); }
   if (FORK) { limit[N1] = limit[N - 1] = 11; } for (const [a, b] of [[0, N1], [N1, N]]) for (let i = b - 2; i >= a; i--) limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 4 * COP.brake * .8));
 
   /* ---------- the patrol car: our own sedan, black with white doors and roof ---------- */
@@ -72,7 +72,7 @@ export default function setup(X) {
   const ahead = (c, L) => { const s = c.s + L; if (!FORK) return s; if (c.s >= S1) return s > Road.len - 2 ? FORK[1] + s - Road.len + 2 : s; return c.dirt && c.s < FORK[0] + 25 && s > FORK[0] ? S1 + s - FORK[0] : Math.min(s, END - 2); };
   const obstacles = c => { // keep to the open side of roadblocks and spikes
     if (c.s >= S1) return null; for (const r of rows) if (c.s > r.s - (r.k ? PLAN.rows - 6 : 85) && c.s < r.s + 5) return [r.mid, 30]; for (const p of PLAN.spikes) if (c.s > p.s - 70 && c.s < p.s + 2) return [p.from < -3 ? 4.2 : -4.2, 60]; return null; };
-  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, seen = 0, mine = 1.5, rammed = -9;
+  let P = { q: 0, v: 0, d: 0, s: 0, dirt: false }, busy = 0, B = 0, warn = 0, knocked = 0, popped = 0, seen = 0, stormy = 0, mine = 1.5, rammed = -9;
   function drive(c, dt) {
     const q = prog(c.s), gap = P.q - q, same = c.s >= S1 === P.dirt, L = 7 + c.v * .42, dirt = c.s >= S1; c.tm += dt; c.gap = same || Math.abs(gap) > 60 ? gap : 1e3;
     if (FORK && c.s < FORK[0] + 20) c.dirt = P.dirt && c.follow ? 1 : 0;
@@ -132,11 +132,12 @@ export default function setup(X) {
     for (const p of PLAN.spikes) if (!P.dirt && me.s >= p.s && me.s < p.s + 3 && P.last < p.s && !me.flat) { if (me.d > p.from - .9 && me.d < p.to + .9) { me.flat = 1; me.bent = clamp(me.bent, -1, 1); popped = 1; burst(900, .3, .9); tone(120, .3, .4, 'square', 0, 50); say('Tire gone', 0, 1.1); } } P.last = P.dirt ? 0 : me.s;
     if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
     if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel road on the left goes around town', 1, 2.6); }
+    if (TK.snow && !stormy && P.q > TK.stormSay) { stormy = 1; say('Storm closing in. The road is slick', 1, 2.4); }
     if (!P.dirt) { for (const b of PLAN.blocks) if (!b.told && P.q > b.s - 330 && P.q < b.s) { b.told = 1; say(`Roadblock. Squeeze by on the ${b.gap > 0 ? 'right' : 'left'}, or ram it`, 1, 2.4); tone(660, .12, .2, 'square'); } for (const p of PLAN.spikes) if (!p.told && P.q > p.s - 280 && P.q < p.s) { p.told = 1; say(`Spikes ahead. Keep ${p.from < -3 ? 'right' : 'left'}`, 1, 2); tone(660, .12, .2, 'square'); } }
   }
   /* the game would tow a stuck car back to the last checkpoint. With the police about, that is the end of the run */
   const stuck = () => cops.some(c => c.st === 'on') && (bust('You got stuck, and they caught up.'), true);
-  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } for (const b of [...PLAN.blocks, ...PLAN.spikes]) b.told = 0; B = warn = knocked = popped = seen = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
+  function begin() { for (const c of cops) { c.moved = 0; c.gap = 1e3; c.rank = 0; c.vx = c.vz = 0; reset(c); } for (const b of [...PLAN.blocks, ...PLAN.spikes]) b.told = 0; B = warn = knocked = popped = seen = stormy = 0; rammed = -9; P.last = 0; S.knock = 0; mine = MASS[Object.keys(VEH).find(k => VEH[k] === me.v)]; }
 
   /* ---------- what you see and hear ---------- */
   const css = document.createElement('style'); css.textContent = '#dmg{position:absolute;right:116px;top:25px;white-space:nowrap}#bar{position:absolute;left:50%;bottom:20px;width:30%;max-width:300px;transform:translateX(-50%);text-align:center;font:900 20px/1.1 var(--f);opacity:0}#bar i{display:block;height:12px;margin-top:5px;border-radius:6px;background:rgba(21,19,15,.6);overflow:hidden}#bar b{display:block;height:100%;width:0;background:linear-gradient(90deg,#e33124,#2b62f0)}#back{position:absolute;left:0;right:0;bottom:6px;height:40px}#back span{position:absolute;bottom:0;width:64px;margin-left:-32px;text-align:center;font:800 14px/1 var(--f);opacity:0}#back span::before{content:"";display:block;width:0;margin:0 auto 3px;border:11px solid transparent;border-top:0;border-bottom:13px solid var(--c)}'; document.head.append(css);
@@ -148,7 +149,8 @@ export default function setup(X) {
   function draw(a, dt, p) {
     const k = X.clock, fx = Math.cos(p.h), fz = Math.sin(p.h); let gi = 0; glow.c.fill(0);
     for (const c of cops) { const show = c.st !== 'wait' || c.role === 'join'; const cx = c.x - camera.position.x, cz = c.z - camera.position.z, D = Math.hypot(cx, cz); c.g.visible = show && D < 900; if (!c.g.visible) { gi += 2; continue; } const [x, y, z, h] = pose(c, c.st === 'wait' || c.st === 'park' && !c.out ? 1 : a), lit = c.st !== 'wait', f = !lit ? 0 : calm ? (c.id % 2 ? 1 : -1) : Math.floor(k * 2.6 + c.id * .37) % 2 ? 1 : -1; c.l.geometry = BARS[f ? (f < 0 ? 1 : 2) : 0]; c.g.children[2].visible = D < 260;
-      for (const s of [-1, 1]) { const u = s * .29, X0 = x + Math.cos(h) * -.28 - Math.sin(h) * u, Z0 = z + Math.sin(h) * -.28 + Math.cos(h) * u; glow.p.set([X0, y + 1.62, Z0], gi * 3); glow.c.set(s < 0 ? [1, .16, .10, f === s ? .85 : 0] : [.16, .34, 1, f === s ? 1 : 0], gi * 4); gi++; } }
+      for (const s of [-1, 1]) { const u = s * .29, X0 = x + Math.cos(h) * -.28 - Math.sin(h) * u, Z0 = z + Math.sin(h) * -.28 + Math.cos(h) * u; const dim = Math.exp(-D * .0045 * U.storm.value); glow.p.set([X0, y + 1.62, Z0], gi * 3); glow.c.set(s < 0 ? [1, .16, .10, f === s ? .85 * dim : 0] : [.16, .34, 1, f === s ? dim : 0], gi * 4); gi++; } }
+    if (TK.snow) for (const c of cops) if (c.st === 'on' && c.v > 14 && c.g.visible) { c.sp = (c.sp || 0) + dt * 15 * U.storm.value; if (c.sp > 1 && Math.hypot(c.x - p.x, c.z - p.z) < 90) { c.sp = 0; puff(c.x - Math.cos(c.h) * 1.8, groundY(c.s, clamp(c.d, -15.5, 15.5)) + .2, c.z - Math.sin(c.h) * 1.8, c.vx * .5, c.vz * .5, 0, 1.7); } }
     glow.m.geometry.attributes.position.needsUpdate = glow.m.geometry.attributes.c.needsUpdate = true;
     /* who is behind you, and how far */
     let first = null; for (const [c] of tags) if (c.st === 'on') { const f = (c.x - p.x) * fx + (c.z - p.z) * fz; if (f < -5 && (!first || f > first[1])) first = [c, f]; }

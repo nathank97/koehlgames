@@ -4,7 +4,7 @@ export default function prairie(X) {
   const { THREE, scene, M, Road, N, N1, S1, FORK, HW, EDGE, SUN, TK, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, sign, signMat, paintSign, font, landY, clamp, lerp } = X;
   let seed = 212; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, END = (N1 - 1) * 2, far = {}, TOWN = TK.town;
   const flat = mat({ side: THREE.DoubleSide, po: -1, v: groundV.replace('SKY', 'vs=sky; fo=vec2(0.);'), f: groundF });
-  const wireMat = mat({ t: 1, v: 'varying vec3 wp; void main(){ wp=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', f: 'uniform float op; varying vec3 wp; void main(){ gl_FragColor=vec4(.20,.18,.16,op*smoothstep(130.,25.,length(wp-cam))); }', u: { op: { value: .7 } } });
+  const wireMat = mat({ t: 1, v: 'varying vec3 wp; void main(){ wp=position; gl_Position=projectionMatrix*viewMatrix*vec4(position,1.); }', f: 'uniform float op; varying vec3 wp; void main(){ gl_FragColor=vec4(.20,.18,.16,op*smoothstep(130.,25.,length(wp-cam))*(1.-.5*'+(TK.snow?'storm':'0.')+')); }', u: { op: { value: .7 } } });
   const lines = p => { if (!p.length) return; const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); const m = new THREE.LineSegments(g, wireMat); m.matrixAutoUpdate = false; scene.add(m); };
   const P = (o, s, d, h = 0) => [o.x + o.nx * d, groundY(s, d) + h, o.z + o.nz * d];
   /* is this spot on the other route's ground? Then nothing stands there */
