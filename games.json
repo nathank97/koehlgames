@@ -75,8 +75,7 @@
       {"id": "", "name": "Million Dollar Highway", "minTime": 130000},
       {"id": "needles", "name": "Needles Highway", "minTime": 230000},
       {"id": "sun", "name": "Going-to-the-Sun Road", "minTime": 205000},
-      {"id": "us212-2", "name": "Run for the State Line", "minTime": 110000},
-      {"id": "us212", "name": "Run for the State Line, first version (2026)", "minTime": 110000}
+      {"id": "us212-2", "name": "Run for the State Line", "minTime": 110000}
     ]
   },
   {
