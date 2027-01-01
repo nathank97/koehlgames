@@ -209,9 +209,8 @@
     const list = [], K = KITS[nation], add = (F, all) => { const v = new Float32Array(F.v); for (const [key, th] of all) list.push({ key, v, th }); };
     if (!nation) {
       for (let n = 0; n < 6; n++) { add(tree(n), [['tree/' + n, 0.6]]); yield; } add(bridge(), [['bridge/0', 0], ['bridge/1', Math.PI / 2]]); const A = new Figure(); A.limb([-7, 0, 0], [6, 0, 0], 0.5, 0.5, C.bone, 5).limb([-8, 0, 0], [-4, 0, 0], 1, 0.6, C.white, 5).limb([6, 0, 0], [8.4, 0, 0], 0.8, 0.1, C.glass, 5); add(A, SIDES.map(s => ['arrow/' + s, s * TAU / 8]));
-      const skin = hex('#c08a63'), raw = hex('#8c1512'), arm = new Figure(), leg = new Figure(), gun = new Figure(), four = [0, 1, 2, 3]; arm.ball([-4.4, 0, 1.6], 1.5, 1.6, 1.5, raw, 6).limb([-3.6, 0, 1.6], [0.6, 0.9, 1.6], 1.9, 1.6, KEY, 6).limb([0.6, 0.9, 1.6], [4, -0.4, 1.5], 1.3, 1.1, skin, 6).ball([4.9, -0.7, 1.5], 1.3, 1.3, 1.2, skin, 6);
-      leg.ball([-5.6, 0, 2], 2, 2, 1.8, raw, 6).limb([-4.6, 0, 2], [0.4, 1, 2], 2.2, 1.8, hex('#cdbf9d'), 6).limb([0.4, 1, 2], [5, -0.6, 1.7], 1.7, 1.4, C.leather, 6).limb([5, -0.6, 1.7], [6, -2.6, 1.7], 1.4, 1, C.black, 6); gun.limb([-6, 0, 1], [0, 0, 1], 1.3, 0.9, C.wood, 6).limb([0, 0, 1], [6, 0.8, 1], 0.7, 0.6, C.wood, 5).limb([6, 0.8, 1], [7.4, 2, 1], 0.5, 0.1, C.bone, 4);
-      add(arm, four.map(k => ['bit/' + k, k * TAU / 4 + 0.5])); add(leg, four.map(k => ['bit/' + (k + 4), k * TAU / 4 + 0.2])); add(gun, four.map(k => ['bit/' + (k + 8), k * TAU / 4 + 0.8])); return list;
+      const gun = new Figure(), four = [0, 1, 2, 3]; gun.limb([-6, 0, 1], [0, 0, 1], 1.3, 0.9, C.wood, 6).limb([0, 0, 1], [6, 0.8, 1], 0.7, 0.6, C.wood, 5).limb([6, 0.8, 1], [7.4, 2, 1], 0.5, 0.1, C.bone, 4);
+      add(gun, four.map(k => ['bit/' + k, k * TAU / 4 + 0.8])); return list;
     }
     for (const look in K) for (const pose in POSES) if (has(K[look].arms, pose)) for (let k = 0; k < frames(K[look].arms, pose); k++) { add(figure(K[look], pose, k), SIDES.map(s => [look + '/' + pose + '/' + k + '/' + s, s * TAU / 8])); yield; }
     return list;
@@ -287,12 +286,24 @@
     if (!native) { for (const s of [1, -1]) { F.limb([s * 15, -24, 0], [s * 3, -12, 48], 1.8, 1.5, w, 6); F.limb([s * 15, 4, 8], [s * 3, -12, 48], 1.8, 1.5, w, 6); } F.ball([0, -12, 49], 1.6, 5, 5, C.iron, 9); F.limb([0, -12, 49], [0, 2, 16], 0.5, 0.5, C.iron, 4); for (const s of [1, -1]) F.limb([s * 4, 18, 0.6], [s * 4, 44, 0.6], 0.7, 0.7, C.iron, 4); } else for (let i = 0; i < 7; i++) F.limb([-24, 20 - i * 2.4, i * 3.2], [-15, 20 - i * 2.4, i * 3.2], 0.8, 0.8, C.wood, 5);
     F.box(0, 34, 2.4, 6.5, 8, 7, native ? W_.bark : C.iron); F.ball([0, 34, 9], 6, 7.4, 4, ORE[k], 7); F.ball([30, 26, 2], 9, 8, 6, ORE[k], 8); return F;
   }
-  function field_(maize) { const F = new Figure(); let s = 99; const R = () => (s = (s * 16807) % 2147483647) / 2147483647; for (let y = -112; y <= 112; y += 13) for (let x = -116; x <= 116; x += 5.4) { const d = Math.hypot(x, y); if (d < 46 || d > 118 + R() * 5 || Math.abs(x) < 9 || y > 40 && Math.abs(x) < 14) continue; const q = R(); if (maize) { const h = 11 + q * 6; F.limb([x, y, 0], [x + R() * 2 - 1, y, h], 0.9, 0.5, mix(hex('#6f8f35'), hex('#9aa946'), q), 4); if (q > 0.5) F.ball([x, y + 0.8, h * 0.62], 1.2, 1.2, 2.4, hex('#e6bf4b'), 4); F.limb([x, y, h * 0.5], [x + 4 * (q - 0.5) * 2, y + 2, h * 0.9], 0.8, 0.3, hex('#7c9a3c'), 4); } else F.limb([x, y, 0], [x + R() * 3 - 1, y + R() * 2 - 1, 7 + q * 4], 1.3, 1.5, mix(hex('#c9a244'), hex('#e6c868'), q), 4); } return F; }
+  /* one patch of a field. stage: 0 bare, 1 sprouts, 2 green, 3 half harvested, 4 ripe */
+  function field_(maize, stage) {
+    const F = new Figure(); let s = 99; const R = () => (s = (s * 16807) % 2147483647) / 2147483647, soil = hex('#8a6a43'), straw = hex('#cdb273'), leaf = [hex('#7fa043'), hex('#a3bb55')];
+    F.box(0, 1, -3, 30, 29.5, 3, soil); for (let y = -24, row = 0; y <= 26; y += 10, row++) {
+      F.limb([-29.5, y + 4, -1.5], [29.5, y + 4, -1.5], 2, 2, mix(soil, hex('#75583a'), 0.5 + R() * 0.5), 6);
+      for (let x = -27; x <= 27; x += 5.2) {
+        const q = R(), a = x + R() * 2 - 1, cut = stage === 3 && row % 2; if (stage === 0 || cut) { if (q > 0.35) F.limb([a, y, 0], [a + q - 0.5, y, 1.8 + q * 1.4], 0.9, 0.8, straw, 4); continue; }
+        if (stage === 1) { F.limb([a, y, 0], [a + q * 2 - 1, y, 2.6 + q * 1.8], 0.9, 0.5, mix(leaf[0], leaf[1], q), 4); continue; }
+        if (maize) { const h = stage === 2 ? 7 + q * 4 : 11 + q * 6; F.limb([a, y, 0], [a + R() * 2 - 1, y, h], 0.9, 0.5, stage === 2 ? mix(hex('#5f8a33'), leaf[0], q) : mix(hex('#6f8f35'), hex('#9aa946'), q), 4); if (stage > 2 && q > 0.45) F.ball([a, y + 0.8, h * 0.62], 1.3, 1.3, 2.5, hex('#e6bf4b'), 4); F.limb([a, y, h * 0.5], [a + 4 * (q - 0.5) * 2, y + 2, h * 0.9], 0.8, 0.3, hex('#7c9a3c'), 4); }
+        else F.limb([a, y, 0], [a + R() * 3 - 1, y + R() * 2 - 1, stage === 2 ? 5 + q * 3 : 7 + q * 4], 1.3, 1.5, stage === 2 ? mix(leaf[0], leaf[1], q) : mix(hex('#c9a244'), hex('#e6c868'), q), 4);
+      }
+    } return F;
+  }
   function site(h) { const F = new Figure(), a = h * 27; for (const s of [1, -1]) { F.limb([-a, s * a * 0.8, 1.6], [a, s * a * 0.8, 1.6], 1.8, 1.8, W_.plank, 6); F.limb([s * a, -a * 0.8, 1.6], [s * a, a * 0.8, 1.6], 1.8, 1.8, W_.plank, 6); for (const t of [1, -1]) F.limb([s * a, t * a * 0.8, 0], [s * a, t * a * 0.8, 16], 1.7, 1.5, W_.log, 6); } for (let i = 0; i < 5; i++) F.limb([-a * 0.5, a * 0.1 + i * 3.4, 1.8 + (i % 2)], [a * 0.3, a * 0.16 + i * 3.4, 1.8 + (i % 2)], 1.7, 1.6, W_.log, 6); for (let i = 0; i < 7; i++) F.ball([a * 0.55 + (i * 5) % 12, -a * 0.3 + (i * 7) % 16, 3 + (i % 3) * 2], 4, 3.6, 3, W_.stone, 6); return F; }
   function* town(nations) {   // all buildings of a battle on one sheet, seen from one side
     const list = [], turn_ = 0.42, add = (F, key, th) => list.push({ key, v: new Float32Array(F.v), th }); let native = 0, euro_ = 0;
     for (const n of nations) { for (let k = 0; k < 7; k++) { if (!BUILD[n][k]) continue; const F = new Figure(); BUILD[n][k](F); add(F, 'b/' + n + '/' + k, n === 'aztec' ? 0.2 : turn_); yield; } if (n === 'iroquois' || n === 'aztec') native = 1; else euro_ = 1; }
-    for (let t = 0; t < 2; t++) if (t ? native : euro_) { for (const k of [2, 3, 4, 5]) { add(mine(t, k), 'mine/' + t + '/' + k, 0.25); yield; } add(field_(t), 'field/' + t, 0); yield; }
+    for (let t = 0; t < 2; t++) if (t ? native : euro_) { for (const k of [2, 3, 4, 5]) { add(mine(t, k), 'mine/' + t + '/' + k, 0.25); yield; } for (let k = 0; k < 5; k++) { add(field_(t, k), 'field/' + t + '/' + k, 0); yield; } }
     for (const k of [2, 3, 4, 5]) add(boulders(new Figure(), k, 17, 46, k * 31 + 3), 'dep/' + k, 0); yield; for (const h of [2, 3]) add(site(h), 'site/' + h, turn_); return list;
   }
 
@@ -341,11 +352,8 @@
     put('ball', 16, 16, 6, 6, -3, -3, g => { g.fillStyle = '#1c1a18'; g.beginPath(); g.arc(8, 8, 7, 0, 7); g.fill(); g.fillStyle = 'rgba(255,255,255,.3)'; g.beginPath(); g.arc(6, 6, 2.4, 0, 7); g.fill(); });
     put('ring', 64, 40, 20, 12.5, -10, -6.2, g => { g.strokeStyle = 'rgba(255,0,255,1)'; g.lineWidth = 5; g.beginPath(); g.ellipse(32, 20, 27, 15.5, 0, 0, 7); g.stroke(); g.fillStyle = 'rgba(255,0,255,.22)'; g.fill(); });
     put('ping', 160, 100, 1, 0.625, -0.5, -0.3125, g => { g.strokeStyle = 'rgba(255,0,255,1)'; g.lineWidth = 9; g.beginPath(); g.ellipse(80, 50, 72, 43, 0, 0, 7); g.stroke(); });
-    /* blood: pools, streaks thrown to one side, and the puff at the moment of the hit */
-    const red = (g, x, y, r, a, flat = 0.62) => { const t = Math.random() * 18; g.fillStyle = `rgba(${132 + t | 0},${10 + t * 0.4 | 0},${8 + t * 0.3 | 0},${a})`; g.beginPath(); g.ellipse(x, y, r, r * flat, 0, 0, 7); g.fill(); }, row = ey + 130; let bx = pad; const put2 = (key, w, h, lw, lh, f) => { g.save(); g.translate(bx, row); g.beginPath(); g.rect(0, 0, w, h); g.clip(); f(g); g.restore(); at[key] = { x: bx, y: row, w, h, ox: -lw / 2, oy: -lh / 2, lw, lh }; bx += w + pad; };
-    for (let n = 0; n < 5; n++) put2('blood/' + n, 104, 68, 48, 31.4, g => { for (let i = 0; i < 11; i++) { const a = Math.random() * TAU, q = Math.random() * 17; red(g, 52 + Math.cos(a) * q * 1.3, 34 + Math.sin(a) * q * 0.7, 10 + Math.random() * 10, 0.62); } for (let i = 0; i < 12; i++) { const a = Math.random() * TAU, q = 27 + Math.random() * 20; red(g, 52 + Math.cos(a) * q, 34 + Math.sin(a) * q * 0.6, 1.3 + Math.random() * 2.6, 0.75); } g.fillStyle = 'rgba(255,190,170,.1)'; g.beginPath(); g.ellipse(46, 29, 11, 4, -0.2, 0, 7); g.fill(); });
-    for (let s = 0; s < 8; s++) put2('spray/' + s, 104, 72, 60, 41.5, g => { const a = s * TAU / 8, c = Math.cos(a), k = Math.sin(a); for (let i = 0; i < 30; i++) { const u = Math.pow(Math.random(), 0.8), q = u * 44, w = (Math.random() - 0.5) * (5 + u * 26), r = (1 - u) * 5 + 1 + Math.random() * 1.8; red(g, 52 + c * q - k * w, 36 + (k * q + c * w) * 0.62, r, 0.72, 0.7); } });
-    put2('mist', 96, 96, 1, 1, g => { for (let i = 0; i < 24; i++) { const a = Math.random() * TAU, r = Math.random() * 24, q = 7 + Math.random() * 12, X = 48 + Math.cos(a) * r, Y = 48 + Math.sin(a) * r, gr = g.createRadialGradient(X, Y, 0, X, Y, q); gr.addColorStop(0, 'rgba(150,14,10,.5)'); gr.addColorStop(1, 'rgba(150,14,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); } for (let i = 0; i < 16; i++) { const a = Math.random() * TAU, q = 14 + Math.random() * 28; red(g, 48 + Math.cos(a) * q, 48 + Math.sin(a) * q, 1.4 + Math.random() * 2, 0.8, 1); } });
+    /* the dark under somebody who lies on the ground */
+    put('lie', 96, 60, 40, 25, -20, -12.5, g => { g.scale(1, 0.625); const gr = g.createRadialGradient(48, 48, 6, 48, 48, 46); gr.addColorStop(0, 'rgba(18,20,10,.5)'); gr.addColorStop(0.6, 'rgba(18,20,10,.28)'); gr.addColorStop(1, 'rgba(18,20,10,0)'); g.fillStyle = gr; g.fillRect(0, 0, 96, 96); });
     put('dot', 8, 8, 1, 1, 0, 0, g => { g.fillStyle = '#f0f'; g.fillRect(0, 0, 8, 8); });
     return { canvas: out, at, W, H };
   }

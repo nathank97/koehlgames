@@ -7,7 +7,7 @@
   const EXTRA = ['#ffffff', '#8fe06a', '#ffd34d', '#ff6a4d', '#10140d', '#7fb7ff'], WHITE = 8, GREEN = 9, YELLOW = 10, RED = 11, DARK = 12, SKY = 13;
   const POSE = Object.keys(A.POSES), POSES = POSE.length, P = {}; POSE.forEach((n, i) => { P[n] = i; });
   const FLOATS = 12, MAXDOWN = 9000, rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16) / 255);
-  // each step down saves work: sharpness of the picture, how many smoke puffs, how many marks of the fallen stay (a body and its blood are two or three), how many pieces fly about
+  // each step down saves work: sharpness of the picture, how many smoke puffs, how many marks of the fallen stay (a body and the shadow under it are two), how many dropped muskets fly about
   const LEVELS = [{ dpr: 2, smoke: 700, down: 9000, bits: 160 }, { dpr: 1.5, smoke: 500, down: 7000, bits: 100 }, { dpr: 1.2, smoke: 320, down: 4500, bits: 50 }, { dpr: 1, smoke: 180, down: 2500, bits: 20 }];
 
   const VS = `#version 300 es
@@ -101,15 +101,15 @@
     const smoke = (x, y, vx, vy, t, z, life) => { const room = LEVELS[level].smoke; if (puff.length >= room) puff.splice(0, puff.length - room + 1); puff.push({ x, y, vx, vy, t, life: life || 7000 + Math.random() * 5000, z, r: lut['smoke/' + (Math.random() * 4 | 0)] }); };
     const unseen = f => !(sim.fsee[f] & me.bit), known = (x, y) => !sim.town || !!(sim.town.expl[Math.max(0, Math.min(sim.TW - 1, y >> 6)) * sim.TW + Math.max(0, Math.min(sim.TW - 1, x >> 6))] & me.bit);
     function after() {
-      const now = performance.now(), e = sim.ev, E = S.EV;
+      const now = performance.now(), e = sim.ev, E = S.EV; let flight = 330;   // flight: how long the last cannonball is in the air
       for (let i = 0; i < e.length; i += 5) {
         const w = e[i], x = e[i + 1] / SUB, y = e[i + 2] / SUB, own = e[i + 3] & 7, v = e[i + 4]; if (w >= 20) { news(w, x, y, v, now); continue; } if (w !== E.SHOT && w !== E.DEATH && w !== E.CANNON && w !== E.ARROW && w !== E.HIT) continue; const s = y * SY - hAt(x, y) * SZ;
         if (w === E.DEATH) { death(x, y, s, v >> 10, (v >> 8) & 3, v & 255, e[i + 3] >> 3, own, now); continue; } if (document.hidden) continue;
         const a = (v & 255) / 128 * Math.PI, c = Math.cos(a), n = Math.sin(a), far = v >> 8;
         if (w === E.SHOT) smoke(x + c * 29, s + n * 29 * SY - 22, c * 20 + 5, n * 9 - 2, now + Math.random() * 100, 32 + Math.random() * 20);
         else if (w === E.ARROW) { const ex = x + c * far, ey = y + n * far; if (shots.length < 400) shots.push({ x, s: s - 22, ex, es: ey * SY - hAt(ex, ey) * SZ - 12, t: now + Math.random() * 90, d: 260 + far * 1.5, up: far * 0.16, r: lut['arrow/' + (((v & 255) + 16 >> 5) & 7)] }); }
-        else if (w === E.CANNON) { const mx = x + c * 26, my = s + n * 26 * SY - 9; for (let k = 0; k < 6; k++) smoke(mx + c * k * 7, my + n * k * 5, c * (34 + k * 9) + Math.random() * 12 - 6, n * (17 + k * 5) - 5, now + k * 14, 46 + Math.random() * 30, 9000 + Math.random() * 5000); if (far > 185) { const ex = x + c * far, ey = y + n * far; shots.push({ x: mx, s: my, ex, es: ey * SY - hAt(ex, ey) * SZ - 4, t: now, d: 120 + far * 0.55, up: far * 0.05, r: lut.ball }); } }
-        else for (let k = 0; k < 4; k++) puff.push({ x: x + c * k * 26, y: s + n * k * 26 * SY - 3, vx: c * 14, vy: -8, t: now + 330 + k * 70, life: 1500, z: 24 + Math.random() * 16, r: lut.dust });
+        else if (w === E.CANNON) { const mx = x + c * 26, my = s + n * 26 * SY - 9; for (let k = 0; k < 6; k++) smoke(mx + c * k * 7, my + n * k * 5, c * (34 + k * 9) + Math.random() * 12 - 6, n * (17 + k * 5) - 5, now + k * 14, 46 + Math.random() * 30, 9000 + Math.random() * 5000); if (far > 185) { const ex = x + c * far, ey = y + n * far; shots.push({ x: mx, s: my, ex, es: ey * SY - hAt(ex, ey) * SZ - 4, t: now, d: flight = 90 + far * 0.24, up: far * 0.05, r: lut.ball }); } }
+        else for (let k = 0; k < 4; k++) puff.push({ x: x + c * k * 26, y: s + n * k * 26 * SY - 3, vx: c * 14, vy: -8, t: now + flight + k * 50, life: 1500, z: 24 + Math.random() * 16, r: lut.dust });
       }
       for (let i = 0; i < N; i++) { const dx = sim.x[i] - X0[i], dy = sim.y[i] - Y0[i], d = Math.abs(dx) + Math.abs(dy); if (d > 100 * SUB) { X0[i] = sim.x[i]; Y0[i] = sim.y[i]; } }
     }
@@ -117,15 +117,14 @@
       const V = S.TOWN; if (document.hidden || !known(x, y)) return; const s = y * SY - hAt(x, y) * SZ, cloud = (n, r, z, life) => { for (let k = 0; k < n; k++) puff.push({ x: x + (Math.random() - 0.5) * r * 2, y: s + (Math.random() - 0.6) * r, vx: (Math.random() - 0.5) * 30, vy: -14 * Math.random(), t: now + Math.random() * 260, life: life + Math.random() * 900, z: z + Math.random() * z, r: lut.dust }); };
       if (w === V.HAMMER) { if (Math.random() < 0.4) cloud(1, 6, 9, 500); } else if (w === V.BUILT) cloud(12, 60, 26, 1100); else if (w === V.RUIN) { cloud(46, 80, 44, 2600); for (let k = 0; k < 9; k++) decal(x + (Math.random() - 0.5) * 120, s + (Math.random() - 0.5) * 70, lut['rock/' + any(2)], 1.5 + Math.random() * 1.6, WHITE + 0.95); } else if (w === V.STORM) for (let k = 0; k < 2; k++) smoke(x + (Math.random() - 0.5) * 90, s - 14 - Math.random() * 30, 8, -12, now + Math.random() * 400, 24 + Math.random() * 16, 2400);
     }
-    /* Somebody dies. how: 0 cut down in a fight, he drops where he stands; 1 shot, he is knocked over and blood goes out behind him;
-     * 2 hit by a cannon, he is thrown and pieces fly. push: which way the blow went */
+    /* Somebody dies. how: 0 cut down in a fight, he drops where he stands; 1 shot, he is knocked over backwards;
+     * 2 hit by a cannon, he is thrown through the air. Some lose their musket. No blood (Andrew, 2027-01-01). push: which way the blow went */
     const any = n => Math.random() * n | 0;
     function death(x, y, s, kind, how, dir, push, own, now) {
       const T = TYPE[kind], man = T.cls === 'foot', a = push / 128 * Math.PI, c = Math.cos(a), n = Math.sin(a), far = !man ? (T.cls === 'horse' ? how * 6 : 0) : how === 2 ? 26 + Math.random() * 34 : how ? 7 + Math.random() * 8 : 0, ex = x + c * far, ey = y + n * far;
-      falls.push({ x, s, ex, es: ey * SY - hAt(ex, ey) * SZ, kind, side: ((man && how ? push + 128 : dir) + 16 >> 5) & 7, own, t: now, d: how === 2 ? 560 : how ? 400 : 460, up: how === 2 && man ? 16 + Math.random() * 14 : 0, z: man ? (how === 2 ? 1.25 : 0.85 + Math.random() * 0.25) : T.cls === 'horse' ? 1.7 : 1.9, r: lut['blood/' + any(5)] });
-      if (how) decal(x + c * 9, s + n * 9 * SY, lut['spray/' + ((push + 16 >> 5) & 7)], how === 2 ? 1.5 : 0.8 + Math.random() * 0.4, WHITE + 0.9); if (document.hidden) return;
-      puff.push({ x: x + c * 5, y: s - (T.cls === 'horse' ? 30 : 19), vx: c * 26, vy: n * 15 - 4, t: now, life: how === 2 ? 620 : 420, z: how === 2 ? 46 : 27, r: lut.mist });
-      if (how === 2 || man && Math.random() < 0.06) for (let k = how === 2 ? 2 + any(3) : 1; k > 0 && bits.length < LEVELS[level].bits; k--) { const b = a + (Math.random() - 0.5) * 1.7, q = 24 + Math.random() * (how === 2 ? 82 : 14), bx = x + Math.cos(b) * q, by = y + Math.sin(b) * q; bits.push({ x, s: s - 14, ex: bx, es: by * SY - hAt(bx, by) * SZ, t: now, d: 380 + q * 5, up: 20 + q * 0.42, r: any(3) * 4, w: any(4), own }); }
+      falls.push({ x, s, ex, es: ey * SY - hAt(ex, ey) * SZ, kind, side: ((man && how ? push + 128 : dir) + 16 >> 5) & 7, own, t: now, d: how === 2 ? 560 : how ? 400 : 460, up: how === 2 && man ? 16 + Math.random() * 14 : 0, z: man ? (how === 2 ? 1.25 : 0.85 + Math.random() * 0.25) : T.cls === 'horse' ? 1.7 : 1.9, r: lut.lie }); if (document.hidden) return;
+      puff.push({ x: ex, y: s + (ey - y) * SY - 3, vx: c * 9, vy: -5, t: now + (how === 2 ? 480 : 330), life: 800, z: how === 2 ? 30 : 17, r: lut.dust });   // dust where he comes down
+      if (man && Math.random() < (how === 2 ? 0.5 : how ? 0.08 : 0)) for (let k = 1; k > 0 && bits.length < LEVELS[level].bits; k--) { const b = a + (Math.random() - 0.5) * 1.7, q = 24 + Math.random() * (how === 2 ? 82 : 14), bx = x + Math.cos(b) * q, by = y + Math.sin(b) * q; bits.push({ x, s: s - 14, ex: bx, es: by * SY - hAt(bx, by) * SZ, t: now, d: 380 + q * 5, up: 20 + q * 0.42, w: any(4), own }); }
     }
     function decal(x, s, r, z, k) {   // a mark that stays on the ground. When there are too many, the oldest go
       const most = LEVELS[level].down; put(stillData, tufts + downAt, x, s, r, z, k); if (!freshN) freshA = downAt; freshN = Math.min(most, freshN + 1); downAt = (downAt + 1) % most; downN = Math.min(most, Math.max(downN, downAt || most));
@@ -147,12 +146,15 @@
     /* ---------- towns ---------- */
     const style = n => D.NATIONS[n].key === 'iroquois' || D.NATIONS[n].key === 'aztec' ? 1 : 0, look = (t, b) => t.bkind[b] === D.MINE ? lut['mine/' + style(t.bnat[b]) + '/' + t.mineAt(b)] : lut['b/' + D.NATIONS[t.bnat[b]].key + '/' + t.bkind[b]];
     function part(i, n) { buf[i * FLOATS + 3] += buf[i * FLOATS + 5] * (1 - n); const o = i * FLOATS, v0 = buf[o + 7], v1 = buf[o + 9]; buf[o + 5] *= n; buf[o + 7] = v0 + (v1 - v0) * (1 - n); }   // only the lower part of a picture
+    function field_(m, x, y, n, a, b) {   // the 12 patches around a mill, each as far along as it is. b: which farm, -1 only to show the plan
+      const t = sim.town, T = S.T, full = b < 0 ? 1 : t.sheaves(t.bown[b] - 1); for (let p = 0; p < T.PLOTS; p++) { const u = x + T.PX[p], v = y + T.PY[p], c = b < 0 ? 1 : t.bwork[b] ? -T.GROWN : t.crop[b * T.PLOTS + p], f = 1 + c / T.GROWN; put(buf, m++, u, v * SY - hAt(u, v) * SZ, lut['field/' + style(n) + '/' + (c > 0 ? c * 2 > full ? 4 : 3 : f < 0.3 ? 0 : f < 0.65 ? 1 : 2)], 1, WHITE + a); } return m;
+    }
     function village(x0, x1, y0, y1, m, add, now) {   // what lies flat goes first, buildings are sorted in with the people
       const t = sim.town, near = (x, s) => x > x0 - 160 && x < x1 + 160 && s > y0 - 150 && s < y1 + 200, half = []; cut.length = 0;
       t.deps.forEach((d, k) => { if (!known(d[1], d[2]) || t.lot[(d[2] >> 6) * sim.TW + (d[1] >> 6)]) return; const s = d[2] * SY - hAt(d[1], d[2]) * SZ; if (near(d[1], s)) put(buf, m++, d[1], s, lut['dep/' + d[0]], t.damt[k] ? 1 : 0.7, WHITE + 0.99); });
       for (let b = 0; b < t.B; b++) {
         if (!t.bown[b] || !known(t.bx[b], t.by[b])) continue; const x = t.bx[b], y = t.by[b], s = y * SY - hAt(x, y) * SZ; if (!near(x, s)) continue; const T = D.TOWN[t.bkind[b]], k = hue[t.bown[b] - 1];
-        if (b === me.plot) put(buf, m++, x, s, lut.ping, T.r * 2.5, GREEN + 0.95); if (T.key === 'farm') put(buf, m++, x, s, lut['field/' + style(t.bnat[b])], 1, WHITE + (t.bwork[b] ? 0.45 : 0.99)); put(buf, m++, x + T.r * 0.2, s, shadeR, T.r / 12, WHITE + 0.85);
+        if (b === me.plot) put(buf, m++, x, s, lut.ping, T.r * 2.5, GREEN + 0.95); if (T.key === 'farm') m = field_(m, x, y, t.bnat[b], t.bwork[b] ? 0.6 : 0.99, b); put(buf, m++, x + T.r * 0.2, s, shadeR, T.r / 12, WHITE + 0.85);
         if (t.bwork[b]) { put(buf, m++, x, s, lut['site/' + (T.half > 2 && T.key !== 'farm' ? 3 : 2)], 1, WHITE + 0.99); const all = D.scaled(T.work, sim.caps[t.bown[b] - 1]), done = 1 - t.bwork[b] / all; if (done > 0.04) { cut.push([x, s, look(t, b), Math.min(1, done), k]); } } else add(x, s, look(t, b), 1, k + 0.99);
       }
       for (const c of cut) { put(buf, m, c[0], c[1], c[2], 1, c[4] + 0.99); part(m++, c[3]); } return m;
@@ -165,7 +167,7 @@
         if (t.bfoe[b]) { const n = t.bin[b] + t.bfoe[b], v = t.bin[b] / n; bar(buf, m++, x - w / 2 - u, s + 7 * u, w + 2 * u, h + 2 * u, DARK + 0.8); bar(buf, m++, x - w / 2, s + 8 * u, w * v, h, hue[t.bown[b] - 1] + 0.98); if (now % 500 < 320) bar(buf, m++, x - w / 2 + w * v, s + 8 * u, w * (1 - v), h, WHITE + 0.98); }   // the fight inside: defenders in their color, attackers white
       }
       if (me.rally) { const [x, y] = me.rally; put(buf, m++, x, y * SY - hAt(x, y) * SZ, lut.ping, 40 * u + Math.sin(now / 200) * 4, SKY + 0.9); }
-      const p = me.plan; if (p) { const T = D.TOWN[p.kind], s = p.y * SY - hAt(p.x, p.y) * SZ, a = T.half * 32, c = p.ok ? GREEN : RED, key = p.kind === D.MINE ? 'mine/' + style(p.nation) + '/' + p.ore : 'b/' + D.NATIONS[p.nation].key + '/' + p.kind; if (T.key === 'farm') put(buf, m++, p.x, s, lut['field/' + style(p.nation)], 1, WHITE + 0.5); put(buf, m++, p.x, s, lut[key] || lut['site/2'], 1, hue[me.who] + 0.66); for (const [u0, v0, w, h] of [[-a, -a, a * 2, 3], [-a, a, a * 2, 3], [-a, -a, 3, a * 2], [a, -a, 3, a * 2]]) bar(buf, m++, p.x + u0, s + v0 * SY, w * (w > 3 ? 1 : u), h > 3 ? h * SY : h * u, c + 0.95); }
+      const p = me.plan; if (p) { const T = D.TOWN[p.kind], s = p.y * SY - hAt(p.x, p.y) * SZ, a = T.half * 32, c = p.ok ? GREEN : RED, key = p.kind === D.MINE ? 'mine/' + style(p.nation) + '/' + p.ore : 'b/' + D.NATIONS[p.nation].key + '/' + p.kind; if (T.key === 'farm') m = field_(m, p.x, p.y, p.nation, 0.5, -1); put(buf, m++, p.x, s, lut[key] || lut['site/2'], 1, hue[me.who] + 0.66); for (const [u0, v0, w, h] of [[-a, -a, a * 2, 3], [-a, a, a * 2, 3], [-a, -a, 3, a * 2], [a, -a, 3, a * 2]]) bar(buf, m++, p.x + u0, s + v0 * SY, w * (w > 3 ? 1 : u), h > 3 ? h * SY : h * u, c + 0.95); }
       return m;
     }
     const fogData = () => { const T = sim.TW, d = new Uint8Array(T * T); for (let i = 0; i < d.length; i++) d[i] = sim.town.expl[i] & me.bit ? 255 : 0; return d; };
@@ -194,17 +196,17 @@
       }
       if (sim.town) m = village(x0, x1, y0, y1, m, add, now);
       for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1 && known(t.x, t.y)) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; if (z > 0.16) put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
-      for (let i = falls.length - 1; i >= 0; i--) {   // falling, then the blood spreads, then both stay where they are
-        const f = falls[i], u = (now - f.t) / f.d, v = (now - f.t - f.d) / 900, dead = pic(f.kind, P.dead, (f.x | 0) % 2, f.side); if (v >= 1) { decal(f.ex, f.es, f.r, f.z, WHITE + 0.92); decal(f.ex, f.es, dead, 1, hue[f.own] + 0.96); falls.splice(i, 1); continue; } if (f.ex < x0 || f.ex > x1 || f.es < y0 || f.es > y1) continue;
-        if (u >= 1) { put(buf, m++, f.ex, f.es, f.r, f.z * (0.35 + 0.65 * Math.sqrt(v)), WHITE + 0.92); add(f.ex, f.es - 3, dead, 1, hue[f.own] + 0.99); continue; } const q = 1 - (1 - u) * (1 - u), px = f.x + (f.ex - f.x) * q, ps = f.s + (f.es - f.s) * q; put(buf, m++, px, ps, shade, 1, WHITE + 0.7); add(px, ps, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); if (f.up) keyS[n - 1] = ps - f.up * 4 * u * (1 - u);
+      for (let i = falls.length - 1; i >= 0; i--) {   // falling, then lying still. After that they are part of the ground
+        const f = falls[i], u = (now - f.t) / f.d, v = (now - f.t - f.d) / 900, dead = pic(f.kind, P.dead, (f.x | 0) % 2, f.side); if (v >= 1) { decal(f.ex, f.es, f.r, f.z, WHITE + 0.95); decal(f.ex, f.es, dead, 1, hue[f.own] + 0.96); falls.splice(i, 1); continue; } if (f.ex < x0 || f.ex > x1 || f.es < y0 || f.es > y1) continue;
+        if (u >= 1) { put(buf, m++, f.ex, f.es, f.r, f.z, WHITE + 0.95); add(f.ex, f.es - 3, dead, 1, hue[f.own] + 0.99); continue; } const q = 1 - (1 - u) * (1 - u), px = f.x + (f.ex - f.x) * q, ps = f.s + (f.es - f.s) * q; put(buf, m++, px, ps, shade, 1, WHITE + 0.7); add(px, ps, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); if (f.up) keyS[n - 1] = ps - f.up * 4 * u * (1 - u);
       }
-      for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i], u = (now - b.t) / b.d; if (u >= 1) { decal(b.ex, b.es, lut['bit/' + (b.r + b.w)], 1, hue[b.own] + 0.97); bits.splice(i, 1); continue; } const px = b.x + (b.ex - b.x) * u; if (px > x0 && px < x1) add(px, b.s + (b.es - b.s) * u - b.up * 4 * u * (1 - u), lut['bit/' + (b.r + ((now / 90 + b.w | 0) & 3))], 1, hue[b.own] + 0.99); }
+      for (let i = bits.length - 1; i >= 0; i--) { const b = bits[i], u = (now - b.t) / b.d; if (u >= 1) { decal(b.ex, b.es, lut['bit/' + b.w], 1, hue[b.own] + 0.97); bits.splice(i, 1); continue; } const px = b.x + (b.ex - b.x) * u; if (px > x0 && px < x1) add(px, b.s + (b.es - b.s) * u - b.up * 4 * u * (1 - u), lut['bit/' + ((now / 90 + b.w | 0) & 3)], 1, hue[b.own] + 0.99); }
       count.fill(0); const ks = 4095 / (y1 - y0 + 1); for (let i = 0; i < n; i++) { const c = Math.max(0, Math.min(4095, (keyS[i] - y0) * ks | 0)); keyI[i] = c; count[c + 1]++; } for (let c = 0; c < 4096; c++) count[c + 1] += count[c]; for (let i = 0; i < n; i++) order[count[keyI[i]]++] = i;   // farthest first, so nearer men cover them
       for (let j = 0; j < n; j++) { const i = order[j]; put(buf, m++, rec.x[i], keyS[i], rec.r[i], rec.z[i], rec.k[i]); }
       for (let i = shots.length - 1; i >= 0; i--) { const q = shots[i], u = (now - q.t) / q.d; if (u < 0) continue; if (u >= 1) { shots.splice(i, 1); continue; } put(buf, m++, q.x + (q.ex - q.x) * u, q.s + (q.es - q.s) * u - q.up * 4 * u * (1 - u), q.r, 1, WHITE + 0.99); }
       let seen = 0; for (let i = puff.length - 1; i >= 0; i--) {
         const p = puff[i], a = now - p.t; if (a < 0) continue; if (a > p.life) { puff.splice(i, 1); continue; } const u = a / p.life, sl = 1 - Math.exp(-a / 700), px = p.x + p.vx * sl + a * 0.004, py = p.y + p.vy * sl - a * 0.0012; if (px < x0 || px > x1 || py < y0 || py > y1 || m > room / FLOATS - 700) continue; seen++;
-        const dust = p.r === lut.dust || p.r === lut.mist, zz = p.z * (0.35 + 1.5 * Math.pow(u, 0.42)), fade = a < 110 ? 0.75 : 0.62 * Math.pow(1 - u, 1.35); put(buf, m++, px, py, p.r, zz, WHITE + fade * 0.98); if (a < 85 && !dust) put(buf, m++, p.x - p.vx * 0.35, p.y + 1, lut.flash, p.z > 45 ? 1.8 : 0.9, WHITE + 0.98);
+        const dust = p.r === lut.dust, zz = p.z * (0.35 + 1.5 * Math.pow(u, 0.42)), fade = a < 110 ? 0.75 : 0.62 * Math.pow(1 - u, 1.35); put(buf, m++, px, py, p.r, zz, WHITE + fade * 0.98); if (a < 85 && !dust) put(buf, m++, p.x - p.vx * 0.35, p.y + 1, lut.flash, p.z > 45 ? 1.8 : 0.9, WHITE + 0.98);
       }
       /* over everything: how many are left (bar) and how steady they are (its color), then the marks of orders just given */
       const u = Math.max(0.8, 1 / z); for (let f = 0; f < sim.F; f++) {

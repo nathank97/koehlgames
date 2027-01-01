@@ -6,8 +6,8 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 ## Where things stand
 - **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
 - **Stage 2, Battle:** done. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
-- **Added at Andrew's request (2026-12-31, build 7):** blood and clearer deaths, army sizes chosen by the players, land and map size chosen by the host.
-- **Stage 3, Build-up:** done, waiting for Andrew's try-out (build 9).
+- **Added at Andrew's request (2026-12-31, build 7):** clearer deaths (the blood went again in build 10), army sizes chosen by the players, land and map size chosen by the host.
+- **Stage 3, Build-up:** done, being tried out by Andrew (build 10).
 - Stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
@@ -157,13 +157,13 @@ Andrew's phone on build 7: 60 pictures a second at full quality with 3,152 soldi
 ## Stage 3, build 9 (2027-01-01): Build-up
 - **Setup.** Battle or Build-up at the top. The host picks the length (Short 15, Normal 30, Long 60 minutes), how much there is to mine (Little, Normal, Plenty), land, map size, and the most people each town can have (60 or more, 3,200 together, recommended 1,600 split evenly). A computer player can get 50, 100 or 200% extra goods at the start.
 - **Everything scales with a town's limit** (`scaled` in `data.js`, 400 people is the base): costs, work, workers per building, room, formation size. So a town of 100 plays like one of 800. The length changes the pace of births, gathering, building and training (`q`), not of marching and fighting.
-- **Peasants** belong to gangs, one gang per job and place. A gang is an ordinary formation slot, the first 20 of every army, and it costs nothing extra to compare or send. `useful` in `town.js` finds work where hands are missing. New peasants go there, or where the player says.
+- **Peasants** who do the same job at the same place are counted together as a gang, an ordinary formation slot, the first 32 of every army. Since build 10 orders name single peasants, and players never see a gang. `useful` in `town.js` finds work where hands are missing. New peasants go there, or where the player says.
 - **Buildings** hold people (`inb`), who shoot from the windows. Attackers who reach the door fight the ones inside; when nobody is left inside, it changes hands and half its cost counts for the new owner. Cannons shoot it down. Anything near the enemy can be defended by peasants.
 - **Out** means no buildings and no peasants. When time is up, the best score wins: people at what they cost to train, half of the enemies defeated, half of the buildings. Teams add up. An equal score is a draw.
 - **Unexplored land** is only drawn dark (`fog` in `view.js`); what a player may see of moving enemies follows the same rule as in Battle. Computer players use only what their own people have seen.
 - The town pictures add one sheet per mix of nations (about 0.5 s of drawing, in small bites), not one per nation.
 
-Checks: 9,343 of 9,343 equal between Node and Safari's engine (2,543 in Battle, 6,800 in Build-up). Eight players, half Chrome and half Safari's engine, 400 people each (3,200), 8 minutes, everybody giving orders: 462 of 464 equal, the other 2 were the planted fault. Orders 0.20 s, 1.25 KB a second. Joining late sends 50 to 85 KB. Work with 8 towns, slowed 6 times to act like an old phone: 3.5 ms a picture, 4.6 with the whole field in view, 2.7 ms a battle step (of 100). Not yet seen on Andrew's devices.
+Checks: 9,743 of 9,743 equal between Node and Safari's engine (2,543 in Battle, 7,200 in Build-up). Eight players, half Chrome and half Safari's engine, 400 people each (3,200), 8 minutes, everybody giving orders: 462 of 464 equal, the other 2 were the planted fault. Orders 0.20 s, 1.25 KB a second. Joining late sends 50 to 85 KB. Work with 8 towns, slowed 6 times to act like an old phone: 3.5 ms a picture, 4.6 with the whole field in view, 2.7 ms a battle step (of 100). Not yet seen on Andrew's devices.
 
 Computer against computer, Normal, countryside, recommended limits:
 | Armies, length | Matches | Ended by the clock | British | Spanish | Iroquois | Aztec |
@@ -179,3 +179,24 @@ For stage 4:
 - The Spanish are too strong in Build-up and the Aztec too weak.
 - Hard is hardly stronger than Normal (15 of 24 on Short, 12 of 24 on Normal). Easy is clearly weaker than both.
 - Towns are half full after 5 minutes on Short, 9 on Normal, 17 on Long.
+
+## Stage 3, build 10 (2027-01-01), after Andrew's first look at Build-up
+- **Peasants are single workers.** Orders carry the people they are for, 30 to a number (`pack` in `town.js`). A tap picks one, twice picks everybody in view with the same work, a box picks who is in it, and "5 more" adds the nearest. Idle peasants stroll around the town hall. Everybody has his own tree.
+- **Mines start with room for 5**, whatever the size of the army, as in the original. Three enlargements add 5 each (`MINERS`, `BIGGER` in `data.js`). In armies over 333 people each miner brings up more (`dig`), so a mine still matters there.
+- **Fields wear down.** 12 patches around the mill. A patch gives a few harvests (`sheaves`), lies bare, and is ripe again after 70 seconds (`GROWN`). Fully staffed fields run short; about two thirds of the places is what a field can feed for good.
+- **Houses and the town hall** make peasants nonstop, not at all, or so many (`MAKE`). They keep three meals for everybody in store before making another one.
+- **No blood and no body parts**, in both types of battle. The fallen lie sprawled with a soft shadow, cannons still throw men, some drop their musket.
+- **Cannons reach 1,300 (British) and 1,250 pixels (Spanish)**, before 680 and 660. Muskets reach 370 to 390. Far shots scatter more. A gun that fires shows itself to the army it fires at.
+
+Checks: 9,794 of 9,794 equal between Node and Safari's engine (2,594 in Battle, 7,200 in Build-up). Eight players, half Chrome and half Safari's engine, 3,200 people, 5 minutes: 310 of 312 equal, the other 2 were the planted fault. Controls on a computer, a phone and a small phone, and online play: all passed.
+
+Computer against computer, Normal, countryside, recommended sizes:
+| Type, armies | Matches | British | Spanish | Iroquois | Aztec |
+|---|---|---|---|---|---|
+| Battle, 2 | 160 | 50% | 40% | 53% | 57% |
+| Battle, 4 | 64 | 14% | 20% | 39% | 27% |
+| Build-up Short, 2 | 48 | 54% | 50% | 67% | 29% |
+| Build-up Short, 4 | 32 | 44% | 22% | 34% | 0% |
+| Build-up Normal, 2 | 24 | 57% | 57% | 40% | 40% |
+
+Hard beat Normal in 11 of 16 on Short, before the food reserve went in. For stage 4: the Aztec are still too weak in Build-up.

@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js'), require('./town.js'), require('./mayor.js')); else root.FSSim = make(root.FSData, root.FSAI, root.FSTown, root.FSMayor); })(typeof self !== 'undefined' ? self : this, function (D, AI, Town, Mayor) {
   'use strict';
-  const VERSION = 's3-1';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's3-3';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -270,9 +270,9 @@
       if (floose[frm[i]]) p = Math.floor(p * 8 / 10); if (rnd(1000) < p) hurt(best, T.shot === 2 ? 48 + rnd(50) : 105 + rnd(90), i, 1, 1);
     }
     function cannon(i, g, j, px) {   // up close a spray of small shot, farther off a ball that skips through the ranks
-      const T = TYPE[typ[i]]; let hits = 0; if (evOn) ev.push(EV.CANNON, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
+      const T = TYPE[typ[i]]; let hits = 0; if (evOn) ev.push(EV.CANNON, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 4095)); if (town) town.light(Math.floor(x[i] / SUB), Math.floor(y[i] / SUB), 3, 1 << team[own[j]]);   // the smoke gives the gun away
       if (px < 190) { for (let k = 0; k < 10; k++) { const m = fL[fA[g] + rnd(fN[g])]; if (hp[m] > 0 && rnd(100) < 46 - Math.floor(px / 8)) hurt(m, 60 + rnd(60), i, 1, 2); } return; }
-      const e = Math.floor(px * 100 / (15 * T.acc)), C = COS[dir[i]], S = SIN[dir[i]], off = (rnd(2 * e + 1) - e) * SUB, bx = x[j] - Math.floor(S * off / 1024), by = y[j] + Math.floor(C * off / 1024), a = fA[g], n = fN[g];
+      const e = Math.floor(px * 100 / (15 * T.acc)) + Math.floor(Math.max(0, px - 500) / 9), C = COS[dir[i]], S = SIN[dir[i]], off = (rnd(2 * e + 1) - e) * SUB, bx = x[j] - Math.floor(S * off / 1024), by = y[j] + Math.floor(C * off / 1024), a = fA[g], n = fN[g];
       if (evOn) ev.push(EV.HIT, bx, by, own[i], dir[i]);
       for (let k = 0; k < n && hits < 6; k++) { const m = fL[a + k]; if (hp[m] <= 0) continue; const dx = x[m] - bx, dy = y[m] - by, along = Math.floor((dx * C + dy * S) / 1024), side_ = Math.floor((dy * C - dx * S) / 1024); if (along > -34 * SUB && along < 125 * SUB && side_ < 11 * SUB && side_ > -11 * SUB && rnd(100) < 50) { hits++; hurt(m, 130 + rnd(80), i, 0, 2); } }
       shaken(g, 16);

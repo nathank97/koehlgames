@@ -16,15 +16,15 @@
       const t = s.town, lv = s.brain[o], T = s.tick, cap = caps[o], z = v => D.scaled(v, cap), nat = D.NATIONS[s.nation[o]], bit = 1 << team[o], goods = r => Math.floor(t.goods[o * 6 + r] / 100), G = [0, 1, 2, 3, 4, 5].map(goods);
       am4[o] = T + PERIOD[lv] + s.rnd(5); const give = (...x) => s.order([o, ...x]), can = (cost, n = 1) => cost.every((v, r) => G[r] >= v * n), cx = px(hx[o]), cy = px(hy[o]);
       const have = [0, 0, 0, 0, 0, 0, 0], soon = [0, 0, 0, 0, 0, 0, 0], own = [], mines = [0, 0, 0, 0, 0, 0]; let farmPlaces = 0, raw = 0;
-      for (let b = 0; b < t.B; b++) if (t.bown[b] === o + 1) { own.push(b); const k = t.bkind[b]; if (t.bwork[b]) { soon[k]++; raw++; if (k === FARM) farmPlaces += z(16); if (k === MINE) mines[t.mineAt(b)]++; } else { have[k]++; if (k === FARM) farmPlaces += t.places(b); if (k === MINE && t.damt[t.bdep[b] - 1] > 0) mines[t.mineAt(b)]++; } }
+      for (let b = 0; b < t.B; b++) if (t.bown[b] === o + 1) { own.push(b); const k = t.bkind[b]; if (t.bwork[b]) { soon[k]++; raw++; if (k === FARM) farmPlaces += Math.max(5, z(12)); if (k === MINE) mines[t.mineAt(b)]++; } else { have[k]++; if (k === FARM) farmPlaces += t.places(b); if (k === MINE && t.damt[t.bdep[b] - 1] > 0) mines[t.mineAt(b)]++; } }
       const folk = t.folk[o], pop = t.pop[o], part = Math.floor(pop * 100 / cap), all = k => have[k] + soon[k];
 
       /* 1. hands */
-      if (t.rjob[o] !== -1) give(J.RALLY, [], -1, -1); if (fN[base[o]] > 0) give(J.JOB, [base[o], fN[base[o]]], -1);
+      if (t.rjob[o] !== -1) give(J.RALLY, [], -1, -1); const still = own.filter(b => t.makes(b) && !t.bwork[b] && t.bmake[b] !== -1); if (still.length) give(J.MAKE, still, -1); if (fN[base[o]] > 0) give(J.JOB, t.some(base[o], fN[base[o]]), -1);
       if (folk > z(60) && s.rnd(lv === 3 ? 3 : 2) === 0) {   // too many at one thing while another runs out: move a few
-        let most = -1, ms = 0, sum = 0, parts = 0, poor = false; for (let r = 0; r < 6; r++) { sum += t.wk[o * 6 + r]; parts += nat.need[r]; if (nat.need[r] && G[r] < z(450)) poor = true; }
-        for (let r = 0; r < 6; r++) { const n = t.wk[o * 6 + r], w = nat.need[r]; if (!w || !sum || G[r] < z(700)) continue; const q = Math.floor(n * parts * 100 / (w * sum)) + Math.min(200, Math.floor(G[r] * 100 / z(1500))); if (n > z(4) && q > ms) { ms = q; most = r; } }
-        if (poor && most >= 0 && ms > 130) { let gg = -1; for (let g = base[o] + 1; g < base[o] + t.GANGS; g++) if (fN[g] && (most === 1 ? t.fjob[g] === J.WOOD : most === 0 ? t.fjob[g] === J.FARM : t.fjob[g] === J.MINE && t.mineAt(t.fjt[g]) === most) && (gg < 0 || fN[g] > fN[gg])) gg = g; if (gg >= 0) give(J.JOB, [gg, Math.min(fN[gg], z(5))], -1, -1); }
+        const eff = r => r > 1 ? Math.floor(t.wk[o * 6 + r] * t.dig(o) / 100) : t.wk[o * 6 + r]; let most = -1, ms = 0, sum = 0, parts = 0, poor = false; for (let r = 0; r < 6; r++) { sum += eff(r); parts += nat.need[r]; if (nat.need[r] && G[r] < z(450)) poor = true; }
+        for (let r = 0; r < 6; r++) { const n = eff(r), w = nat.need[r]; if (!w || !sum || G[r] < z(r > 1 ? 2500 : 700)) continue; const q = Math.floor(n * parts * 100 / (w * sum)) + Math.min(200, Math.floor(G[r] * 100 / z(1500))); if (n > z(4) && q > ms) { ms = q; most = r; } }
+        if (poor && most >= 0 && ms > 130) { let gg = -1; for (let g = base[o] + 1; g < base[o] + t.GANGS; g++) if (fN[g] && (most === 1 ? t.fjob[g] === J.WOOD : most === 0 ? t.fjob[g] === J.FARM : t.fjob[g] === J.MINE && t.mineAt(t.fjt[g]) === most) && (gg < 0 || fN[g] > fN[gg])) gg = g; if (gg >= 0) give(J.JOB, t.some(gg, Math.min(fN[gg], z(5))), -1, -1); }
       }
       for (const b of own) { const need = t.bwork[b] > 0 || t.bhp[b] * 10 < t.K(b).hp * 7 && !t.bhit[b]; if (!need) continue; let busy = false; for (let g = base[o]; g < base[o] + first; g++) if (fN[g] && t.fjob[g] === J.BUILD && t.fjt[g] === b) busy = true; if (!busy) give(J.JOB, [], J.BUILD, b, z(lv === 1 ? 4 : 7)); }
 
@@ -40,6 +40,9 @@
         for (const [k, r] of want) { const at = k === MINE ? deposit(r) : put(k, k === FORT || k === BLOCK ? 0 : k === STABLE ? 40 : 128, k === BLOCK ? 460 : k === FORT ? 300 : 230, 900); if (!at) continue; if (can(D.price(D.TOWN[k].cost, cap))) give(J.RAISE, [], k, at[0], at[1]); break; }
       }
 
+      /* a mine that is full and not enough gets bigger */
+      if (part > (lv === 1 ? 25 : 12)) for (const r of [3, 4, 5, 2]) { if (!nat.need[r] || G[r] > z(900)) continue; const b = own.find(b => t.bkind[b] === MINE && !t.bwork[b] && t.mineAt(b) === r && !t.bupt[b] && t.blvl[b] < Math.min(3, lv + 1) && t.jobs[b] >= t.places(b) && t.damt[t.bdep[b] - 1] > 0); if (b === undefined) continue; if (can(D.price(D.BIGGER, cap), t.blvl[b] + 2)) give(J.ENLARGE, [], b); break; }
+
       /* 3. soldiers */
       let men = pop - folk; for (let f = base[o] + first; f < base[o + 1]; f++) men += t.fneed[f] * (TYPE[ftyp[f]].cls === 'guns' ? 3 : 1); const goal = Math.floor(cap * Math.max(0, part - 26) * (lv === 3 ? 94 : lv === 2 ? 68 : 56) / 10000) + (lv === 3 && G[0] > z(1800) && G[3] > z(900) ? z(60) : 0);
       if (have[FORT] + have[STABLE] && men < goal) {
@@ -52,7 +55,7 @@
 
       /* 5. the army */
       const troops = []; let strong = 0; for (let f = base[o] + first; f < base[o + 1]; f++) if (fN[f] > 0 && fst[f] === 1 && !floose[f]) { if (t.fneed[f] && am3[o] === 0 && fN[f] * 2 < fn0[f]) continue; troops.push(f); strong += fN[f] * (TYPE[ftyp[f]].cls === 'guns' ? 6 : 1); }
-      let foe = -1, fd = 9e9, near = -1; for (let g = 0; g < s.F; g++) { if (!fO[g] || team[fown[g]] === team[o] || !(fsee[g] & bit) || fst[g] !== 1 || TYPE[ftyp[g]].cls === 'folk') continue; for (const b of own) { const d = far(px(fx[g]), px(fy[g]), t.bx[b], t.by[b]); if (d < 620 && d < fd) { fd = d; foe = g; near = b; } } }
+      let foe = -1, fd = 9e9, near = -1; for (let g = 0; g < s.F; g++) { if (!fO[g] || team[fown[g]] === team[o] || !(fsee[g] & bit) || fst[g] !== 1 || TYPE[ftyp[g]].cls === 'folk') continue; for (const b of own) { const d = far(px(fx[g]), px(fy[g]), t.bx[b], t.by[b]); if (d < (TYPE[ftyp[g]].cls === 'guns' ? 1300 : 620) && d < fd) { fd = d; foe = g; near = b; } } }
       if (foe >= 0 && lv > 1) { if (t.bin[near] < 3 + (t.hold(near) >> 1) && fd < 420 && t.bkind[near] !== FARM && t.bkind[near] !== MINE) give(J.DEFEND, [], near); } else for (const b of own) if (t.bin[b] && !t.bhit[b] && t.bkind[b] !== MINE && !t.waits(b)) { give(J.LEAVE, [], b); break; }
       for (const f of troops) if (fin[f] && !ford[f] && t.bown[fin[f] - 1] === o + 1 && t.bnear[fin[f] - 1] < 0 && (fN[f] * 3 > fn0[f] || am3[o] === 0)) give(HALT, [f]);   // the place is ours: on to the next. A few worn-out men stay and hold it
       if (!troops.length) { if (am3[o]) { am3[o] = 0; am1[o] = -1; } return; } let ax = 0, ay = 0, an = 0; for (const f of troops) { ax += px(fx[f]) * fN[f]; ay += px(fy[f]) * fN[f]; an += fN[f]; } ax = Math.floor(ax / an); ay = Math.floor(ay / an);

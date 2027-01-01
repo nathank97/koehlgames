@@ -19,7 +19,7 @@
       troops: {
         line: { name: 'Line infantry', look: 'line', hp: 105, dmg: 31, every: 11, reach: 18, shot: 1, volley: 1, range: 390, acc: 112, reload: 82, nerve: 80, cost: '15 0 0 12 10 5', drill: 15 },
         horse: { name: 'Light dragoons', look: 'horse', cls: 'horse', hp: 175, walk: 580, run: 1060, dmg: 50, every: 10, reach: 22, gap: 24, deep: 42, charge: 80, woods: 50, spot: 260, men: 1.6, nerve: 90, cost: '40 0 0 26 12 4', drill: 24, home: 5 },
-        guns: { name: 'Field guns', look: 'guns', cls: 'guns', hp: 330, walk: 210, run: 270, dmg: 16, every: 12, reach: 18, shot: 3, range: 680, acc: 100, reload: 125, gap: 58, deep: 60, woods: 40, spot: 260, men: 6, nerve: 80, cost: '0 40 0 90 120 60', drill: 130 }
+        guns: { name: 'Field guns', look: 'guns', cls: 'guns', hp: 330, walk: 210, run: 270, dmg: 16, every: 12, reach: 18, shot: 3, range: 1300, acc: 100, reload: 125, gap: 58, deep: 60, woods: 40, spot: 260, men: 6, nerve: 80, cost: '0 40 0 90 120 60', drill: 130 }
       },
       armies: [['Steady line', 'line line line line horse guns'], ['Guns forward', 'line line line guns guns horse'], ['Swift column', 'line line line horse horse guns']] },
     { key: 'spanish', town: ['Mission', 'Adobe houses', 'Mill', 'Mine', 'Presidio', 'Stable', 'Watchtower'], need: [46, 15, 8, 14, 11, 6], name: 'Spanish', style: 'push', share: 86, about: 'Steel armor, walls of pikes and heavy lancers.', grow: 'Cheap pikes hold the town while lancers and bronze cannons are made.',
@@ -28,7 +28,7 @@
         pike: { name: 'Pikemen', look: 'pike', hp: 130, armor: 45, walk: 270, run: 390, dmg: 43, every: 11, reach: 27, brace: 1, nerve: 80, cost: '15 5 0 10 10 0', drill: 13 },
         shot: { name: 'Musketeers', look: 'shot', hp: 100, dmg: 27, every: 12, shot: 1, volley: 1, range: 370, acc: 100, reload: 100, nerve: 95, cost: '15 0 0 13 10 6', drill: 16 },
         horse: { name: 'Lancers', look: 'horse', cls: 'horse', hp: 215, armor: 30, walk: 530, run: 980, dmg: 60, every: 11, reach: 27, gap: 25, deep: 44, charge: 130, woods: 45, spot: 260, men: 1.6, nerve: 80, cost: '45 0 0 30 16 3', drill: 26, home: 5 },
-        guns: { name: 'Bronze cannons', look: 'guns', cls: 'guns', hp: 330, walk: 200, run: 260, dmg: 16, every: 12, reach: 18, shot: 3, range: 660, acc: 95, reload: 135, gap: 58, deep: 60, woods: 40, spot: 260, men: 6, nerve: 85, cost: '0 40 0 95 115 60', drill: 140 }
+        guns: { name: 'Bronze cannons', look: 'guns', cls: 'guns', hp: 330, walk: 200, run: 260, dmg: 16, every: 12, reach: 18, shot: 3, range: 1250, acc: 95, reload: 135, gap: 58, deep: 60, woods: 40, spot: 260, men: 6, nerve: 85, cost: '0 40 0 95 115 60', drill: 140 }
       },
       armies: [['Pike and shot', 'pike pike shot shot horse guns'], ['Wall of pikes', 'pike pike pike shot shot guns'], ['Lancers charge', 'pike pike shot horse horse horse']] },
     { key: 'iroquois', town: ['Council house', 'Longhouse', 'Corn field', 'Mine', 'Palisade fort', 'War lodge', 'Watch post'], need: [48, 22, 7, 14, 6, 3], name: 'Iroquois', style: 'ambush', share: 100, about: 'Fast on their feet, unseen in the woods until they strike.', grow: 'Trains twice as fast as the Europeans and needs little iron. No cannons.',
@@ -61,16 +61,18 @@
   const GOODS = ['Food', 'Wood', 'Stone', 'Gold', 'Iron', 'Coal'], LENGTHS = [['Short', 15, 4], ['Normal', 30, 2], ['Long', 60, 1]], RICH = [['Little', 45], ['Normal', 100], ['Plenty', 250]], GIFTS = [0, 50, 100, 200];   // lengths: minutes, and how fast everything grows. gifts: extra goods for a computer player, in percent
   /* Everything about a town is for an army of 400 people. Bigger and smaller armies get bigger and smaller numbers, so every size grows at the same pace.
    * cost in wood and stone. work: how long one peasant would need, in steps at the long length. r: how wide it is (pixels from the middle). half: half its plot in land squares, times two
-   * hold: how many fit inside. jobs: how many can work there */
+   * hold: how many fit inside. jobs: how many can work there (a mine has its own numbers, MINERS) */
   const TOWN = [
     { key: 'center', cost: [0, 380, 380, 0, 0, 0], work: 6000, hp: 3200, r: 88, half: 3, hold: 50, jobs: 0, sight: 10 },
     { key: 'house', cost: [0, 80, 20, 0, 0, 0], work: 900, hp: 1000, r: 54, half: 2, hold: 12, jobs: 0, sight: 7 },
-    { key: 'farm', cost: [0, 100, 20, 0, 0, 0], work: 1000, hp: 1000, r: 40, half: 4, hold: 12, jobs: 16, sight: 7 },
-    { key: 'mine', cost: [0, 80, 0, 0, 0, 0], work: 800, hp: 1000, r: 44, half: 2, hold: 24, jobs: 24, sight: 7 },
+    { key: 'farm', cost: [0, 100, 20, 0, 0, 0], work: 1000, hp: 1000, r: 40, half: 4, hold: 12, jobs: 12, sight: 7 },
+    { key: 'mine', cost: [0, 80, 0, 0, 0, 0], work: 800, hp: 1000, r: 44, half: 2, hold: 15, jobs: 1, sight: 7 },
     { key: 'fort', cost: [0, 200, 260, 0, 0, 0], work: 4000, hp: 4600, r: 92, half: 3, hold: 60, jobs: 0, sight: 10 },
     { key: 'stable', cost: [0, 180, 100, 0, 0, 0], work: 2400, hp: 1800, r: 72, half: 3, hold: 20, jobs: 0, sight: 8 },
     { key: 'block', cost: [0, 90, 80, 0, 0, 0], work: 1200, hp: 1900, r: 40, half: 2, hold: 20, jobs: 0, sight: 12 }
   ];
+  /* A mine starts with room for 5, whatever the size of the army, and every enlargement adds 5. BIGGER: what the first one costs in wood and stone; the second twice that, the third three times */
+  const MINERS = [5, 10, 15, 20], BIGGER = [0, 80, 60, 0, 0, 0];
   const CENTER = 0, HOUSE = 1, FARM = 2, MINE = 3, FORT = 4, STABLE = 5, BLOCK = 6;
   const UPS = [{ name: 'Weapons', cost: [0, 0, 0, 150, 80, 50], home: FORT, about: '10% more damage' }, { name: 'Training', cost: [150, 0, 0, 120, 0, 0], home: FORT, about: 'Troops train faster' }, { name: 'Gathering', cost: [0, 150, 0, 80, 0, 0], home: CENTER, about: '20% more from every job' }], UPMAX = 3;
   const START = [400, 480, 360, 200, 120, 60], FOLK = 7, LOWEST = 60;   // goods at the start, one in how many of the limit are there at the start (times 100 / the limit), and the smallest limit
@@ -96,5 +98,5 @@
     let over = rest; for (const x of foot) { x[1] = Math.floor(rest * w(x[0]) / sum); over -= x[1]; } for (let i = 0; over > 0; i++, over--) foot[i % foot.length][1]++; return list;
   }
   const heads = list => list.reduce((n, [t, k]) => n + (TYPES[t].cls === 'guns' ? k * 3 : k + 3), 0);   // people in an army: an officer, a drummer and a flag with every formation, three men with every cannon
-  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, MOST, LEAST, LANDS, MAPS, OFFICER, DRUMMER, FLAG, army, heads, GOODS, LENGTHS, RICH, GIFTS, TOWN, CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, UPS, UPMAX, START, FOLK, LOWEST, scaled, price, company };
+  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, MOST, LEAST, LANDS, MAPS, OFFICER, DRUMMER, FLAG, army, heads, GOODS, LENGTHS, RICH, GIFTS, TOWN, CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, UPS, UPMAX, MINERS, BIGGER, START, FOLK, LOWEST, scaled, price, company };
 });
