@@ -61,8 +61,8 @@
   /* room = null means playing alone. Then this is just the host with nobody listening. */
   /* the settings of a battle come from somebody else's device, so look before using them */
   const int = (v, a, b) => Number.isInteger(v) && v >= a && v <= b;
-  const sound = q => !!q && int(q.seed, 0, 4294967295) && int(q.map, 1280, 7168) && q.map % 64 === 0 && int(q.people, 1, D.PEOPLE) && (q.land === undefined || int(q.land, 0, D.LANDS.length - 1)) && (q.river === undefined || int(q.river, 0, 1)) && Array.isArray(q.players) && int(q.players.length, 1, D.SEATS)
-    && q.players.every(p => p && int(p.nation, 0, D.NATIONS.length - 1) && int(p.mix, 0, D.NATIONS[p.nation].armies.length - 1) && int(p.team, 0, 7) && int(p.color, 0, 7) && int(p.brain, 0, 3) && int(p.men, 0, D.MOST)) && q.players.reduce((n, p) => n + D.heads(D.army(p.nation, p.mix, q.people, p.men)), 0) <= D.MOST + 200;
+  const sound = q => !!q && int(q.seed, 0, 4294967295) && int(q.map, 1280, 7168) && q.map % 64 === 0 && int(q.people, 1, D.PEOPLE) && (q.land === undefined || int(q.land, 0, D.LANDS.length - 1)) && (q.river === undefined || int(q.river, 0, 1)) && (q.mode === undefined || q.mode === 0 || q.mode === 1 && int(q.len, 0, D.LENGTHS.length - 1) && int(q.rich, 0, D.RICH.length - 1)) && Array.isArray(q.players) && int(q.players.length, 1, D.SEATS)
+    && q.players.every(p => p && int(p.nation, 0, D.NATIONS.length - 1) && int(p.mix, 0, D.NATIONS[p.nation].armies.length - 1) && int(p.team, 0, 7) && int(p.color, 0, 7) && int(p.brain, 0, 3) && int(p.men, 0, D.MOST) && (p.gift === undefined || int(p.gift, 0, D.GIFTS.length - 1))) && q.players.reduce((n, p) => n + (q.mode ? Math.max(D.LOWEST, p.men || q.people) : D.heads(D.army(p.nation, p.mix, q.people, p.men))), 0) <= D.MOST + 200;
 
   /* o.sim: carry on with a battle that is already going (another device was the host until now) */
   function create(o) {

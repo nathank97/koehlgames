@@ -5,9 +5,10 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 
 ## Where things stand
 - **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
-- **Stage 2, Battle:** done, waiting for Andrew's try-out. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
+- **Stage 2, Battle:** done. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
 - **Added at Andrew's request (2026-12-31, build 7):** blood and clearer deaths, army sizes chosen by the players, land and map size chosen by the host.
-- Stage 3 (Build-up) and stage 4 (the other four nations, balance, sound): not started.
+- **Stage 3, Build-up:** done, waiting for Andrew's try-out (build 9).
+- Stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
 | File | What it does |
@@ -15,10 +16,13 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 | `src/data.js` | Every number about troops, nations and army mixes. Balance happens here |
 | `src/sim.js` | The battle itself: marching, volleys, cannons, hand to hand, morale, woods, rivers. Whole numbers only |
 | `src/ai.js` | The computer players. Runs inside the battle on every device, so the same strict rules apply |
+| `src/town.js` | Build-up: peasants and jobs, buildings, training, upgrades, storming, score and clock. Runs inside `sim.js`, same strict rules |
+| `src/mayor.js` | The computer players in Build-up: what to build and train, when to attack. Uses `ai.js` for the fighting |
 | `src/net.js` | Keeps up to 8 devices in the same battle by sharing orders |
 | `src/art.js` | Draws every soldier, horse, tree and patch of grass in code |
 | `src/view.js` | Puts the battle on the screen. Reads the battle, never changes it |
 | `src/hud.js` | Buttons, cards, touch, mouse and keyboard |
+| `src/townhud.js` | Build-up's strip of goods, the panel for buildings and peasants, choosing where to build |
 | `src/game.js` | Menus, setup, joining, changing hosts, results, stats |
 | `fonts/` | IM Fell Double Pica, under the Open Font License |
 
@@ -27,11 +31,13 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 | Test | What it checks |
 |---|---|
 | `node frontier-skirmish/tests/sim.test.js` | Same orders in, same battle out. Run after any change to `sim.js`, `ai.js` or `data.js` |
+| `node frontier-skirmish/tests/town.test.js` | The same for Build-up, with wild orders. Also score, clock, teams, and who is out. Run after any change to `town.js`, `mayor.js`, `sim.js` or `data.js` |
 | `node frontier-skirmish/tests/duel.js 160 2` | Computer against computer: win rates and length |
 | `tests/controls.js` | Real touches, mouse and keys |
-| `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results |
+| `tests/town-controls.js` | Build-up through the real buttons, as a computer, a phone and a small phone |
+| `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results. `BUILD=1` does it in Build-up |
 | `tests/weak-links/` | Linked windows over imitated phone connections, dropouts and changing networks (`dropout.js`, `flap.js`), a second connection next to a good one (`second.js`), orders given meanwhile (`orders.js`), switching tabs and sleeping (`leave.js`) |
-| `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine |
+| `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine. `EXTRA='build=1&men=400'` plays Build-up |
 
 ## Rules that must not be broken
 1. **Nothing in `sim.js` may use `Math.sin`, `Math.cos`, `Math.atan2`, `Math.random`, the clock, or fractions that get stored.** Browsers can differ in the last digit, and one digit is enough to split a match in two. Use the tables and `rnd()` in that file.
@@ -147,3 +153,29 @@ Andrew's phone on build 7: 60 pictures a second at full quality with 3,152 soldi
 - The view now zooms out until the whole width of the field fits on the screen (`lim` in `hud.js`). Before, a phone stopped at about a third of the huge map.
 - With the whole huge map in view, 3,152 soldiers and all its trees, slowed 6 times: 7.4 ms a picture (2.3 before, closer in).
 - Also fixed: on the two biggest map sizes trees did not turn see-through above soldiers, and mountains on high ground looked flat.
+
+## Stage 3, build 9 (2027-01-01): Build-up
+- **Setup.** Battle or Build-up at the top. The host picks the length (Short 15, Normal 30, Long 60 minutes), how much there is to mine (Little, Normal, Plenty), land, map size, and the most people each town can have (60 or more, 3,200 together, recommended 1,600 split evenly). A computer player can get 50, 100 or 200% extra goods at the start.
+- **Everything scales with a town's limit** (`scaled` in `data.js`, 400 people is the base): costs, work, workers per building, room, formation size. So a town of 100 plays like one of 800. The length changes the pace of births, gathering, building and training (`q`), not of marching and fighting.
+- **Peasants** belong to gangs, one gang per job and place. A gang is an ordinary formation slot, the first 20 of every army, and it costs nothing extra to compare or send. `useful` in `town.js` finds work where hands are missing. New peasants go there, or where the player says.
+- **Buildings** hold people (`inb`), who shoot from the windows. Attackers who reach the door fight the ones inside; when nobody is left inside, it changes hands and half its cost counts for the new owner. Cannons shoot it down. Anything near the enemy can be defended by peasants.
+- **Out** means no buildings and no peasants. When time is up, the best score wins: people at what they cost to train, half of the enemies defeated, half of the buildings. Teams add up. An equal score is a draw.
+- **Unexplored land** is only drawn dark (`fog` in `view.js`); what a player may see of moving enemies follows the same rule as in Battle. Computer players use only what their own people have seen.
+- The town pictures add one sheet per mix of nations (about 0.5 s of drawing, in small bites), not one per nation.
+
+Checks: 9,343 of 9,343 equal between Node and Safari's engine (2,543 in Battle, 6,800 in Build-up). Eight players, half Chrome and half Safari's engine, 400 people each (3,200), 8 minutes, everybody giving orders: 462 of 464 equal, the other 2 were the planted fault. Orders 0.20 s, 1.25 KB a second. Joining late sends 50 to 85 KB. Work with 8 towns, slowed 6 times to act like an old phone: 3.5 ms a picture, 4.6 with the whole field in view, 2.7 ms a battle step (of 100). Not yet seen on Andrew's devices.
+
+Computer against computer, Normal, countryside, recommended limits:
+| Armies, length | Matches | Ended by the clock | British | Spanish | Iroquois | Aztec |
+|---|---|---|---|---|---|---|
+| 2, Short | 96 | all | 44% | 71% | 52% | 33% |
+| 4, Short | 48 | all | 27% | 40% | 23% | 10% |
+| 8, Short | 24 | all | 17% | 19% | 13% | 2% |
+| 2, Normal | 48 | 28 | 29% | 79% | 50% | 42% |
+| 4, Normal | 24 | all | 17% | 42% | 33% | 8% |
+| 2, Long | 16 | 1 | 63% | 88% | 38% | 13% |
+
+For stage 4:
+- The Spanish are too strong in Build-up and the Aztec too weak.
+- Hard is hardly stronger than Normal (15 of 24 on Short, 12 of 24 on Normal). Easy is clearly weaker than both.
+- Towns are half full after 5 minutes on Short, 9 on Normal, 17 on Long.

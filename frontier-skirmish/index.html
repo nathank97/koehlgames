@@ -23,11 +23,13 @@ window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ 
   <div id="hud" hidden>
     <button id="hMenu" aria-label="Menu"></button>
     <div id="hForms" role="group" aria-label="Your formations"></div>
+    <div id="hTown" hidden></div>
     <div id="hMap"><canvas width="380" height="380" aria-label="Small map"></canvas></div>
     <div id="hArmies" aria-label="Armies"></div>
     <div id="hLog" aria-live="polite"></div>
     <div id="hSel" hidden></div>
     <div id="hActs" role="group" aria-label="Orders"></div>
+    <div id="hPanel" hidden></div>
     <div id="hTip" hidden></div>
     <div id="hBox" hidden></div>
     <div id="hNet" hidden></div>
@@ -35,13 +37,13 @@ window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ 
   <div id="menu">
     <section class="screen" id="sHome"><div id="home" class="scroll">
       <h1>Frontier Skirmish</h1>
-      <p id="hello">Four nations, one field. Lead your lines, hold your nerve, and be the last army standing.</p>
+      <p id="hello">Four nations, one frontier. Meet on the field with a whole army, or start with a few peasants and build your own.</p>
       <div id="why" hidden><p></p><button id="bWhy">Copy test readings</button></div>
       <div class="main"><button class="go" id="bSolo">Play the computer</button><button id="bHost">Host for friends</button><button id="bJoin">Join with a code</button><button id="bBack" hidden style="grid-column:1/-1">Back to your battle</button></div>
       <div class="foot"><button id="bHelp">How to play</button><a href="/">← All Koehl Games</a></div>
     </div></section>
     <section class="screen" id="sSetup" hidden>
-      <div class="bar"><button id="bLeave">Back</button><h2 id="tSetup">Set up the battle</h2><span class="code" id="tCode"></span><button id="bInvite" hidden>Invite</button></div>
+      <div class="bar"><button id="bLeave">Back</button><h2 id="tSetup">Set up the battle</h2><div id="kinds"></div><span class="code" id="tCode"></span><button id="bInvite" hidden>Invite</button></div>
       <div class="cols">
         <div class="scroll"><p class="lab">Your nation</p><div id="nations"></div><p id="about"></p><p class="lab">Your army</p><div id="mixes"></div><p id="mixText"></p></div>
         <div class="scroll"><div id="picks"></div><p class="lab" id="tRows"></p><div id="rows"></div></div>
@@ -54,10 +56,13 @@ window.__PEER_OPTS = window.__PEER_OPTS || { debug: 0, config: { iceServers: [{ 
 </div>
 <script src="src/data.js"></script>
 <script src="src/ai.js"></script>
+<script src="src/town.js"></script>
+<script src="src/mayor.js"></script>
 <script src="src/sim.js"></script>
 <script src="src/net.js"></script>
 <script src="src/art.js"></script>
 <script src="src/view.js"></script>
+<script src="src/townhud.js"></script>
 <script src="src/hud.js"></script>
 <script src="src/game.js"></script>
 </body>

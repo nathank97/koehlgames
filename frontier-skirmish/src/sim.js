@@ -7,9 +7,9 @@
  *   - Nothing outside step() may change a number in here. Players change things only by sending orders to step().
  *   - hash() boils the whole battle down to one number. Same number on two devices = same battle.
  */
-(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js')); else root.FSSim = make(root.FSData, root.FSAI); })(typeof self !== 'undefined' ? self : this, function (D, AI) {
+(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js'), require('./town.js'), require('./mayor.js')); else root.FSSim = make(root.FSData, root.FSAI, root.FSTown, root.FSMayor); })(typeof self !== 'undefined' ? self : this, function (D, AI, Town, Mayor) {
   'use strict';
-  const VERSION = 's2-4';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's3-1';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -39,28 +39,32 @@
   const EV = { SHOT: 1, DEATH: 2, BLOW: 3, ROUT: 4, VOLLEY: 5, CANNON: 6, ARROW: 7, HIT: 8, OUT: 9, RALLY: 10 };
   const HALFW = 58, BANK = 62;                             // half the width of the river, and how far past the water a crossing begins and ends
 
-  /* opt: { seed, map (size in pixels), land (which kind, see D.LANDS), players: [{ nation, mix, team, men (0 = recommended), brain }], people (fair share each) } */
+  const ENTER = Town.ENTER;
+
+  /* opt: { seed, map (size in pixels), land (which kind, see D.LANDS), players: [{ nation, mix, team, men (0 = recommended), brain }], people (fair share each) }
+   * For Build-up also mode: 1, len (see D.LENGTHS), rich (see D.RICH), and for a player gift (see D.GIFTS). men is then the most people he can have */
   function create(opt) {
     const seed = opt.seed >>> 0 || 1, armies = opt.players.length, size = opt.map || 3200;
-    const lists = opt.players.map(p => D.army(p.nation, p.mix, opt.people, p.men)), F = lists.reduce((n, l) => n + l.length, 0), W = size * SUB, TW = size / 64;
-    const heads = ([t, n]) => TYPE[t].cls === 'guns' ? n : n + 3, N = lists.reduce((n, l) => n + l.reduce((m, x) => m + heads(x), 0), 0), base = [];
-    lists.reduce((n, l, o) => { base[o] = n; return n + l.length; }, 0); base.push(F);
+    const build = opt.mode === 1, caps = opt.players.map(p => Math.max(D.LOWEST, p.men || opt.people)), pb = [0]; caps.forEach((c, o) => pb.push(pb[o] + c));   // Build-up: the most people each army can have, and where its places in the lists begin
+    const lists = opt.players.map(p => build ? [] : D.army(p.nation, p.mix, opt.people, p.men)), W = size * SUB, TW = size / 64, base = [];
+    const heads = ([t, n]) => TYPE[t].cls === 'guns' ? n : n + 3, N = build ? pb[armies] : lists.reduce((n, l) => n + l.reduce((m, x) => m + heads(x), 0), 0);
+    base[0] = 0; for (let o = 0; o < armies; o++) base[o + 1] = base[o] + (build ? Town.GANGS + Town.TROOPS : lists[o].length); const F = base[armies];
     const I = n => new Int32Array(n);
 
     /* what every soldier is doing */
-    const own = I(N), typ = I(N), frm = I(N), slot = I(N), x = I(N), y = I(N), dir = I(N), hp = I(N), act = I(N), actT = I(N), rel = I(N), foe = I(N), wait = I(N), join = I(N);
+    const own = I(N), typ = I(N), frm = I(N), slot = I(N), x = I(N), y = I(N), dir = I(N), hp = I(N), act = I(N), actT = I(N), rel = I(N), foe = I(N), wait = I(N), join = I(N), inb = I(N);   // inb: inside which building, + 1
     /* what every formation is doing. ftyp is the troop type, fn0 its full size, fpx/fpy/fpd the post it returns to, fsee which teams can see it */
     const fown = I(F), ftyp = I(F), fst = I(F), fx = I(F), fy = I(F), fdir = I(F), fshape = I(F), fcols = I(F), ford = I(F), fdx = I(F), fdy = I(F), fdd = I(F), ftgt = I(F), fmor = I(F), fvol = I(F), fvt = I(F),
       fvf = I(F), fstill = I(F), flag = I(F), fnear = I(F), fnd = I(F), fhot = I(F), fdirty = I(F), fload = I(F), fmov = I(F), frun = I(F), fcalm = I(F),
-      fn0 = I(F), floose = I(F), fstance = I(F), fpx = I(F), fpy = I(F), fpd = I(F), fcr = I(F), fnar = I(F), fsee = I(F), frev = I(F), fwood = I(F), fruns = I(F), fauto = I(F), fsteps = I(F);
+      fn0 = I(F), floose = I(F), fstance = I(F), fpx = I(F), fpy = I(F), fpd = I(F), fcr = I(F), fnar = I(F), fsee = I(F), frev = I(F), fwood = I(F), fruns = I(F), fauto = I(F), fsteps = I(F), fin = I(F);   // fin: the building they go into or storm, + 1
     /* what every army is doing. brain: 0 a person, 1 to 3 the computer. am1 to am4 are the computer's notes to itself */
     const kills = I(armies), deaths = I(armies), team = I(armies), hx = I(armies), hy = I(armies), ex = I(armies), ey = I(armies), start = I(armies), out = I(armies), brain = I(armies), am1 = I(armies), am2 = I(armies), am3 = I(armies), am4 = I(armies), nation = I(armies), M = I(4);   // M: step number, luck, winning team + 1, step it ended
     const ALL = [M, own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, fdd, ftgt, fmor, fvol, fvt, fvf, fstill, flag, fnear, fnd, fhot, fdirty, fload, fmov, frun, fcalm,
-      fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fsee, frev, fwood, fruns, fauto, fsteps, kills, deaths, team, hx, hy, ex, ey, start, out, brain, am1, am2, am3, am4, nation];
+      fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fsee, frev, fwood, fruns, fauto, fsteps, fin, inb, kills, deaths, team, hx, hy, ex, ey, start, out, brain, am1, am2, am3, am4, nation];
 
     /* worked out fresh every step, so never saved or compared */
-    const fN = I(F), fA = I(F + 1), fL = I(N), GC = 48 * SUB, GW = Math.ceil(W / GC), gA = I(GW * GW + 1), gL = I(N), gCell = I(N), used = new Uint8Array(4096), left = I(armies);
-    const ev = []; let evOn = true, living = 0;
+    const fN = I(F), fO = I(F), fA = I(F + 1), fL = I(N), GC = 48 * SUB, GW = Math.ceil(W / GC), gA = I(GW * GW + 1), gL = I(N), gCell = I(N), used = new Uint8Array(4096), left = I(armies);
+    const ev = []; let evOn = true, living = 0, onGrid = 0, town = null;   // fO: how many of a formation are outside
 
     function rnd(n) { let r = M[1]; r ^= r << 13; r ^= r >>> 17; r ^= r << 5; M[1] = r; return (r >>> 0) % n; }
 
@@ -103,10 +107,10 @@
         for (const [a, b, r] of peaks) { const m = Math.floor(r * 135 / 100), d = isqrt((i * 64 - a) * (i * 64 - a) + (j * 64 - b) * (j * 64 - b)); if (d >= m) continue; const t = Math.floor((m - d) * 1024 / m), up = Math.floor(Math.floor(t * t / 1024) * (2048 - t) / 1024), tip = Math.floor(r * 72 / 100) + 12; h = Math.max(0, h + Math.floor(tip * up / 1024) + (d < r ? Math.floor(Math.floor((crag[j * n + i] - 512) * tip / 1024) * up / 2400) : 0)); }
         hgt[j * n + i] = h; }
       for (let j = 0; j < TW; j++) for (let i = 0; i < TW; i++) {
-        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110 || coast && deep(i * CELL + CELL / 2, j * CELL + CELL / 2) > -90, skirt = 0;
+        const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, home = build ? 410 : 300, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110 || coast && deep(i * CELL + CELL / 2, j * CELL + CELL / 2) > -90, skirt = 0;
           for (const [a, b, r] of peaks) { const d2 = (i * 64 + 32 - a) * (i * 64 + 32 - a) + (j * 64 + 32 - b) * (j * 64 + 32 - b); if (d2 < (r + 50) * (r + 50)) near = true; else if (d2 < (r + 330) * (r + 330)) skirt = 55; }
         for (const k of cross) { const a = (tall ? j : i) * 64 + 32 - k.v, b = (tall ? i : j) * 64 + 32 - k.u; if (a * a + b * b < 230 * 230) near = true; }
-        for (let o = 0; o < armies; o++) { const [sx, sy] = camp(o), a = i * 64 + 32 - sx, b = j * 64 + 32 - sy; if (a * a + b * b < 300 * 300) near = true; }
+        for (let o = 0; o < armies; o++) { const [sx, sy] = camp(o), a = i * 64 + 32 - sx, b = j * 64 + 32 - sy; if (a * a + b * b < home * home) near = true; }
         wood[j * TW + i] = v + skirt > (LAND === 1 ? 790 : 660) && !near ? 1 : 0;
       }
     })();
@@ -175,13 +179,14 @@
       sa = -r * h; sb = k * g - ((c - 1) * g >> 1);
       if (floose[f]) { sa += ((s * 37) % 40 - 20) * SUB; sb = Math.floor(sb * 13 / 10) + ((s * 53) % 30 - 15) * SUB; } else if (r & 1) sb += g >> 2;
     }
-    function shapeUp(f, sh) {
-      const n = Math.max(fN[f], 6), cls = TYPE[ftyp[f]].cls; if (cls === 'guns') sh = LINE; if (cls === 'horse' && sh === SQUARE) sh = LINE;
+    function shapeUp(f, sh, full) {
+      const n = Math.max(full || fN[f], 6), cls = TYPE[ftyp[f]].cls; if (cls === 'guns') sh = LINE; if (cls === 'horse' && sh === SQUARE) sh = LINE;
       fshape[f] = sh; fcols[f] = cls === 'guns' ? Math.max(1, fN[f]) : sh === COLUMN ? (cls === 'horse' ? 3 : 4) : Math.max(4, Math.ceil(n / ranksFor(n))); fdirty[f] = 1;
     }
 
     /* ---------- set up the armies, facing the middle ---------- */
     (function muster() {
+      if (build) { M[1] = (seed ^ 0x5bd1e995) | 0 || 1; for (let o = 0; o < armies; o++) { const P = opt.players[o], [cx, cy] = camp(o); nation[o] = P.nation; team[o] = P.team; brain[o] = P.brain | 0; am1[o] = -1; am4[o] = 5 + o * 3; hx[o] = cx * SUB; hy[o] = cy * SUB; ex[o] = cx * 2 < size ? 0 : W - 1; ey[o] = hy[o]; keep(ex[o], ey[o], 60); ex[o] = wx; ey[o] = wy; start[o] = caps[o]; for (let i = pb[o]; i < pb[o + 1]; i++) { own[i] = o; frm[i] = base[o]; typ[i] = D.NATIONS[P.nation].folk; foe[i] = -1; } } return; }
       M[1] = (seed ^ 0x5bd1e995) | 0 || 1; const mid = size / 2, [hx_, hy_] = heart(), room = armies < 3 ? Math.floor(size * 62 / 100) : Math.floor(size * 74 / 100 * SIN[Math.floor(128 / armies)] / 1024 * 92 / 100);   // how wide an army may stand
       for (let o = 0, i = 0; o < armies; o++) {
         const P = opt.players[o], list = lists[o], nat = D.NATIONS[P.nation]; nation[o] = P.nation; team[o] = P.team; brain[o] = P.brain | 0; am1[o] = -1; am4[o] = o * 3;
@@ -208,56 +213,60 @@
 
     /* ---------- once a step ---------- */
     function sortMen() {
-      fN.fill(0); left.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) { fN[frm[i]]++; left[own[i]]++; }
+      fN.fill(0); fO.fill(0); left.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) { fN[frm[i]]++; if (!inb[i]) fO[frm[i]]++; left[own[i]]++; }
       let a = 0; for (let f = 0; f < F; f++) { fA[f] = a; a += fN[f]; } fA[F] = living = a;
       const at = fA.slice(0, F); for (let i = 0; i < N; i++) if (hp[i] > 0) fL[at[frm[i]]++] = i;
-      gA.fill(0); for (let i = 0; i < N; i++) if (hp[i] > 0) { const c = Math.floor(y[i] / GC) * GW + Math.floor(x[i] / GC); gCell[i] = c; gA[c + 1]++; }
+      gA.fill(0); onGrid = 0; for (let i = 0; i < N; i++) if (hp[i] > 0 && !inb[i]) { onGrid++; const c = Math.floor(y[i] / GC) * GW + Math.floor(x[i] / GC); gCell[i] = c; gA[c + 1]++; }
       for (let c = 0; c < GW * GW; c++) gA[c + 1] += gA[c];
-      for (let i = N - 1; i >= 0; i--) if (hp[i] > 0) gL[--gA[gCell[i] + 1]] = i;   // afterwards gA[c+1] is where square c starts
+      for (let i = N - 1; i >= 0; i--) if (hp[i] > 0 && !inb[i]) gL[--gA[gCell[i] + 1]] = i;   // afterwards gA[c+1] is where square c starts
+      if (town) town.count();
     }
     function closeRanks(f) {   // men from the back fill the gaps in front
       const a = fA[f], n = fN[f]; let m = 0; for (let k = 0; k < n; k++) if (!TYPE[typ[fL[a + k]]].role) m++;
       if (m > used.length) return; used.fill(0, 0, m);
       for (let k = 0; k < n; k++) { const i = fL[a + k]; if (TYPE[typ[i]].role) continue; if (slot[i] >= 0 && slot[i] < m && !used[slot[i]]) used[slot[i]] = 1; else slot[i] = -1; }
       let free = 0; for (let k = 0; k < n; k++) { const i = fL[a + k]; if (slot[i] >= 0) continue; while (used[free]) free++; slot[i] = free; used[free] = 1; }
-      if (TYPE[ftyp[f]].cls === 'guns') fcols[f] = Math.max(1, m); else if (fshape[f] === LINE && m < fcols[f] && m >= 8) fcols[f] = Math.ceil(m / 2);
+      if (TYPE[ftyp[f]].cls === 'guns') fcols[f] = Math.max(1, m); else if (fshape[f] === LINE && m < fcols[f] && m >= 8 && !(town && town.fneed[f])) fcols[f] = Math.ceil(m / 2);
       fdirty[f] = 0;
     }
     function away2(f, g) { const dx = fx[g] - fx[f], dy = fy[g] - fy[f]; return dx * dx + dy * dy; }
-    function sees(f) {   // men in woods stay unseen until an enemy comes close or they give themselves away
+    function sees(f) {   // men in woods stay unseen until an enemy comes close or they give themselves away. Nobody sees into unexplored land
+      hides(f); if (town) fsee[f] = fsee[f] & town.seen(f) | 1 << team[fown[f]];
+    }
+    function hides(f) {
       if (frev[f] > 0 || fwood[f] * 2 < fN[f]) { fsee[f] = 255; return; }
       const t = team[fown[f]], R = TYPE[ftyp[f]].spot * SUB; let m = 1 << t; for (let g = 0; g < F; g++) if (fN[g] > 0 && team[fown[g]] !== t && away2(f, g) < R * R) m |= 1 << team[fown[g]]; fsee[f] = m;
     }
     function look(f) {   // the nearest enemy formation in sight. Running ones count as twice as far
-      let best = -1, bd = 9e15; const t = team[fown[f]], bit = 1 << t;
-      for (let g = 0; g < F; g++) { if (fN[g] === 0 || team[fown[g]] === t || !(fsee[g] & bit)) continue; let d = away2(f, g); if (fst[g] === 2) d *= 4; if (d < bd) { bd = d; best = g; } }
+      let best = -1, bd = 9e15; const t = team[fown[f]], bit = 1 << t, blade = !TYPE[ftyp[f]].shot;
+      for (let g = 0; g < F; g++) { if (fN[g] === 0 || team[fown[g]] === t || !(fsee[g] & bit) || !fO[g] && blade) continue; let d = away2(f, g); if (fst[g] === 2) d *= 4; else if (town && (!fO[g] || TYPE[ftyp[g]].cls === 'folk')) d *= 3; if (d < bd) { bd = d; best = g; } }
       fnear[f] = best; fnd[f] = best < 0 ? 99999 : Math.floor(isqrt(bd) / SUB);
     }
-    function shaken(f, by) { if (fst[f] !== 1 || fN[f] === 0) return; fmor[f] = Math.max(0, fmor[f] - Math.floor(by * TYPE[ftyp[f]].nerve / 100)); fcalm[f] = 40; if (fmor[f] < 230) rout(f); }
+    function shaken(f, by) { if (fst[f] !== 1 || fN[f] === 0 || town && TYPE[ftyp[f]].cls === 'folk') return; fmor[f] = Math.max(0, fmor[f] - Math.floor(by * TYPE[ftyp[f]].nerve / 100)); fcalm[f] = 40; if (fmor[f] < 230) rout(f); }
     function rout(f) {
-      fst[f] = 2; ford[f] = 0; fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
+      fst[f] = 2; ford[f] = fin[f] = 0; if (town) town.stopDrill(f); fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
       const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t && away2(f, g) < 260 * SUB * 260 * SUB) shaken(g, 80);
     }
-    const SOFT = [100, 100, 65, 74, 80, 84, 87, 90, 90][armies];   // the fewer the armies, the bigger they are and the faster they meet, so blows count for a little less and a battle lasts 5 to 10 minutes
+    const SOFT = build ? 88 : [100, 100, 65, 74, 80, 84, 87, 90, 90][armies];   // the fewer the armies, the bigger they are and the faster they meet, so blows count for a little less and a battle lasts 5 to 10 minutes
     /* shot: armor helps. how, for the eyes only: 0 blade, 1 shot, 2 cannon */
     function hurt(t, dmg, by, shot, how) {
-      dmg = Math.floor(dmg * SOFT / 100);
+      dmg = Math.floor(dmg * SOFT / 100); if (town) { dmg = Math.floor(dmg * (100 + 10 * town.ups[own[by] * 3]) / 100); if (inb[t]) town.bhit[inb[t] - 1] = 60; }
       if (hp[t] <= 0) return; if (shot) dmg = Math.floor(dmg * (100 - TYPE[typ[t]].armor) / 100); hp[t] -= dmg; if (hp[t] > 0) return;
-      hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1;
+      hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1; if (town) { town.slain[own[by]] += town.worth(t); if (inb[t]) return; }
       if (evOn) ev.push(EV.DEATH, x[t], y[t], o + 8 * angle(x[t] - x[by], y[t] - y[by]), (typ[t] * 4 + (how | 0)) * 256 + dir[t]);
       const from = angle(x[by] - fx[f], y[by] - fy[f]), flank = Math.abs(turn(fdir[f], from)) > 64 && (fshape[f] !== SQUARE || fnar[f]);
       shaken(f, Math.floor(1450 / Math.max(6, fn0[f])) * (flank ? 17 : 10) / 10 + (r === OFFICER ? 110 : r ? 55 : 0) | 0);
     }
     function chance(px, k) { const A = ACC[k]; for (let q = 1; q < A.length; q++) if (px <= A[q][0]) { const a = A[q - 1], b = A[q]; return a[1] + Math.floor((b[1] - a[1]) * (px - a[0]) / (b[0] - a[0])); } return 0; }
-    function shoot(i, g) {
+    function shoot(i, g, out_) {   // out_: the window he fires from
       const T = TYPE[typ[i]]; rel[i] = T.reload + rnd(Math.floor(T.reload / 3)); act[i] = ACT.FIRE; actT[i] = T.shot === 3 ? 7 : 4;
       if (g < 0 || fN[g] === 0) return; frev[frm[i]] = 40;
-      let best = -1, bd = 9e15; for (let k = 0; k < 3; k++) { const j = fL[fA[g] + rnd(fN[g])], dx = x[j] - x[i], dy = y[j] - y[i], d = dx * dx + dy * dy; if (hp[j] > 0 && d < bd) { bd = d; best = j; } }
+      let best = -1, bd = 9e15; for (let k = 0; k < 3; k++) { const j = fL[fA[g] + rnd(fN[g])], dx = x[j] - x[i], dy = y[j] - y[i], d = dx * dx + dy * dy; if (hp[j] > 0 && d < bd && !(out_ && inb[j])) { bd = d; best = j; } }
       if (best < 0) return;
       const px = Math.floor(isqrt(bd) / SUB); dir[i] = angle(x[best] - x[i], y[best] - y[i]);
       if (T.shot === 3) { cannon(i, g, best, px); return; }
-      if (evOn) ev.push(T.shot === 2 ? EV.ARROW : EV.SHOT, x[i], y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
-      const up = clamp(heightAt(x[i], y[i]) - heightAt(x[best], y[best]), -60, 60); let p = Math.floor(chance(px, T.shot - 1) * T.acc / 100); p += Math.floor(p * up / 200); if (woodAt(x[best], y[best])) p >>= 1;
+      if (evOn) ev.push(T.shot === 2 ? EV.ARROW : EV.SHOT, out_ ? out_[0] : x[i], out_ ? out_[1] : y[i], own[i], dir[i] + 256 * Math.min(px, 1023));
+      const up = clamp(heightAt(x[i], y[i]) - heightAt(x[best], y[best]), -60, 60); let p = Math.floor(chance(px, T.shot - 1) * T.acc / 100); p += Math.floor(p * up / 200); if (inb[best]) p >>= 3; else if (woodAt(x[best], y[best])) p >>= 1;
       if (floose[frm[i]]) p = Math.floor(p * 8 / 10); if (rnd(1000) < p) hurt(best, T.shot === 2 ? 48 + rnd(50) : 105 + rnd(90), i, 1, 1);
     }
     function cannon(i, g, j, px) {   // up close a spray of small shot, farther off a ball that skips through the ranks
@@ -272,19 +281,19 @@
 
     function lead(f) {   // decide what one formation does this step
       const n = fN[f], T = TYPE[ftyp[f]], S = M[0], o = fown[f];
-      if (n === 0) { fst[f] = 0; return; }
+      if (n === 0) { if (!(town && town.fneed[f])) fst[f] = 0; return; }
       if (fdirty[f] && (S + f) % 8 === 0) closeRanks(f);
       if (frev[f] > 0) frev[f]--; if ((S + f) % 5 === 0) sees(f); if ((S + f) % 4 === 0) look(f);
       if (fcalm[f] > 0) fcalm[f]--; else if ((S + f) % 5 === 0) {   // calm down: faster with an officer, a drummer and a flag
         let up = 4; const a = fA[f]; for (let k = 0; k < n; k++) { const r = TYPE[typ[fL[a + k]]].role; if (r === OFFICER) up += 6; else if (r) up += 3; }
         fmor[f] = Math.min(1000, fmor[f] + (fst[f] === 2 ? up * 3 : up));
       }
-      if (!floose[f] && (S + f) % 10 === 0 && T.cls !== 'guns' && (n <= 6 || n * 4 < fn0[f])) { floose[f] = 1; fshape[f] = LINE; fvol[f] = 0; shapeUp(f, LINE); }   // too few left to hold a formation
+      if (!floose[f] && !(town && town.fneed[f]) && (S + f) % 10 === 0 && T.cls !== 'guns' && (n <= 6 || n * 4 < fn0[f])) { floose[f] = 1; fshape[f] = LINE; fvol[f] = 0; shapeUp(f, LINE); }   // too few left to hold a formation
       fhot[f] = fnd[f] < 260 ? 1 : 0;
       let sp = 0, tx = 0, ty = 0, run = 0, mode = 0;
       if (fst[f] === 2) {   // running away, off the field unless they calm down first
         if (!out[o] && fruns[f] < 5 && fmor[f] >= 460 + 50 * fruns[f] && fcalm[f] === 0 && fnd[f] > 240) { fst[f] = 1; ford[f] = 0; fdirty[f] = 1; if (fnear[f] >= 0) fdir[f] = angle(fx[fnear[f]] - fx[f], fy[fnear[f]] - fy[f]); fstance[f] = DEFEND; post(f); if (evOn) ev.push(EV.RALLY, fx[f], fy[f], o, f); }
-        else { tx = ex[o]; ty = ey[o]; const dx = tx - fx[f], dy = ty - fy[f]; if (dx * dx + dy * dy > 20 * SUB * 20 * SUB) { run = fcalm[f] > 0 || out[o] ? 1 : 0; sp = run ? T.run : T.walk; } }
+        else { tx = ex[o]; ty = ey[o]; const h = haven(f); if (h >= 0) { tx = town.bx[h] * SUB; ty = (town.by[h] + town.K(h).r + 50) * SUB; } const dx = tx - fx[f], dy = ty - fy[f]; if (dx * dx + dy * dy > 20 * SUB * 20 * SUB) { run = fcalm[f] > 0 || out[o] ? 1 : 0; sp = run ? T.run : T.walk; } }
       } else {
         const t = team[o], bit = 1 << t; mode = ford[f];
         if (mode === 0 && (S + f) % 4 === 0) {   // no orders: do what the stance says
@@ -297,9 +306,14 @@
         }
         if (mode === 0 && fauto[f]) mode = T.shot ? ATTACK : CHARGE;
         if (mode === MOVE) { tx = fdx[f]; ty = fdy[f]; sp = T.walk; }
+        else if (mode === ENTER) {   // into a building, or against its walls
+          const b = fin[f] - 1, ours = b >= 0 && town.bown[b] && team[town.bown[b] - 1] === t; if (b < 0 || !town.bown[b] || ours && T.cls === 'guns') { fin[f] = ford[f] = mode = 0; post(f); }
+          else { const gun = T.cls === 'guns', dx = town.doorX(b) - fx[f], dy = (gun ? town.by[b] * SUB : town.doorY(b) + 26 * SUB) - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB); if (d > (gun ? Math.floor(T.range * 80 / 100) : 24)) { tx = fx[f] + dx; ty = fy[f] + dy; run = !gun && !ours && d < 260 ? 1 : 0; sp = run ? T.run : T.walk; } else if (gun) fdir[f] = (fdir[f] + clamp(turn(fdir[f], angle(dx, dy)), -5, 5)) & 255; }
+        }
         else if (mode === ATTACK || mode === CHARGE) {
           const g = ftgt[f]; if (g >= 0 && fN[g] > 0 && (fsee[g] & bit)) fsteps[f] = 0; else fsteps[f]++;
-          if (g < 0 || fN[g] === 0 || fsteps[f] > 40) { ford[f] = 0; ftgt[f] = -1; fauto[f] = 0; fsteps[f] = 0; mode = 0; post(f); }
+          if (town && g >= 0 && fN[g] > 0 && !fO[g] && !(T.shot && T.shot < 3 && mode === ATTACK && fauto[f])) { const b = hideout(g); if (b >= 0 && T.cls !== 'horse') { fin[f] = b + 1; ford[f] = mode = ENTER; fauto[f] = 0; ftgt[f] = -1; } else fsteps[f] = 99; }   // they are all inside a building: go in after them
+          if (mode === ENTER) { } else if (g < 0 || fN[g] === 0 || fsteps[f] > 40) { ford[f] = 0; ftgt[f] = -1; fauto[f] = 0; fsteps[f] = 0; mode = 0; post(f); }
           else {
             const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB), gun = T.shot > 0 && mode === ATTACK;
             if (d > (gun ? Math.floor(T.range * (T.shot === 1 ? 78 : 86) / 100) : 22)) { tx = fx[g]; ty = fy[g]; run = !gun && T.cls !== 'guns' && d < (T.cls === 'horse' ? 420 : 230) ? 1 : 0; sp = run ? T.run : T.walk; }
@@ -331,7 +345,7 @@
       } else { fmov[f] = 0; if (fnar[f] && !water(fx[f], fy[f])) fnar[f] = 0; if (fstill[f] < 9999) fstill[f]++; }
       frun[f] = run;
 
-      if (!T.shot || fst[f] !== 1 || fmov[f] || mode === CHARGE) { fvol[f] = 0; return; }   // everything below is about shooting
+      if (!T.shot || fst[f] !== 1 || fmov[f] || mode === CHARGE || mode === ENTER) { fvol[f] = 0; return; }   // everything below is about shooting
       const g = mode === ATTACK && ftgt[f] >= 0 ? ftgt[f] : fnear[f]; if (g < 0 || fN[g] === 0 || !(fsee[g] & 1 << team[o])) { fvol[f] = 0; return; }
       if (fvol[f] === 0 || fvol[f] === 3) {
         const dx = fx[g] - fx[f], dy = fy[g] - fy[f], d = Math.floor(isqrt(dx * dx + dy * dy) / SUB), reach = T.range + clamp(heightAt(fx[f], fy[f]) - heightAt(fx[g], fy[g]), -40, 60); if (d > reach) { fvol[f] = 0; return; }
@@ -344,7 +358,7 @@
     function fight(i, reach) {   // find somebody to hit, and keep from standing on top of each other
       const cx = Math.floor(x[i] / GC), cy = Math.floor(y[i] / GC), t = team[own[i]], R = reach * SUB; let best = -1, bd = R * R, px = 0, py = 0;
       for (let b = Math.max(0, cy - 1); b <= cy + 1 && b < GW; b++) for (let a = Math.max(0, cx - 1); a <= cx + 1 && a < GW; a++) {
-        const c = b * GW + a, e = c + 2 <= GW * GW ? gA[c + 2] : living;
+        const c = b * GW + a, e = c + 2 <= GW * GW ? gA[c + 2] : onGrid;
         for (let k = gA[c + 1]; k < e; k++) {
           const j = gL[k]; if (j === i || hp[j] <= 0) continue; const dx = x[j] - x[i], dy = y[j] - y[i], d = dx * dx + dy * dy;
           if (d < 100 * SUB * SUB) { px += dx > 0 || (dx === 0 && j > i) ? -1 : 1; py += dy > 0 || (dy === 0 && j > i) ? -1 : 1; }
@@ -361,43 +375,42 @@
         if (tall) { nx = x[i]; ny = clamp(y[i] + (dy < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dy) < sp) ny = ty_; } else { ny = y[i]; nx = clamp(x[i] + (dx < 0 ? -sp : sp), 0, W - 1); if (Math.abs(dx) < sp) nx = tx; }
         if (water(nx, ny) === 1) { const o = (side(x[i], y[i]) < 0 ? -1 : 1) * sp; nx = clamp(tall ? x[i] + o : x[i], 0, W - 1); ny = clamp(tall ? y[i] : y[i] + o, 0, W - 1); }   // a bend in the way: step back from it
       }
-      if (hard()) { keep(nx, ny, 5); nx = wx; ny = wy; } x[i] = nx; y[i] = ny;
+      if (hard()) { keep(nx, ny, 5); nx = wx; ny = wy; } if (town && town.shove(nx, ny, -1)) { nx = town.gx; ny = town.gy; } x[i] = nx; y[i] = ny;
+    }
+
+    function brawl(i, f, reach) {   // hand to hand. Answers whether he is busy with somebody
+      const T = TYPE[typ[i]], Z = M[0]; let e = foe[i]; if (e >= 0 && (hp[e] <= 0 || inb[e] || team[own[e]] === team[own[i]])) e = foe[i] = -1;
+      if ((Z + i) % 3 === 0) e = foe[i] = fight(i, reach); if (e < 0) return false;
+      const dx = x[e] - x[i], dy = y[e] - y[i], d2 = dx * dx + dy * dy, r = T.reach * SUB; if (d2 > MAXR * SUB * MAXR * SUB * 2) { foe[i] = -1; return false; }
+      const rushed = T.charge && rel[i] >= 12; dir[i] = angle(dx, dy); if (d2 > r * r) { walkTo(i, x[e], y[e], T.run); act[i] = ACT.RUN; return true; }
+      act[i] = ACT.FIGHT; if (wait[i] > 0) return true;
+      const E = TYPE[typ[e]], ef = frm[e], ready = E.brace && Math.abs(turn(dir[e], angle(-dx, -dy))) < 48 || fshape[ef] === SQUARE && E.cls === 'foot'; let dm = Math.max(1, Math.floor(T.dmg * (60 + rnd(80)) / 950));
+      if (T.cls === 'horse') { if (ready) dm >>= 1; else if (rushed) dm += Math.floor(T.charge * (50 + rnd(60)) / 100); } else if (E.cls === 'horse' && (T.brace || fshape[f] === SQUARE)) dm *= 2;
+      wait[i] = T.every * 2 + rnd(6); if (T.charge) rel[i] = 0; frev[f] = 30; if (evOn && (i & 3) === 0) ev.push(EV.BLOW, x[i], y[i], own[i], typ[i]); hurt(e, dm, i, 0); return true;
+    }
+    /* where beaten men run to: their nearest building. -1: off the field */
+    function haven(f) { if (!town || out[fown[f]]) return -1; let best = -1, bd = 9e15; for (let b = 0; b < town.B; b++) if (town.bown[b] === fown[f] + 1 && town.done(b)) { const a = town.bx[b] - Math.floor(fx[f] / SUB), c = town.by[b] - Math.floor(fy[f] / SUB), d = a * a + c * c; if (d < bd) { bd = d; best = b; } } return best; }
+    const hideout = g => { for (let k = 0; k < fN[g]; k++) { const i = fL[fA[g] + k]; if (hp[i] > 0 && inb[i]) return inb[i] - 1; } return -1; };
+    function storm(i, f) {   // at the door. Friends go in if there is room, enemies push in
+      const b = fin[f] - 1, ours = town.bown[b] && team[town.bown[b] - 1] === team[own[i]]; if (!ours && town.bwork[b]) { town.take(b, own[i]); return false; } if (ours ? town.bin[b] >= town.hold(b) : town.bfoe[b] >= 40) return false; if (ours) town.bin[b]++; else town.bfoe[b]++; town.enter(i, b); return true;
     }
 
     function men(f) {
       const n = fN[f]; if (n === 0) { flag[f] = 0; fload[f] = 0; return; }
-      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], Z = M[0], away = fst[f] === 2, F_ = TYPE[ftyp[f]], charging = ford[f] === CHARGE || fauto[f] && !F_.shot || ford[f] === ATTACK && !F_.shot, hot = fhot[f], mid = wet ? side(fx[f], fy[f]) : 0, bank = mid > HALFW + 8 ? 1 : mid < -HALFW - 8 ? -1 : 0; let late = 0, count = 0, load = 0, trees = 0;
+      const a = fA[f], C = COS[fdir[f]], S = SIN[fdir[f]], Z = M[0], away = fst[f] === 2, F_ = TYPE[ftyp[f]], charging = ford[f] === CHARGE || fauto[f] && !F_.shot || ford[f] === ATTACK && !F_.shot, hot = fhot[f], goal = town && fin[f] && F_.cls === 'foot' && !away ? fin[f] : 0, atDoor = goal && Math.abs(fx[f] - town.doorX(goal - 1)) + Math.abs(fy[f] - town.doorY(goal - 1)) < 230 * SUB, flee = town && away ? haven(f) : -1, mid = wet ? side(fx[f], fy[f]) : 0, bank = mid > HALFW + 8 ? 1 : mid < -HALFW - 8 ? -1 : 0; let late = 0, count = 0, load = 0, trees = 0;
       for (let k = 0; k < n; k++) {
         const i = fL[a + k]; if (hp[i] <= 0) continue;
         const T = TYPE[typ[i]], inWood = woodAt(x[i], y[i]); if (inWood) trees++; if (wait[i] > 0) wait[i]--; if (actT[i] > 0) actT[i]--;
-        if (hot && !away) {   // hand to hand
-          let e = foe[i]; if (e >= 0 && (hp[e] <= 0 || team[own[e]] === team[own[i]])) e = foe[i] = -1;
-          if ((Z + i) % 3 === 0) e = foe[i] = fight(i, charging ? MAXR : T.reach + 12);
-          if (e >= 0) {
-            const dx = x[e] - x[i], dy = y[e] - y[i], d2 = dx * dx + dy * dy, r = T.reach * SUB;
-            if (d2 > MAXR * SUB * MAXR * SUB * 2) foe[i] = -1;
-            else {
-              const rushed = T.charge && rel[i] >= 12; dir[i] = angle(dx, dy);
-              if (d2 > r * r) { walkTo(i, x[e], y[e], T.run); act[i] = ACT.RUN; }
-              else {
-                act[i] = ACT.FIGHT;
-                if (wait[i] <= 0) {
-                  const E = TYPE[typ[e]], ef = frm[e], ready = E.brace && Math.abs(turn(dir[e], angle(-dx, -dy))) < 48 || fshape[ef] === SQUARE && E.cls === 'foot'; let dm = Math.max(1, Math.floor(T.dmg * (60 + rnd(80)) / 950));
-                  if (T.cls === 'horse') { if (ready) dm >>= 1; else if (rushed) dm += Math.floor(T.charge * (50 + rnd(60)) / 100); } else if (E.cls === 'horse' && (T.brace || fshape[f] === SQUARE)) dm *= 2;
-                  wait[i] = T.every * 2 + rnd(6); if (T.charge) rel[i] = 0; frev[f] = 30; if (evOn && (i & 3) === 0) ev.push(EV.BLOW, x[i], y[i], own[i], typ[i]); hurt(e, dm, i, 0);
-                }
-              }
-              count++; continue;
-            }
-          }
-        }
+        if (inb[i]) { if (goal === inb[i] && town.bown[goal - 1]) { town.guard(i, goal - 1); continue; } town.leave(i); }
+        if (hot && !away && brawl(i, f, charging ? MAXR : T.reach + 12)) { count++; continue; }
         place(f, slot[i], T.role); if (away) { sa = sa * 2 + (((i * 37) % 60) - 30) * SUB; sb = sb * 2 + (((i * 53) % 80) - 40) * SUB; }
         let tx = clamp(fx[f] + Math.floor((sa * C - sb * S) / 1024), 0, W - 1), ty = clamp(fy[f] + Math.floor((sa * S + sb * C) / 1024), 0, W - 1); const face = sd;
+        if (atDoor && !(town.bown[goal - 1] && team[town.bown[goal - 1] - 1] === team[own[i]] && town.bin[goal - 1] >= town.hold(goal - 1))) { tx = town.doorX(goal - 1) + (i % 5 - 2) * 5 * SUB; ty = town.doorY(goal - 1); const a = tx - x[i], b = ty - y[i]; if (a * a + b * b < 15 * SUB * 15 * SUB && storm(i, f)) continue; } else if (town && town.shove(tx, ty, -1)) { tx = town.gx; ty = town.gy; }
         if (hard()) { keep(tx, ty, 12); tx = wx; ty = wy; } else if (wet && !away) { const s = side(tx, ty); if (bank ? (s < 0) !== (bank < 0) || water(tx, ty) === 1 : water(tx, ty) === 1) { dry(tx, ty, bank, bank ? slot[i] % 6 * 11 - 30 : 0); tx = wx; ty = wy; } }   // nobody stands on the other side of the river from his officer
         let dx = tx - x[i], dy = ty - y[i], d2 = dx * dx + dy * dy; const lag = join[i] ? 0 : isqrt(d2); if (lag > 380 * SUB) join[i] = 1;   // the formation does not wait for stragglers. They run to catch up
         if (wet && d2 > 900) { if (away && water(tx, ty) === 1) { dry(tx, ty); tx = wx; ty = wy; } if (way(x[i], y[i], tx, ty, fcr[f], ((slot[i] % 7) - 3) * 14)) { tx = wx; ty = wy; } dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
         if (d2 > 900 && peaks.length && around(x[i], y[i], tx, ty, 12)) { tx = wx; ty = wy; dx = tx - x[i]; dy = ty - y[i]; d2 = dx * dx + dy * dy; }
-        if (away && (x[i] < 50 * SUB || y[i] < 50 * SUB || x[i] > W - 50 * SUB || y[i] > W - 50 * SUB || lag < 40 * SUB && Math.abs(fx[f] - ex[own[i]]) + Math.abs(fy[f] - ey[own[i]]) < 90 * SUB)) { const ax = ex[own[i]] - x[i], ay = ey[own[i]] - y[i]; if (ax * ax + ay * ay < 420 * SUB * 420 * SUB) { hp[i] = 0; deaths[own[i]]++; fdirty[f] = 1; continue; } }   // off the field for good
+        if (away && flee < 0 && (x[i] < 50 * SUB || y[i] < 50 * SUB || x[i] > W - 50 * SUB || y[i] > W - 50 * SUB || lag < 40 * SUB && Math.abs(fx[f] - ex[own[i]]) + Math.abs(fy[f] - ey[own[i]]) < 90 * SUB)) { const ax = ex[own[i]] - x[i], ay = ey[own[i]] - y[i]; if (ax * ax + ay * ay < 420 * SUB * 420 * SUB) { hp[i] = 0; deaths[own[i]]++; fdirty[f] = 1; continue; } }   // off the field for good
         const steady = T.shot && !fmov[f] && !away && d2 < 36 * SUB * SUB;   // shuffling to keep in line does not stop a man from loading
         if (d2 > 30 * 30) {
           const near = d2 < 9 * SUB * 9 * SUB; let sp = frun[f] ? T.run : near ? F_.walk : Math.floor(F_.walk * 14 / 10); if (frun[f] && !near) sp = Math.floor(sp * 11 / 10); if (join[i]) sp = T.run;
@@ -410,6 +423,7 @@
           {
             if (actT[i] > 0) act[i] = ACT.FIRE;
             else if (rel[i] > 0) { rel[i]--; act[i] = ACT.LOAD; }
+            else if (T.shot === 3 && fin[f] && ford[f] === ENTER) town.bombard(i, fin[f] - 1);
             else { load++; const v = fvol[f]; if (v === 1) act[i] = ACT.AIM; else if (v === 2) { act[i] = ACT.AIM; if (fvt[f] === 1 + (i * 7) % 6) shoot(i, fvf[f]); } else if (v === 3) { act[i] = ACT.AIM; if ((Z + i * 7) % 9 === 0) shoot(i, fvf[f]); } }
           }
         }
@@ -432,27 +446,28 @@
     const whole = v => typeof v === 'number' && Number.isInteger(v);
     function order(o) {   // [who, what, [formations], ...numbers]
       if (!Array.isArray(o) || !whole(o[0]) || !whole(o[1]) || !Array.isArray(o[2])) return;
-      const who = o[0], what = o[1];
+      const who = o[0], what = o[1]; if (what >= 20) { if (town) town.order(who, what, o); return; }
       if (what === BRAIN) { const s = o[2][0]; if (who === 255 && whole(s) && s >= 0 && s < armies && whole(o[3]) && o[3] >= 0 && o[3] <= 3) { brain[s] = o[3]; am1[s] = -1; am2[s] = am3[s] = 0; } return; }   // only the host sends this one: a person comes or goes
       const seen = new Set(), list = o[2].slice(0, F).filter(f => whole(f) && f >= 0 && f < F && fown[f] === who && fst[f] === 1 && fN[f] > 0 && !seen.has(f) && seen.add(f)), n = list.length; if (!n) return;
       if (what === MOVE) {
         if (!whole(o[3]) || !whole(o[4])) return; let face = whole(o[5]) && o[5] >= 0 ? o[5] & 255 : -1; const tx = clamp(o[3], 0, size) * SUB, ty = clamp(o[4], 0, size) * SUB;
-        const go = (f, px, py) => { dry(clamp(px, 40 * SUB, W - 40 * SUB), clamp(py, 40 * SUB, W - 40 * SUB)); ford[f] = MOVE; fauto[f] = 0; ftgt[f] = -1; fcr[f] = -1; fdx[f] = wx; fdy[f] = wy; fdd[f] = face; };
+        const go = (f, px, py) => { dry(clamp(px, 40 * SUB, W - 40 * SUB), clamp(py, 40 * SUB, W - 40 * SUB)); ford[f] = MOVE; fin[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcr[f] = -1; fdx[f] = wx; fdy[f] = wy; fdd[f] = face; };
         if (n === 1) { go(list[0], tx, ty); return; }
         let mx = 0, my = 0; for (const f of list) { mx += fx[f]; my += fy[f]; } mx = Math.floor(mx / n); my = Math.floor(my / n); if (face < 0) face = angle(tx - mx, ty - my);
         const right = (face + 64) & 255, C = COS[right], S = SIN[right], pos = f => Math.floor(((fx[f] - mx) * C + (fy[f] - my) * S) / 1024), row = f => TYPE[ftyp[f]].cls === 'foot' ? 0 : 1, wide = f => fcols[f] * TYPE[ftyp[f]].gap + 46;
         const rows = [list.filter(f => !row(f)), list.filter(row)], lines = []; for (const r of rows) { r.sort((a, b) => pos(a) - pos(b) || a - b); const per = r.length > 6 ? Math.ceil(r.length / 2) : 6; const parts = []; for (let k = 0; k * per < r.length; k++) parts.push([]); r.forEach((f, k) => parts[k % parts.length].push(f)); lines.push(...parts); }
         lines.forEach((l, k) => { const all = l.reduce((s, f) => s + wide(f), 0); let at = -Math.floor(all / 2); for (const f of l) { const w = wide(f), b = (at + (w >> 1)) * SUB, a = -k * 105 * SUB; at += w; go(f, tx + Math.floor((a * COS[face] + b * C) / 1024), ty + Math.floor((a * SIN[face] + b * S) / 1024)); } });
       } else if (what === ATTACK || what === CHARGE) {
-        const g = o[3]; for (const f of list) { const t = whole(g) && g >= 0 ? g : fnear[f]; if (t < 0 || t >= F || fN[t] === 0 || team[fown[t]] === team[who] || !(fsee[t] & 1 << team[who])) continue; ford[f] = what; ftgt[f] = t; fauto[f] = 0; fsteps[f] = 0; fcr[f] = -1; }
+        const g = o[3]; for (const f of list) { const t = whole(g) && g >= 0 ? g : fnear[f]; if (t < 0 || t >= F || fN[t] === 0 || team[fown[t]] === team[who] || !(fsee[t] & 1 << team[who])) continue; ford[f] = what; fin[f] = 0; ftgt[f] = t; fauto[f] = 0; fsteps[f] = 0; fcr[f] = -1; }
       } else if (what === SHAPE) { if (o[3] === LINE || o[3] === COLUMN || o[3] === SQUARE) for (const f of list) if (!floose[f]) shapeUp(f, o[3]); }
-      else if (what === HALT) for (const f of list) { ford[f] = 0; ftgt[f] = -1; fauto[f] = 0; post(f); }
+      else if (what === HALT) for (const f of list) { if (town) town.stopDrill(f); ford[f] = fin[f] = 0; ftgt[f] = -1; fauto[f] = 0; post(f); }
       else if (what === STANCE) { if (o[3] === HOLD || o[3] === DEFEND || o[3] === CHASE) for (const f of list) { fstance[f] = o[3]; if (!ford[f]) post(f); } }
-      else if (what === REFILL) for (const f of list.sort((a, b) => fN[b] - fN[a] || a - b)) if (fN[f] > 0) refill_(f, list);
+      else if (what === REFILL) for (const f of list.sort((a, b) => fN[b] - fN[a] || a - b)) if (fN[f] > 0) { refill_(f, list); if (town) town.topUp(f); }
     }
 
     function referee() {   // which armies are finished, and has somebody won?
-      for (let o = 0; o < armies; o++) { if (out[o]) continue; let stand = 0; for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) stand++; const few = left[o] * 100 < start[o] * 9 || left[o] < 5; if (few || !stand && left[o] * 100 < start[o] * 30) { out[o] = Math.max(1, M[0]); if (evOn) ev.push(EV.OUT, hx[o], hy[o], o, 0); for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) rout(f); } }
+      for (let o = 0; o < armies; o++) { if (out[o]) continue; let stand = 0; for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) stand++; const few = left[o] * 100 < start[o] * 9 || left[o] < 5; if (town ? !town.alive(o) : few || !stand && left[o] * 100 < start[o] * 30) { out[o] = Math.max(1, M[0]); if (evOn) ev.push(EV.OUT, hx[o], hy[o], o, 0); for (let f = base[o]; f < base[o + 1]; f++) if (fst[f] === 1 && fN[f] > 0) rout(f); } }
+      if (town && !M[2]) { const w = town.clock(); if (w) { M[2] = w; M[3] = M[0]; } }
       if (M[2]) return; let who = 0, n = 0; for (let o = 0; o < armies; o++) if (!out[o] && who !== team[o] + 1) { who = team[o] + 1; n++; }
       if (n < 2 && opt.players.some(p => p.team !== opt.players[0].team)) { M[2] = n ? who : 255; M[3] = M[0]; }
     }
@@ -461,9 +476,10 @@
       ev.length = 0; sortMen();
       if (orders) for (const o of orders) order(o);
       M[0]++;
-      if (!M[2]) for (let o = 0; o < armies; o++) if (brain[o] && !out[o] && M[0] >= am4[o]) mind.think(o);
-      for (let f = 0; f < F; f++) lead(f);
-      for (let f = 0; f < F; f++) men(f);
+      if (!M[2]) for (let o = 0; o < armies; o++) if (brain[o] && !out[o] && M[0] >= am4[o]) (town ? mayor : mind).think(o);
+      for (let o = 0; o < armies; o++) for (let f = base[o] + first; f < base[o + 1]; f++) lead(f);
+      for (let o = 0; o < armies; o++) for (let f = base[o] + first; f < base[o + 1]; f++) men(f);
+      if (town) { town.toil(); town.build(); }
       if (M[0] % 10 === 0) referee();
     }
 
@@ -480,14 +496,20 @@
     function load(s) {
       let raw = ''; try { raw = atob(s); } catch (e) { return false; } let p = 0; const got = ALL.map(A => new Int32Array(A.length));
       for (const A of got) for (let i = 0; i < A.length; i++) { let v = 0, sh = 0, c; do { if (p >= raw.length) return false; c = raw.charCodeAt(p++); v |= (c & 127) << sh; sh += 7; } while (c > 127); A[i] = (v >>> 1) ^ -(v & 1); }
-      ALL.forEach((A, k) => A.set(got[k])); sortMen(); return true;
+      ALL.forEach((A, k) => A.set(got[k])); if (town) town.lots(); sortMen(); return true;
     }
-    const self = { N, F, W, size, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, land: LAND, peaks, coast, sea, deep, seaTall, seaFar, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
+    const first = build ? Town.GANGS : 0;   // an army's drilled formations come after its gangs of peasants
+    const clear = (px, py, m) => !(coast && deep(px, py) > -m) && rock(px, py, m) < 0 && !(wet && Math.abs(side(px, py)) < HALFW + m);
+    const path = (px, py, tx, ty, lane) => { if (wet) way(px, py, tx, ty, -1, lane); else if (!peaks.length || !around(px, py, tx, ty, 12)) { wx = tx; wy = ty; } };
+    const standing = (px, py) => { dry(px, py); if (town && town.shove(wx, wy, -1)) { wx = town.gx; wy = town.gy; } };
+    if (build) town = Town.create({ opt, seed, armies, size, TW, W, SUB, CELL, I, ALL, TYPE, base, N, F, M, caps, pb, rnd, COS, SIN, angle, isqrt, clamp, wood, EVS: Town.EV, EV, ACT, ev, on: () => evOn, camp, heart, clear, path, standing, walkTo, woodAt, water, side, look, brawl, shoot, hurt, post, shapeUp, order, wet, get wx() { return wx; }, get wy() { return wy; }, news: () => { },
+      a: { own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, inb, fown, ftyp, fst, fx, fy, fdir, fdd, fshape, ford, fdx, fdy, ftgt, fauto, fdirty, fmor, fvol, fruns, fcalm, fstill, flag, fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fnear, fnd, fhot, fsee, frev, fwood, fN, fO, fA, fL, fin, team, out, nation, kills, hx, hy } });
+    const self = { N, F, W, size, build, caps, pb, first, get town() { return town; }, inb, fO, fin, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, land: LAND, peaks, coast, sea, deep, seaTall, seaFar, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
       own, typ, frm, x, y, dir, hp, act, actT, rel, wait, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, ftgt, fmor, fnear, fnd, fN, fA, fL, fn0, floose, fstance, fsee, fload, fvol, fmov, fauto, fhot, fwood, frev, flag, fnar, fcr, slot, foe, join, kills, deaths, left, start, out, brain, nation, hx, hy, team, am1, am2, am3, am4, rnd, order, away2, dry: (px, py) => { dry(px, py); return [wx, wy]; }, road: (px, py, tx, ty) => peaks.length && around(px * SUB, py * SUB, tx * SUB, ty * SUB, 170) ? [Math.floor(wx / SUB), Math.floor(wy / SUB)] : null };
-    const mind = AI.create(self, { SUB, TYPE, COS, SIN, angle, isqrt, turn, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE });
-    sortMen(); return self;
+    const words = { SUB, TYPE, COS, SIN, angle, isqrt, turn, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE }, mind = AI.create(self, words), mayor = town ? Mayor.create(self, words, mind, Town) : null;
+    sortMen(); if (town) { town.begin(); sortMen(); } return self;
   }
 
-  const mapFor = (n, all) => all > 2000 ? 4224 : n < 3 ? 3200 : n < 5 ? 3456 : 3840;   // the recommended size of the field for so many armies and people
-  return { VERSION, TPS, SUB, create, mapFor, angle, isqrt, turn, COS, SIN, TYPE, ACT, EV, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, BRAIN };
+  const mapFor = (n, all, len) => len >= 0 ? [[3456, 4224, 4992], [4224, 4992, 5632], [5120, 5632, 6400]][n < 3 ? 0 : n < 5 ? 1 : 2][len] : all > 2000 ? 4224 : n < 3 ? 3200 : n < 5 ? 3456 : 3840;   // the recommended size of the field for so many armies and people
+  return { VERSION, TPS, TOWN: Town.EV, T: Town, SUB, create, mapFor, angle, isqrt, turn, COS, SIN, TYPE, ACT, EV, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, BRAIN };
 });

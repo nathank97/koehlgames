@@ -1,0 +1,296 @@
+/* Build-up: peasants, goods, buildings, training, storming, unexplored land, score and the clock.
+ *
+ * It runs inside the battle (sim.js) under the same strict rules: whole numbers, the shared luck, nothing changed from outside.
+ * Battles without building never touch this file.
+ *
+ * Peasants are people like the soldiers, kept in the same lists. Those who do the same job at the same place are a "gang", which is
+ * simply a formation nobody drills. So soldiers can find them, fight them and be counted with them.
+ * Goods are kept in hundredths. Buildings are numbered: each army has room for LOTS of them, and a captured one keeps its number.
+ */
+(function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js')); else root.FSTown = make(root.FSData); })(typeof self !== 'undefined' ? self : this, function (D) {
+  'use strict';
+  const GANGS = 20, TROOPS = 20, LOTS = 32, UPS = 3;
+  const IDLE = 0, BUILD = 1, FARM = 2, MINE = 3, WOOD = 4, INTO = 5;                        // the jobs
+  const JOB = 20, RAISE = 21, TRAIN = 22, ENTER = 23, UPGRADE = 24, RALLY = 25, LEAVE = 26, DEFEND = 27;   // the orders
+  const EV = { BUILT: 20, TAKEN: 21, RUIN: 22, BORN: 23, READY: 24, EMPTY: 25, UP: 26, STORM: 27, HAMMER: 28, ALARM: 29, TIME: 30 };
+  const { CENTER, HOUSE, FORT, STABLE } = D, KFARM = D.FARM, KMINE = D.MINE, GOLDS = [0, 0, 30, 22, 20, 20];   // what a miner brings up every second, in hundredths, at the long length
+
+  function create(E) {
+    const { opt, armies, size, TW, W, SUB, CELL, I, ALL, TYPE, base, N, F, M, caps, pb, rnd, COS, SIN, angle, isqrt, clamp, wood, EVS } = E;
+    const { own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, inb, fown, ftyp, fst, fx, fy, fdir, fdd, fshape, ford, fdx, fdy, ftgt, fauto, fdirty, fmor, fvol, fruns, fcalm, fstill, flag, fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fnear, fnd, fhot, fsee, frev, fwood, fN, fO, fA, fL, fin, team, out, nation, kills, hx, hy } = E.a;
+    const B = LOTS * armies, [, minutes, q] = D.LENGTHS[opt.len], limit = minutes * 600, rich = D.RICH[opt.rich][1];   // q: how fast everything grows
+
+    /* peasants: pst 0 on the way to work, 1 at work, 2 carrying home. pcar: what he carries. pto: where he takes it (building) */
+    const pst = I(N), pcar = I(N), pto = I(N);
+    /* gangs and training. fjob, fjt: the job and where (a building or a land square). fneed: recruits still to come, fhome: from which building + 1, fque: when it was ordered */
+    const fjob = I(F), fjt = I(F), fneed = I(F), fhome = I(F), fque = I(F);
+    /* buildings. bown: owner + 1 (0 = nothing here), bwork: work left to do, bdep: deposit + 1, btrn: steps to the next recruit, bnear: nearest enemy formation, bhit: counts down after an attack */
+    const bown = I(B), bkind = I(B), bx = I(B), by = I(B), bnat = I(B), bhp = I(B), bwork = I(B), bdep = I(B), btrn = I(B), bnear = I(B), bhit = I(B), bdoor = I(B);
+    /* armies. goods: 6 each, in hundredths. births: progress to the next peasant. slain: worth of the enemies defeated. rjob, rjt: what new peasants do (-1: what is needed). ups: levels, upt: steps left of an upgrade under way */
+    const goods = I(armies * 6), births = I(armies), slain = I(armies), rjob = I(armies), rjt = I(armies), ups = I(armies * UPS), upt = I(armies * UPS), hungry = I(armies), turnOf = I(armies), seq = I(1);
+    const expl = I(TW * TW), deps = [], ALLD = [];   // expl: which teams have seen this square. deps: [what, x, y], their amounts in damt
+    let damt = I(0);
+
+    /* worked out fresh, never saved */
+    const lot = I(TW * TW), pop = I(armies), folk = I(armies), bin = I(B), bfoe = I(B), bA = I(B + 1), bL = I(N), at = I(B), crew = I(B), wk = I(armies * 6), jobs = I(B), room = I(armies), units = I(armies);
+    const px = v => Math.floor(v / SUB), K = b => D.TOWN[bkind[b]], sc = (v, o) => D.scaled(v, caps[o]), hold = b => bown[b] ? Math.max(5, sc(K(b).hold, bown[b] - 1)) : 0, places = b => bown[b] && !bwork[b] && K(b).jobs ? Math.max(5, sc(K(b).jobs, bown[b] - 1)) : 0;
+    const done = b => bown[b] > 0 && bwork[b] === 0, mineAt = b => bdep[b] ? deps[bdep[b] - 1][0] : -1, far = (ax, ay, cx, cy) => (ax - cx) * (ax - cx) + (ay - cy) * (ay - cy);
+    const say = (k, a, b, o, v) => { if (E.on()) E.ev.push(k, a, b, o, v); };
+
+    /* ---------- the land for a town: deposits near every camp and more in between ---------- */
+    (function lay() {
+      let r = (E.seed * 13 + 991) | 0 || 7; const lr = n => { r ^= r << 13; r ^= r >>> 17; r ^= r << 5; return (r >>> 0) % n; };
+      const camps = opt.players.map((p, o) => E.camp(o)), [mx, my] = E.heart(), cap = Math.floor(caps.reduce((a, b) => a + b, 0) / armies);
+      const open = (u, v, near) => u >= 224 && v >= 224 && u <= size - 224 && v <= size - 224 && E.clear(u * SUB, v * SUB, 84) && deps.every(d => far(d[1], d[2], u, v) > 210 * 210) && camps.every(c => far(c[0], c[1], u, v) > near * near);
+      const put = (k, u, v) => { deps.push([k, u, v]); ALLD.push(Math.floor([0, 0, 3000, 5400, 4000, 2400][k] * cap / 400 * rich / 100) * 100); for (let j = (v >> 6) - 2; j < (v >> 6) + 2; j++) for (let i = (u >> 6) - 2; i < (u >> 6) + 2; i++) if (i >= 0 && j >= 0 && i < TW && j < TW) wood[j * TW + i] = 0; };
+      camps.forEach(([cx, cy]) => {
+        const f = angle(mx - cx, my - cy), bank = E.wet ? E.side(cx * SUB, cy * SUB) : 0;
+        [3, 2, 4, 5].forEach((k, j) => { const a0 = f + [70, -70, 112, -112][j]; for (let t = 0; t < 60; t++) { const a = a0 + (t & 1 ? -1 : 1) * (t >> 1) * 5 & 255, d = 400 + (t * 29) % 150, u = Math.round((cx + COS[a] * d / 1024) / 64) * 64, v = Math.round((cy + SIN[a] * d / 1024) / 64) * 64; if (open(u, v, 300) && (!bank || (E.side(u * SUB, v * SUB) < 0) === (bank < 0))) { put(k, u, v); return; } } });
+        let trees = 0; for (let j = -8; j <= 8; j++) for (let i = -8; i <= 8; i++) { const a = (cx >> 6) + i, b = (cy >> 6) + j; if (a >= 0 && b >= 0 && a < TW && b < TW && i * i + j * j < 66 && wood[b * TW + a]) trees++; }
+        for (let t = 0; t < 40 && trees < 16; t++) {   // nothing to chop nearby? Then a small wood
+          const a = f + 128 + (t & 1 ? -1 : 1) * (t >> 1) * 9 & 255, d = 430 + lr(60), u = Math.floor(cx + COS[a] * d / 1024), v = Math.floor(cy + SIN[a] * d / 1024); if (u < 160 || v < 160 || u > size - 160 || v > size - 160 || deps.some(q => far(q[1], q[2], u, v) < 200 * 200)) continue;
+          for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) { const p = (u >> 6) + i, s = (v >> 6) + j; if (i * i + j * j > 5 + lr(3) || p < 1 || s < 1 || p >= TW - 1 || s >= TW - 1 || wood[s * TW + p] || !E.clear((p * 64 + 32) * SUB, (s * 64 + 32) * SUB, 40)) continue; wood[s * TW + p] = 1; trees++; }
+        }
+      });
+      const more = Math.floor(armies * [1, 2, 4][opt.rich] * size / 3600) + 1; for (let t = 0, n = 0; t < more * 50 && n < more; t++) { const u = Math.round((224 + lr(size - 448)) / 64) * 64, v = Math.round((224 + lr(size - 448)) / 64) * 64; if (!open(u, v, 560)) continue; put([3, 4, 2, 3, 5][n % 5], u, v); n++; }
+      damt = I(deps.length); ALLD.forEach((v, k) => { damt[k] = v; });
+    })();
+    ALL.push(pst, pcar, pto, fjob, fjt, fneed, fhome, fque, bown, bkind, bx, by, bnat, bhp, bwork, bdep, btrn, bnear, bhit, bdoor, goods, births, slain, rjob, rjt, ups, upt, hungry, turnOf, seq, expl, damt);
+
+    /* ---------- where buildings stand ---------- */
+    function lots() { lot.fill(0); for (let b = 0; b < B; b++) if (bown[b]) { const h = K(b).half, i0 = (bx[b] >> 6) - (h >> 1), j0 = (by[b] >> 6) - (h >> 1); for (let j = j0; j < j0 + h; j++) for (let i = i0; i < i0 + h; i++) if (i >= 0 && j >= 0 && i < TW && j < TW) lot[j * TW + i] = b + 1; } }
+    /* may army o put this kind of building here (pixels)? Answers where exactly, [x, y, deposit + 1], or null. Also used to show the plan before building */
+    function fits(kind, u, v, o) {
+      const h = D.TOWN[kind].half, bit = 1 << team[o]; let dep = 0;
+      if (kind === KMINE) { let bd = 130 * 130; for (let k = 0; k < deps.length; k++) { const d = far(deps[k][1], deps[k][2], u, v); if (d < bd) { bd = d; dep = k + 1; } } if (!dep) return null; u = deps[dep - 1][1]; v = deps[dep - 1][2]; }
+      else if (h & 1) { u = (u >> 6) * 64 + 32; v = (v >> 6) * 64 + 32; } else { u = (u + 32 >> 6) * 64; v = (v + 32 >> 6) * 64; }
+      const i0 = (u >> 6) - (h >> 1), j0 = (v >> 6) - (h >> 1); if (i0 < 1 || j0 < 1 || i0 + h > TW - 1 || j0 + h > TW - 1) return null;
+      for (let j = j0 - 1; j <= j0 + h; j++) for (let i = i0 - 1; i <= i0 + h; i++) { const c = j * TW + i; if (lot[c]) return null; if (i < i0 || j < j0 || i >= i0 + h || j >= j0 + h) continue; if (wood[c] || !(expl[c] & bit) || !E.clear((i * 64 + 32) * SUB, (j * 64 + 32) * SUB, 34)) return null; }
+      if (!dep) for (const d of deps) if (d[1] > i0 * 64 - 128 && d[1] < (i0 + h) * 64 + 128 && d[2] > j0 * 64 - 128 && d[2] < (j0 + h) * 64 + 128) return null;   // leave room for a mine
+      return [u, v, dep];
+    }
+    function raise(o, kind, u, v, dep, ready) {
+      let b = -1; for (let k = o * LOTS; k < (o + 1) * LOTS; k++) if (!bown[k]) { b = k; break; } if (b < 0) return -1; const T = D.TOWN[kind];
+      bown[b] = o + 1; bkind[b] = kind; bx[b] = u; by[b] = v; bnat[b] = nation[o]; bwork[b] = ready ? 0 : sc(T.work, o); bhp[b] = ready ? T.hp : Math.floor(T.hp / 10); bdep[b] = dep; btrn[b] = bhit[b] = bdoor[b] = 0; bnear[b] = -1; lots(); return b;
+    }
+    const doorX = b => bx[b] * SUB, doorY = b => (by[b] + K(b).r + 8) * SUB;
+    /* nobody walks through a building. Pushes a spot out to the edge, a little to one side so people slide around. Answers in gx, gy */
+    let gx = 0, gy = 0;
+    function shove(nx, ny, pass) {
+      gx = nx; gy = ny; const c = lot[clamp(Math.floor(ny / CELL), 0, TW - 1) * TW + clamp(Math.floor(nx / CELL), 0, TW - 1)]; if (!c || c - 1 === pass) return false; const b = c - 1, R = K(b).r * SUB, a = nx - bx[b] * SUB, e = ny - by[b] * SUB, d2 = a * a + e * e; if (d2 >= R * R) return false;
+      const d = isqrt(d2); if (d < 64) { gx = nx + R; return true; } gx = clamp(bx[b] * SUB + Math.trunc(a * R / d) - Math.trunc(e * 160 / d), 0, W - 1); gy = clamp(by[b] * SUB + Math.trunc(e * R / d) + Math.trunc(a * 160 / d), 0, W - 1); return true;
+    }
+
+    /* ---------- counting, at the start of every step ---------- */
+    function count() {
+      pop.fill(0); folk.fill(0); bin.fill(0); bfoe.fill(0); bA.fill(0); wk.fill(0); jobs.fill(0); units.fill(0); room.fill(0);
+      for (let i = 0; i < N; i++) { if (hp[i] <= 0) continue; const o = own[i], T = TYPE[typ[i]]; pop[o] += T.cls === 'guns' ? 3 : 1; if (T.cls === 'folk') folk[o]++; if (inb[i]) { const b = inb[i] - 1; bA[b + 1]++; if (bown[b] && team[bown[b] - 1] === team[o]) bin[b]++; else bfoe[b]++; } }
+      for (let b = 0; b < B; b++) { bA[b + 1] += bA[b]; at[b] = bA[b]; if (!done(b)) continue; const o = bown[b] - 1; if (bkind[b] === CENTER) { units[o] += 2; room[o] += Math.floor(caps[o] / 4); } else if (bkind[b] === HOUSE) { units[o]++; room[o] += Math.ceil(caps[o] / 8); } }
+      for (let i = 0; i < N; i++) if (hp[i] > 0 && inb[i]) bL[at[inb[i] - 1]++] = i;
+      for (let o = 0; o < armies; o++) { room[o] = Math.min(caps[o], Math.max(room[o], 5)); for (let g = base[o]; g < base[o] + GANGS; g++) if (fN[g]) { const j = fjob[g], t = fjt[g]; if (j === FARM) { wk[o * 6] += fN[g]; jobs[t] += fN[g]; } else if (j === WOOD) wk[o * 6 + 1] += fN[g]; else if (j === MINE) { jobs[t] += fN[g]; if (mineAt(t) > 0) wk[o * 6 + mineAt(t)] += fN[g]; } } }
+    }
+    const worth = i => TYPE[typ[i]].role ? TYPE[ftyp[frm[i]]].worth : TYPE[typ[i]].worth;
+    const pay = (o, cost, n = 1) => { for (let r = 0; r < 6; r++) if (goods[o * 6 + r] < cost[r] * n * 100) return false; for (let r = 0; r < 6; r++) goods[o * 6 + r] -= cost[r] * n * 100; return true; };
+    function score(o) {   // [people, enemies defeated, buildings]
+      let a = 0, c = 0; for (let i = pb[o]; i < pb[o + 1]; i++) if (hp[i] > 0) a += worth(i); for (let b = 0; b < B; b++) if (bown[b] === o + 1) c += D.price(K(b).cost, caps[o]).reduce((s, v) => s + v, 0); return [a, Math.floor(slain[o] / 2), Math.floor(c / 2)];
+    }
+
+    /* ---------- peasants and their jobs ---------- */
+    const busy = g => fN[g] > 0 || fque[g] >= M[0] - 1 && fque[g] > 0;
+    function gangFor(o, job, t) {   // the gang that does this. Starts a new one if need be
+      const a = base[o]; if (job === IDLE && t < 0) return a; let free = -1; for (let g = a + 1; g < a + GANGS; g++) if (busy(g)) { if (fjob[g] === job && fjt[g] === t) return g; } else if (free < 0) free = g;
+      if (free < 0) return a; gang(free, o, job, t); return free;
+    }
+    function gang(g, o, job, t) {
+      fjob[g] = job; fjt[g] = t; fque[g] = Math.max(1, M[0]); ftyp[g] = D.NATIONS[nation[o]].folk; fst[g] = 1; fmor[g] = 1000; fstance[g] = 0; ford[g] = 0; ftgt[g] = fnear[g] = fcr[g] = -1; fnd[g] = 99999; fhot[g] = 0; fsee[g] = 255; fn0[g] = 1; fneed[g] = fin[g] = floose[g] = 0;
+      const s = spotOf(o, job, t); fx[g] = s[0] * SUB; fy[g] = s[1] * SUB;
+    }
+    function spotOf(o, job, t) { return job === WOOD || job === IDLE && t >= 0 ? [(t % TW) * 64 + 32, Math.floor(t / TW) * 64 + 32] : job === IDLE ? [px(hx[o]), px(hy[o]) + 150] : [bx[t], by[t]]; }
+    function assign(i, job, t) { const o = own[i], g = gangFor(o, job, t); frm[i] = g; pst[i] = 0; pcar[i] = 0; foe[i] = -1; if (job === FARM || job === MINE) { jobs[t]++; if (job === FARM) wk[o * 6]++; else wk[o * 6 + mineAt(t)]++; } else if (job === WOOD) wk[o * 6 + 1]++; }
+    function treeFor(o, u, v) {   // the nearest wood with room around the nearest place that takes wood
+      let b0 = -1, bd = 9e15; for (let b = 0; b < B; b++) if (bown[b] === o + 1 && done(b) && (bkind[b] === CENTER || bkind[b] === KFARM)) { const d = far(bx[b], by[b], u, v); if (d < bd) { bd = d; b0 = b; } } if (b0 < 0) return -1;
+      const ci = bx[b0] >> 6, cj = by[b0] >> 6, most = Math.max(6, sc(14, o)); let best = -1; bd = 9e15;
+      for (let r = 1; r < 24 && (best < 0 || r * r < bd); r++) for (let j = cj - r; j <= cj + r; j++) for (let i = ci - r; i <= ci + r; i += Math.abs(j - cj) === r ? 1 : 2 * r) { if (i < 0 || j < 0 || i >= TW || j >= TW || !wood[j * TW + i]) continue; const d = (i - ci) * (i - ci) + (j - cj) * (j - cj); if (d >= bd || E.wet && (E.side((i * 64 + 32) * SUB, (j * 64 + 32) * SUB) < 0) !== (E.side(bx[b0] * SUB, by[b0] * SUB) < 0)) continue; let full = false; for (let g = base[o] + 1; g < base[o] + GANGS; g++) if (busy(g) && fjob[g] === WOOD && fjt[g] === j * TW + i && Math.max(fN[g], 1) >= most) full = true; if (!full) { bd = d; best = j * TW + i; } }
+      return best;
+    }
+    function useful(i) {   // find work where hands are missing most
+      const o = own[i], u = px(x[i]), v = px(y[i]), need = D.NATIONS[nation[o]].need; let bs = 9e15, job = IDLE, to = -1;
+      for (let r = 0; r < 6; r++) {
+        let w = need[r]; if (!w) continue; const g = goods[o * 6 + r]; if (g < sc(60, o) * 100) w *= 2; else if (g > sc(900, o) * 100) w = Math.ceil(w / 4); const s = Math.floor((wk[o * 6 + r] + 1) * 1000 / w); if (s >= bs) continue;
+        if (r === 1) { const t = treeFor(o, u, v); if (t >= 0) { bs = s; job = WOOD; to = t; } continue; }
+        let bd = 9e15, k = -1; for (let b = 0; b < B; b++) if (bown[b] === o + 1 && done(b) && (r ? bkind[b] === KMINE && mineAt(b) === r : bkind[b] === KFARM) && jobs[b] < places(b)) { const d = far(bx[b], by[b], u, v) + (r && !damt[bdep[b] - 1] ? 1e9 : 0); if (d < bd) { bd = d; k = b; } } if (k >= 0) { bs = s; job = r ? MINE : FARM; to = k; }
+      }
+      assign(i, job, to);
+    }
+    function fresh(i) {   // a new peasant, or one whose job is done: to a fort that waits for recruits, else where the player said, else where he is needed
+      const o = own[i]; for (let f = base[o] + GANGS; f < base[o + 1]; f++) if (fneed[f] > 0) { const b = fhome[f] - 1; if (b >= 0 && calls(b) > 0) { assign(i, INTO, b); return; } }
+      const j = rjob[o], t = rjt[o]; if (j === WOOD && wood[t] || j === IDLE && t >= 0 || (j === FARM || j === MINE) && bown[t] === o + 1 && done(t) && jobs[t] < places(t) || j === INTO && bown[t] === o + 1 && done(t) && bin[t] < hold(t)) assign(i, j, t); else useful(i);
+    }
+    function calls(b) {   // how many more recruits this building wants than are inside or on the way
+      const o = bown[b] - 1; let n = 0; for (let f = base[o] + GANGS; f < base[o + 1]; f++) if (fhome[f] === b + 1) n += fneed[f] * (TYPE[ftyp[f]].cls === 'guns' ? 3 : 1); if (!n) return 0;
+      for (let i = pb[o]; i < pb[o + 1]; i++) if (hp[i] > 0 && TYPE[typ[i]].cls === 'folk' && fjob[frm[i]] === INTO && fjt[frm[i]] === b) n--; return n;
+    }
+    /* the n peasants of these gangs who are nearest to a spot */
+    function nearby(list, n, u, v) { const l = []; for (const g of list) for (let i = pb[fown[g]]; i < pb[fown[g] + 1]; i++) if (hp[i] > 0 && frm[i] === g) l.push(i); const d = i => far(px(x[i]), px(y[i]), u, v); return l.map(i => [d(i), i]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).slice(0, n).map(a => a[1]); }
+    function hands(o, n, u, v, not) {   // n people for something new: first those with nothing to do, then some from the biggest gangs
+      const l = nearby([base[o]], n, u, v); for (let g = base[o] + 1; g < base[o] + GANGS && l.length < n; g++) if (fN[g] && fjob[g] === IDLE) l.push(...nearby([g], n - l.length, u, v));
+      if (l.length < n) { const gs = []; for (let g = base[o] + 1; g < base[o] + GANGS; g++) if (fN[g] > 1 && (fjob[g] === WOOD || fjob[g] === FARM || fjob[g] === MINE)) gs.push(g); let want = n - l.length, all = 0; for (const g of gs) all += fN[g]; if (all) { const share = Math.min(want, Math.floor(all / 2)); for (const g of gs) { const k = Math.min(want, Math.ceil(fN[g] * share / all)); l.push(...nearby([g], k, u, v)); want -= k; } } }
+      return l;
+    }
+
+    function go(i, tx, ty, run) {   // one step toward a spot, around whatever is in the way. Answers how far it still is, in pixels
+      tx = clamp(tx, 24 * SUB, W - 24 * SUB); ty = clamp(ty, 24 * SUB, W - 24 * SUB); const T = TYPE[typ[i]], dx = tx - x[i], dy = ty - y[i], d = px(isqrt(dx * dx + dy * dy)); if (d < 4) { act[i] = E.ACT.STAND; return d; }
+      E.path(x[i], y[i], tx, ty, (i % 7 - 3) * 14); const ax = E.wx, ay = E.wy; let sp = run ? T.run : Math.floor(T.walk * 13 / 10); if (E.woodAt(x[i], y[i])) sp = Math.floor(sp * 8 / 10); else if (E.wet && E.water(x[i], y[i]) === 2) sp = Math.floor(sp * 6 / 10);
+      const ox = x[i], oy = y[i]; E.walkTo(i, ax, ay, sp); const mx = x[i] - ox, my = y[i] - oy; if (mx || my) dir[i] = angle(mx, my); act[i] = run ? E.ACT.RUN : E.ACT.WALK; return d;
+    }
+    const ring = (i, r) => (i * 97 + r * 31) & 255;   // everybody has his own spot around a building
+    function enter(i, b) { inb[i] = b + 1; x[i] = bx[b] * SUB; y[i] = by[b] * SUB; act[i] = 0; foe[i] = -1; rel[i] = TYPE[typ[i]].shot ? 20 + rnd(40) : 0; }
+    function leave(i) { const b = inb[i] - 1, a = 64 + (i * 37) % 90 - 45, r = (bown[b] ? K(b).r : 40) + 10 + (i * 13) % 18; inb[i] = 0; x[i] = clamp(bx[b] * SUB + COS[a] * r * SUB / 1024 | 0, 0, W - 1); y[i] = clamp(by[b] * SUB + SIN[a] * r * SUB / 1024 | 0, 0, W - 1); foe[i] = -1; join[i] = 0; }
+    /* somebody inside fires through the windows at whoever comes near */
+    function guard(i, b) { act[i] = 0; const T = TYPE[typ[i]]; if (!T.shot || T.shot === 3) return; if (rel[i] > 0) { rel[i]--; return; } const g = bnear[b]; if (bfoe[b] || g < 0 || !fO[g] || (M[0] + i * 7) % 9) return; const d = angle(fx[g] - bx[b] * SUB, fy[g] - by[b] * SUB), r = K(b).r; E.shoot(i, g, [bx[b] * SUB + Math.trunc(COS[d] * r * SUB / 1024), by[b] * SUB + Math.trunc(SIN[d] * r * SUB / 1024)]); }
+
+    function toil() {   // every peasant, once a step
+      const S = M[0], ACT = E.ACT;
+      for (let o = 0; o < armies; o++) for (let f = base[o]; f < base[o] + GANGS; f++) {
+        const n = fN[f]; if (!n) continue; const a = fA[f], job = fjob[f], t = fjt[f], hot = fhot[f] = fO[f] && fnd[f] < 200 ? 1 : 0, mine = job === BUILD || job === FARM || job === MINE || job === INTO ? bown[t] === o + 1 && (job === BUILD || !bwork[t]) : true, spot = mine ? spotOf(o, job, t) : [0, 0]; let sx = 0, sy = 0, c = 0;
+        const gone = !mine || job === BUILD && !bwork[t] && bhp[t] >= K(t).hp || job === WOOD && !wood[t];
+        if ((S + f) % 8 === 0) E.look(f); fsee[f] = seen(f) | 1 << team[o];
+        for (let k = 0; k < n; k++) {
+          const i = fL[a + k]; if (hp[i] <= 0 || frm[i] !== f) continue; if (wait[i] > 0) wait[i]--; if (actT[i] > 0) actT[i]--;
+          if (inb[i]) { const b = inb[i] - 1; if (!gone && b === t && (job === MINE || job === INTO)) { guard(i, b); continue; } if (bfoe[b] && bown[b] === o + 1) { guard(i, b); continue; } leave(i); }   // nobody gets out while the enemy is in the doorway
+          sx += px(x[i]); sy += px(y[i]); c++;
+          if (gone) { if (job === BUILD && mine && places(t) && jobs[t] < places(t)) assign(i, bkind[t] === KFARM ? FARM : MINE, t); else fresh(i); continue; }
+          if (hot && E.brawl(i, f, 28)) continue;   // they defend themselves as well as they can
+          if (job === IDLE) { const r = 20 + (i * 53) % Math.min(150, 30 + n * 2), g = ring(i, 0); E.standing(spot[0] * SUB + Math.trunc(COS[g] * r * SUB / 1024), spot[1] * SUB + Math.trunc(SIN[g] * r * SUB * 7 / 10240)); if (go(i, E.wx, E.wy) < 6) { act[i] = ACT.STAND; if ((S + i * 7) % 90 === 0) dir[i] = rnd(256); } }
+          else if (job === BUILD) { const g = ring(i, 0), r = (K(t).r + 12 + i % 3 * 7) * SUB; if (go(i, bx[t] * SUB + Math.trunc(COS[g] * r / 1024), by[t] * SUB + Math.trunc(SIN[g] * r / 1024)) < 16) { act[i] = ACT.FIGHT; dir[i] = angle(bx[t] * SUB - x[i], by[t] * SUB - y[i]); crew[t]++; if ((S + i) % 23 === 0) say(EVS.HAMMER, x[i], y[i], o, 0); } }
+          else if (job === INTO || job === MINE) { if (go(i, doorX(t), doorY(t), job === INTO && bhit[t] > 0) < 14) { if (bfoe[t]) act[i] = ACT.STAND; else if (bin[t] < (job === MINE ? places(t) : hold(t))) { bin[t]++; enter(i, t); } else if (job === MINE) useful(i); else { act[i] = ACT.STAND; if (!waits(t) && (S + i) % 20 === 0) fresh(i); } } }
+          else toFarmOrWood(i, job, t, o);
+        }
+        if ((S + f) % 5 === 0) if (c) { fx[f] = Math.floor(sx / c) * SUB; fy[f] = Math.floor(sy / c) * SUB; } else if (mine) { fx[f] = spot[0] * SUB; fy[f] = spot[1] * SUB; }
+      }
+    }
+    const waits = b => { const o = bown[b] - 1; for (let f = base[o] + GANGS; f < base[o + 1]; f++) if (fneed[f] > 0 && fhome[f] === b + 1) return true; return false; };
+    function toFarmOrWood(i, job, t, o) {   // work, carry it home, come back
+      const ACT = E.ACT; if (pst[i] === 2) {
+        const b = pto[i]; if (bown[b] !== o + 1 || !done(b)) { pst[i] = 0; return; } const g = ring(i, 1), r = (K(b).r + 8) * SUB; if (go(i, bx[b] * SUB + Math.trunc(COS[g] * r / 1024), by[b] * SUB + Math.trunc(SIN[g] * r / 1024)) < 14) { goods[o * 6 + (job === WOOD ? 1 : 0)] += pcar[i]; pcar[i] = 0; pst[i] = 0; } return;
+      }
+      let u, v; if (job === WOOD) { u = (t % TW) * 64 + 8 + (i * 29) % 50; v = Math.floor(t / TW) * 64 + 8 + (i * 43) % 50; } else { const g = ring(i, 0), r = 62 + (i * 41) % 58; u = bx[t] + Math.trunc(COS[g] * r / 1024); v = by[t] + Math.trunc(SIN[g] * r / 1024); }
+      if (pst[i] === 0) { if (go(i, u * SUB, v * SUB) < 12) { pst[i] = 1; wait[i] = 60 + rnd(20); } return; }
+      act[i] = ACT.FIGHT; if ((M[0] + i * 11) % 40 === 0) dir[i] = rnd(256); if (wait[i] > 0) return;
+      pcar[i] = Math.floor((job === WOOD ? 180 : 165) * q * (100 + 20 * ups[o * UPS + 2]) / 100); pst[i] = 2; if (job === FARM) { pto[i] = t; return; }
+      let best = -1, bd = 9e15; for (let b = 0; b < B; b++) if (bown[b] === o + 1 && done(b) && (bkind[b] === CENTER || bkind[b] === KFARM)) { const d = far(bx[b], by[b], px(x[i]), px(y[i])); if (d < bd) { bd = d; best = b; } } if (best < 0) { pst[i] = 0; fresh(i); } else pto[i] = best;
+    }
+
+    /* ---------- buildings, once a step ---------- */
+    function build() {
+      const S = M[0];
+      for (let b = 0; b < B; b++) {
+        if (!bown[b]) continue; const o = bown[b] - 1, T = K(b); if (bhit[b] > 0) bhit[b]--; if (btrn[b] > 0) btrn[b]--;
+        if (bwork[b] > 0) { if (crew[b]) { const all = sc(T.work, o), was = bwork[b]; bwork[b] = Math.max(0, was - crew[b] * q); bhp[b] = Math.min(T.hp, bhp[b] + Math.ceil((was - bwork[b]) * T.hp * 9 / (all * 10))); if (!bwork[b]) say(EVS.BUILT, bx[b] * SUB, by[b] * SUB, o, b); } crew[b] = 0; continue; }
+        if (crew[b]) { if (!bhit[b]) bhp[b] = Math.min(T.hp, bhp[b] + crew[b] * q); crew[b] = 0; }
+        if ((S + b) % 6 === 0) near(b); if (bfoe[b]) { inside(b); if (!bown[b] || bown[b] - 1 !== o) continue; }
+        if (T.key === 'mine' && S % 10 === 0) { const k = mineAt(b); let n = 0; for (let z = bA[b]; z < bA[b + 1]; z++) { const i = bL[z]; if (hp[i] > 0 && own[i] === o && fjob[frm[i]] === MINE && frm[i] < base[o] + GANGS) n++; } if (n) { const d = bdep[b] - 1, had = damt[d] > 0, got = Math.floor(n * GOLDS[k] * q * (100 + 20 * ups[o * UPS + 2]) / (had ? 100 : 400)); goods[o * 6 + k] += got; if (had) { damt[d] = Math.max(0, damt[d] - got); if (!damt[d]) say(EVS.EMPTY, bx[b] * SUB, by[b] * SUB, o, k); } } /* a worked-out mine still gives a quarter */ }
+        if ((bkind[b] === FORT || bkind[b] === STABLE) && !btrn[b] && !bfoe[b]) drill(b, o);
+      }
+      for (let o = 0; o < armies; o++) { if (out[o]) continue; grow(o); for (let k = 0; k < UPS; k++) if (upt[o * UPS + k] > 0 && --upt[o * UPS + k] === 0) { ups[o * UPS + k]++; say(EVS.UP, hx[o], hy[o], o, k * 8 + ups[o * UPS + k]); } }
+      if (S % 10 === 0) explore((S / 10) % 3);
+    }
+    function grow(o) {   // new peasants, as long as there is food and a roof for them. And everybody eats
+      if (M[0] % 100 === o * 7) { const eat = Math.floor(pop[o] * q * 100 / 8); if (goods[o * 6] >= eat) { goods[o * 6] -= eat; hungry[o] = 0; } else { goods[o * 6] = 0; hungry[o] = 1; for (let f = base[o] + GANGS; f < base[o + 1]; f++) if (fN[f] && fst[f] === 1) fmor[f] = Math.max(Math.min(fmor[f], 420), fmor[f] - 90); } }
+      if (!units[o] || hungry[o]) return; const need = 88000, fee = TYPE[D.NATIONS[nation[o]].folk].cost[0] * 100; births[o] = Math.min(need, births[o] + units[o] * q * caps[o]); if (births[o] < need || pop[o] >= room[o] || goods[o * 6] < fee) return;
+      let b = -1; for (let k = 1; k <= B; k++) { const c = (turnOf[o] + k) % B; if (bown[c] === o + 1 && done(c) && (bkind[c] === CENTER || bkind[c] === HOUSE) && !bfoe[c]) { b = c; break; } } if (b < 0) return; let i = pb[o]; while (i < pb[o + 1] && hp[i] > 0) i++; if (i >= pb[o + 1]) return;
+      turnOf[o] = b; births[o] = 0; goods[o * 6] -= fee; born(i, o, b); pop[o]++; fresh(i);
+    }
+    function born(i, o, b) { const t = D.NATIONS[nation[o]].folk; own[i] = o; typ[i] = t; frm[i] = base[o]; slot[i] = 0; hp[i] = TYPE[t].hp; act[i] = actT[i] = rel[i] = wait[i] = pst[i] = pcar[i] = 0; foe[i] = -1; dir[i] = 64; inb[i] = b + 1; leave(i); E.news(i); }
+    function drill(b, o) {   // the next recruit puts on his coat
+      let f = -1; for (let g = base[o] + GANGS; g < base[o + 1]; g++) if (fneed[g] > 0 && fhome[g] === b + 1 && (f < 0 || fque[g] < fque[f])) f = g; if (f < 0) return; const T = TYPE[ftyp[f]], guns = T.cls === 'guns', l = [];
+      for (let z = bA[b]; z < bA[b + 1] && l.length < (guns ? 3 : 1); z++) { const i = bL[z]; if (hp[i] > 0 && inb[i] === b + 1 && own[i] === o && TYPE[typ[i]].cls === 'folk') l.push(i); } if (l.length < (guns ? 3 : 1)) return;
+      const i = l[0], have = [0, 0, 0, 0]; for (let k = pb[o]; k < pb[o + 1]; k++) if (hp[k] > 0 && frm[k] === f) have[TYPE[typ[k]].role]++; let t = ftyp[f]; if (!guns) for (let r = 1; r <= 3; r++) if (!have[r]) { t = D.NATIONS[nation[o]].leaders[r - 1]; break; }
+      if (guns) { hp[l[1]] = hp[l[2]] = 0; inb[l[1]] = inb[l[2]] = 0; } typ[i] = t; hp[i] = TYPE[t].hp; frm[i] = f; slot[i] = TYPE[t].role ? 0 : 4000; rel[i] = 0; bin[b] -= l.length; leave(i); join[i] = 1; fdirty[f] = 1; fneed[f]--; btrn[b] = Math.max(1, Math.floor(T.drill * 2 * 400 / (caps[o] * q) * (100 - 22 * ups[o * UPS + 1]) / 100)); if (!fneed[f]) { fhome[f] = 0; say(EVS.READY, fx[f], fy[f], o, f); }
+    }
+    function near(b) {   // the nearest enemy in reach of the windows
+      const t = team[bown[b] - 1], bit = 1 << t; let best = -1, bd = 380 * 380; for (let g = 0; g < F; g++) if (fO[g] && team[fown[g]] !== t && fsee[g] & bit) { const d = far(px(fx[g]), px(fy[g]), bx[b], by[b]); if (d < bd) { bd = d; best = g; } } bnear[b] = best;
+    }
+    function inside(b) {   // hand to hand, from room to room. Whoever is left owns the place
+      const o = bown[b] - 1, t = team[o], A = [], H = []; for (let z = bA[b]; z < bA[b + 1]; z++) { const i = bL[z]; if (hp[i] > 0 && inb[i] === b + 1) (team[own[i]] === t ? H : A).push(i); } bhit[b] = 60; if (!A.length) return; if ((M[0] + b) % 12 === 0) say(EVS.STORM, bx[b] * SUB, by[b] * SUB, o, b);
+      if (!H.length) { take(b, own[A[0]]); return; } if ((M[0] + b) % 4) return; const n = Math.min(6, A.length, H.length), hit = (i, j, k) => { const T = TYPE[typ[i]]; E.hurt(j, Math.max(2, Math.floor(T.dmg * (60 + rnd(80)) * k / 32000)), i, 0, 0); };
+      for (let k = 0; k < n; k++) { const i = A[rnd(A.length)], j = H[rnd(H.length)]; if (hp[i] > 0 && hp[j] > 0) { hit(i, j, 100); if (hp[j] > 0 || rnd(2)) hit(j, i, bkind[b] === FORT ? 135 : 115); } }
+    }
+    function take(b, o) {   // captured
+      const was = bown[b] - 1; for (let f = base[was]; f < base[was + 1]; f++) if (fhome[f] === b + 1) { fneed[f] = 0; fhome[f] = 0; } bown[b] = o + 1; btrn[b] = 40; bhit[b] = 30; crew[b] = 0; say(EVS.TAKEN, bx[b] * SUB, by[b] * SUB, o, b);
+      for (let f = base[o] + GANGS; f < base[o + 1]; f++) if (fin[f] === b + 1 && fN[f]) { ford[f] = 0; E.post(f); } count();
+    }
+    function ruin(b, by_) {   // shot to pieces
+      const o = bown[b] - 1; say(EVS.RUIN, bx[b] * SUB, by[b] * SUB, o, b); for (let i = 0; i < N; i++) if (hp[i] > 0 && inb[i] === b + 1) { leave(i); if (rnd(100) < 45) E.hurt(i, 400, by_, 0, 2); } for (let f = 0; f < F; f++) { if (fhome[f] === b + 1) { fneed[f] = 0; fhome[f] = 0; } if (fin[f] === b + 1) { fin[f] = 0; if (ford[f] === ENTER) ford[f] = 0; } } bown[b] = 0; lots(); count();
+    }
+    function bombard(i, b) {   // a cannon against walls
+      const T = TYPE[typ[i]], d = angle(bx[b] * SUB - x[i], by[b] * SUB - y[i]), l = px(isqrt(far(x[i], y[i], bx[b] * SUB, by[b] * SUB))); dir[i] = d; rel[i] = T.reload + rnd(40); actT[i] = 7; act[i] = E.ACT.FIRE; if (E.on()) { E.ev.push(E.EV.CANNON, x[i], y[i], own[i], d + 256 * Math.min(1023, l)); E.ev.push(E.EV.HIT, bx[b] * SUB, (by[b] + 20) * SUB, own[i], d); }
+      bhit[b] = 80; bhp[b] -= Math.floor((80 + rnd(50)) * (100 + 10 * ups[own[i] * UPS]) / 100); const n = bA[b + 1] - bA[b]; if (n && rnd(100) < 35) { const j = bL[bA[b] + rnd(n)]; if (hp[j] > 0 && team[own[j]] !== team[own[i]]) E.hurt(j, 140, i, 0, 2); } if (bhp[b] <= 0) ruin(b, i);
+    }
+
+    /* ---------- unexplored land ---------- */
+    function light(u, v, r, bit) { const ci = u >> 6, cj = v >> 6; for (let j = Math.max(0, cj - r); j <= Math.min(TW - 1, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(TW - 1, ci + r); i++) if ((i - ci) * (i - ci) + (j - cj) * (j - cj) <= r * r) expl[j * TW + i] |= bit; }
+    function explore(part) { for (let f = part; f < F; f += 3) if (fO[f]) light(px(fx[f]), px(fy[f]), fneed[f] >= 0 && TYPE[ftyp[f]].cls === 'horse' ? 11 : 9, 1 << team[fown[f]]); for (let b = part; b < B; b += 3) if (bown[b]) light(bx[b], by[b], bwork[b] ? 5 : K(b).sight, 1 << team[bown[b] - 1]); }
+    const seen = f => expl[clamp(Math.floor(fy[f] / CELL), 0, TW - 1) * TW + clamp(Math.floor(fx[f] / CELL), 0, TW - 1)];
+
+    /* ---------- orders ---------- */
+    const whole = v => typeof v === 'number' && Number.isInteger(v), within = (v, a, b) => whole(v) && v >= a && v <= b;
+    function crewOf(who, list) {   // [gang, how many, gang, how many...] -> [[gang, how many]]
+      const l = []; for (let k = 0; k + 1 < Math.min(list.length, 2 * GANGS); k += 2) if (within(list[k], base[who], base[who] + GANGS - 1) && within(list[k + 1], 1, N) && fN[list[k]] && !l.some(a => a[0] === list[k])) l.push([list[k], list[k + 1]]); return l;
+    }
+    const workable = (o, j, t) => j === IDLE ? t === -1 || within(t, 0, TW * TW - 1) : j === WOOD ? within(t, 0, TW * TW - 1) && wood[t] === 1 : within(t, 0, B - 1) && bown[t] === o + 1 && (j === BUILD ? bwork[t] > 0 || bhp[t] < K(t).hp : j === FARM ? bkind[t] === KFARM && done(t) : j === MINE ? bkind[t] === KMINE && done(t) : j === INTO && done(t));
+    function order(who, what, o) {
+      if (!within(who, 0, armies - 1) || out[who] || M[2]) return;
+      if (what === JOB) {   // [who, JOB, [gang, how many...], job, where]. job -1: whatever is needed
+        const j = o[3], t = o[4]; if (j !== -1 && !workable(who, j, t)) return; const s = j === -1 ? [px(hx[who]), px(hy[who])] : spotOf(who, j, t); let left = j === FARM || j === MINE ? places(t) - jobs[t] : 9999;
+        const l = o[2].length ? [].concat(...crewOf(who, o[2]).map(([g, n]) => nearby([g], n, s[0], s[1]))) : hands(who, within(o[5], 1, N) ? o[5] : 5, s[0], s[1]); for (const i of l) { if (left-- <= 0) break; if (j === -1) useful(i); else assign(i, j, t); }
+      } else if (what === RAISE) {   // [who, RAISE, [gang, how many...], kind, x, y]
+        const k = o[3]; if (!within(k, 0, D.TOWN.length - 1) || !within(o[4], 0, size) || !within(o[5], 0, size)) return; const at = fits(k, o[4], o[5], who); if (!at) return; let free = false; for (let b = who * LOTS; b < (who + 1) * LOTS; b++) if (!bown[b]) free = true; if (!free || !pay(who, D.price(D.TOWN[k].cost, caps[who]))) return;
+        const b = raise(who, k, at[0], at[1], at[2]), want = Math.max(3, sc(7, who)), l = o[2].length ? [].concat(...crewOf(who, o[2]).map(([g, n]) => nearby([g], n, at[0], at[1]))) : hands(who, want, at[0], at[1]); for (const i of l) assign(i, BUILD, b);
+      } else if (what === TRAIN) {   // [who, TRAIN, [], building, troop type]
+        const b = o[3], t = o[4]; if (!within(b, 0, B - 1) || bown[b] !== who + 1 || !done(b) || !within(t, 0, TYPE.length - 1)) return; const T = TYPE[t]; if (T.nation !== nation[who] || T.role || T.home !== bkind[b] || T.cls === 'folk' || !T.drill) return;
+        let f = -1, line = 0; for (let g = base[who] + GANGS; g < base[who + 1]; g++) { if (fneed[g] > 0 && fhome[g] === b + 1) line++; if (f < 0 && !fN[g] && !fneed[g]) f = g; } if (f < 0 || line >= 4) return; const n = D.company(t, caps[who]); if (!pay(who, T.cost, n)) return; muster(f, who, t, n, b); summon(b, who);
+      } else if (what === ENTER) {   // [who, ENTER, [formations], building]: go in and hold it, or take it
+        const b = o[3]; if (!within(b, 0, B - 1) || !bown[b]) return; const ours = team[bown[b] - 1] === team[who]; if (ours ? !done(b) : !(expl[(by[b] >> 6) * TW + (bx[b] >> 6)] & 1 << team[who])) return;
+        for (const f of new Set(o[2].slice(0, F))) { if (!within(f, base[who] + GANGS, base[who + 1] - 1) || !fN[f] || fst[f] !== 1) continue; const c = TYPE[ftyp[f]].cls; if (c === 'horse' || c === 'guns' && ours) { E.order([who, 1, [f], bx[b], by[b] + K(b).r + 90, -1]); continue; } fin[f] = b + 1; ford[f] = ENTER; ftgt[f] = -1; fauto[f] = 0; fcr[f] = -1; fvol[f] = 0; }
+      } else if (what === LEAVE) { const b = o[3]; if (!within(b, 0, B - 1) || bown[b] !== who + 1) return; for (let f = base[who] + GANGS; f < base[who + 1]; f++) if (fin[f] === b + 1) { fin[f] = 0; ford[f] = 0; } for (let i = pb[who]; i < pb[who + 1]; i++) if (hp[i] > 0 && TYPE[typ[i]].cls === 'folk' && fjob[frm[i]] === INTO && fjt[frm[i]] === b && !waits(b)) useful(i); }
+      else if (what === DEFEND) { const b = o[3]; if (!within(b, 0, B - 1) || bown[b] !== who + 1 || !done(b)) return; const gs = []; for (let g = base[who]; g < base[who] + GANGS; g++) if (fN[g] && fO[g] && !(fjob[g] === INTO && fjt[g] === b)) gs.push(g); let n = hold(b) - bin[b]; for (const i of nearby(gs, n * 2, bx[b], by[b])) if (!inb[i] && n > 0 && far(px(x[i]), px(y[i]), bx[b], by[b]) < 800 * 800) { assign(i, INTO, b); n--; } bhit[b] = Math.max(bhit[b], 100); }
+      else if (what === UPGRADE) { const k = o[3]; if (!within(k, 0, UPS - 1) || upt[who * UPS + k] || ups[who * UPS + k] >= D.UPMAX || !has(who, D.UPS[k].home)) return; if (pay(who, D.price(D.UPS[k].cost, caps[who]), ups[who * UPS + k] + 1)) upt[who * UPS + k] = Math.floor(900 / q); }
+      else if (what === RALLY) { const j = o[3], t = o[4]; if (j === -1) { rjob[who] = -1; rjt[who] = -1; } else if (workable(who, j, t) && j !== BUILD) { rjob[who] = j; rjt[who] = t; } }
+    }
+    const has = (o, kind) => { for (let b = 0; b < B; b++) if (bown[b] === o + 1 && bkind[b] === kind && done(b)) return true; return false; };
+    function summon(b, o) { const n = calls(b); if (n > 0) for (const i of hands(o, n, bx[b], by[b])) if (!inb[i] || inb[i] - 1 !== b) assign(i, INTO, b); else assign(i, INTO, b); }
+    function muster(f, o, t, n, b) {   // a new formation, still empty. Its men come out one by one
+      const [mx, my] = E.heart(), side = angle(mx - bx[b], my - by[b]), k = (f - base[o] - GANGS) % 8, a = side + [0, 22, -22, 44, -44, 66, -66, 88][k] & 255, r = K(b).r + 150 + (k % 2) * 50;
+      fown[f] = o; ftyp[f] = t; fst[f] = 1; fdir[f] = fpd[f] = side; fmor[f] = 1000; ftgt[f] = fnear[f] = fcr[f] = -1; fnd[f] = 99999; fdd[f] = -1; fn0[f] = fneed[f] = n; fhome[f] = b + 1; fque[f] = ++seq[0]; fstance[f] = 1; fsee[f] = 255; fin[f] = ford[f] = fauto[f] = fvol[f] = fruns[f] = fcalm[f] = fstill[f] = flag[f] = floose[f] = fnar[f] = frev[f] = fwood[f] = fshape[f] = 0;
+      E.standing(clamp(bx[b] * SUB + Math.trunc(COS[a] * r * SUB / 1024), 60 * SUB, W - 60 * SUB), clamp(by[b] * SUB + Math.trunc(SIN[a] * r * SUB / 1024), 60 * SUB, W - 60 * SUB)); fx[f] = fpx[f] = E.wx; fy[f] = fpy[f] = E.wy; E.shapeUp(f, 0, n);
+    }
+    function stopDrill(f) {   // no more recruits for this one. What they would have cost comes back
+      if (!fneed[f]) return; const o = fown[f], T = TYPE[ftyp[f]]; for (let r = 0; r < 6; r++) goods[o * 6 + r] += T.cost[r] * fneed[f] * 100; const b = fhome[f] - 1; fn0[f] = Math.max(1, fn0[f] - fneed[f]); fneed[f] = 0; fhome[f] = 0; if (b >= 0 && bown[b] === o + 1 && !waits(b)) for (let i = pb[o]; i < pb[o + 1]; i++) if (hp[i] > 0 && TYPE[typ[i]].cls === 'folk' && fjob[frm[i]] === INTO && fjt[frm[i]] === b) useful(i);
+    }
+    function topUp(f) {   // refill at a fort: recruits for the gaps, if there are goods for them
+      const o = fown[f], T = TYPE[ftyp[f]], n = fn0[f] - fN[f] - fneed[f]; if (n <= 0 || fneed[f]) return; let b = -1, bd = 520 * 520; for (let c = 0; c < B; c++) if (bown[c] === o + 1 && done(c) && bkind[c] === T.home) { const d = far(bx[c], by[c], px(fx[f]), px(fy[f])); if (d < bd) { bd = d; b = c; } } if (b < 0) return;
+      let k = n; while (k > 0 && !pay(o, T.cost, k)) k--; if (!k) return; fneed[f] = k; fhome[f] = b + 1; fque[f] = ++seq[0]; floose[f] = 0; summon(b, o);
+    }
+
+    /* ---------- who is out, and who wins ---------- */
+    function alive(o) { if (folk[o] > 0) return true; for (let b = 0; b < B; b++) if (bown[b] === o + 1) return true; return false; }
+    function clock() {   // warnings, and the score when time is up. Answers 0, or the winning team + 1 (255: a draw)
+      const left = limit - M[0]; if (left === 3000 || left === 600) say(EVS.TIME, 0, 0, 0, left / 600); if (left > 0) return 0; const sum = [0, 0, 0, 0, 0, 0, 0, 0]; let best = -1, w = 255; for (let o = 0; o < armies; o++) if (!out[o]) { const s = score(o); sum[team[o]] += s[0] + s[1] + s[2]; } for (let t = 0; t < 8; t++) if (sum[t] > best) { best = sum[t]; w = t + 1; } else if (sum[t] === best && best > 0) w = 255; return w;
+    }
+
+    /* ---------- the beginning: a town hall, a house and a few peasants ---------- */
+    function begin() {
+      for (let o = 0; o < armies; o++) {
+        rjob[o] = rjt[o] = -1; for (let g = base[o]; g < base[o + 1]; g++) { fown[g] = o; fst[g] = 0; fnear[g] = -1; } const bit = 1 << team[o], cx = px(hx[o]), cy = px(hy[o]); light(cx, cy, 13, bit);
+        const gift = 100 + D.GIFTS[opt.players[o].gift | 0]; for (let r = 0; r < 6; r++) goods[o * 6 + r] = Math.floor(sc(D.START[r], o) * gift / 100) * 100;
+        const u = (cx >> 6) * 64 + 32, v = (cy >> 6) * 64 + 32; raise(o, CENTER, u, v, 0, true); hx[o] = u * SUB; hy[o] = v * SUB; gang(base[o], o, IDLE, -1);
+        let at = null; const [mx, my] = E.heart(), f = angle(u - mx, v - my); for (let t = 0; t < 64 && !at; t++) { const a = f + 50 + t * 11 & 255, d = 250 + t * 3; at = fits(HOUSE, Math.floor(u + COS[a] * d / 1024), Math.floor(v + SIN[a] * d / 1024), o); } if (at) raise(o, HOUSE, at[0], at[1], 0, true);
+        const n = Math.max(6, Math.floor(caps[o] * D.FOLK / 100)); for (let k = 0; k < n; k++) { const i = pb[o] + k; born(i, o, o * LOTS); }
+      }
+    }
+    const api = { GANGS, LOTS, B, q, limit, deps, damt, bown, bkind, bx, by, bnat, bhp, bwork, bdep, bnear, bhit, goods, pop, folk, room, caps, units, bin, bfoe, jobs, wk, ups, upt, rjob, rjt, hungry, expl, lot, pst, fjob, fjt, fneed, fhome, fits, score, count, shove, toil, build, order, guard, leave, enter, bombard, ruin, take, stopDrill, topUp, alive, clock, begin, lots, seen, hold, places, done, mineAt, calls, slain, worth, K, doorX, doorY, has, waits, get gx() { return gx; }, get gy() { return gy; } };
+    return api;
+  }
+  return { create, GANGS, TROOPS, LOTS, IDLE, BUILD, FARM, MINE, WOOD, INTO, JOB, RAISE, TRAIN, ENTER, UPGRADE, RALLY, LEAVE, DEFEND, EV };
+});

@@ -18,22 +18,24 @@
 
     /* the middle of an army, in pixels: all of it for our own, only what we can see of others. Answers in mx, my, mn */
     let mx = 0, my = 0, mn = 0;
-    function middle(o, bit) { let a = 0, b = 0; mn = 0; for (let f = base[o]; f < base[o + 1]; f++) { if (!fN[f] || fst[f] !== 1 || floose[f] || (bit && !(fsee[f] & bit))) continue; const w = fN[f]; a += px(fx[f]) * w; b += px(fy[f]) * w; mn += w; } if (mn) { mx = Math.floor(a / mn); my = Math.floor(b / mn); } }
+    function middle(o, bit) { let a = 0, b = 0; mn = 0; for (let f = base[o] + s.first; f < base[o + 1]; f++) { if (!fN[f] || fst[f] !== 1 || floose[f] || (bit && !(fsee[f] & bit))) continue; const w = fN[f]; a += px(fx[f]) * w; b += px(fy[f]) * w; mn += w; } if (mn) { mx = Math.floor(a / mn); my = Math.floor(b / mn); } }
 
-    function think(o) {
-      const lv = s.brain[o], T = s.tick, nat = D.NATIONS[s.nation[o]], style = nat.style, bit = 1 << team[o]; am4[o] = T + PERIOD[lv] + s.rnd(4);
-      const mine = [], loose = []; for (let f = base[o]; f < base[o + 1]; f++) if (fN[f] > 0 && fst[f] === 1) (floose[f] ? loose : mine).push(f); if (!mine.length && !loose.length) return;
+    /* war: in Build-up the mayor (mayor.js) has already chosen where to go, [x, y, is the enemy there in sight]. Then this only looks after
+     * the formations that are fighting, and answers which ones have nothing to do */
+    function think(o, war) {
+      const lv = s.brain[o], T = s.tick, nat = D.NATIONS[s.nation[o]], style = nat.style, bit = 1 << team[o]; if (!war) am4[o] = T + PERIOD[lv] + s.rnd(4);
+      const mine = [], loose = []; for (let f = base[o] + s.first; f < base[o + 1]; f++) if (fN[f] > 0 && fst[f] === 1 && !(war && s.fin[f] && ford[f] > 4) && !(war && s.fin[f] && !ford[f])) (floose[f] ? loose : mine).push(f); if (!mine.length && !loose.length) return [];
       const give = (what, list, ...more) => { if (list.length) s.order([o, what, list, ...more]); };
       middle(o, 0); let cx = mx, cy = my; if (!mn) { cx = px(fx[loose[0]]); cy = px(fy[loose[0]]); }
 
       let alive = 0; for (let e = 0; e < s.armies; e++) if (!out[e]) alive++;
       /* which army to go for: the nearest. Weak ones look better. Changes its mind rarely */
-      if (am1[o] < 0 || out[am1[o]] || T >= am2[o] && am3[o] === 0) {
+      if (!war && (am1[o] < 0 || out[am1[o]] || T >= am2[o] && am3[o] === 0)) {
         let best = -1, bd = 9e9; for (let e = 0; e < s.armies; e++) { if (out[e] || team[e] === team[o]) continue; middle(e, bit); const c = mn ? [mx, my] : s.camp(e); let d = far(cx, cy, c[0], c[1]); if (e === am1[o]) d = Math.floor(d * 7 / 10); if (lv === 3 || alive > 2 && lv > 1) d += Math.floor(left[e] * 800 / start[e]); if (d < bd) { bd = d; best = e; } }
         am1[o] = best; if (am3[o] === 0) am2[o] = T + 200;
       }
-      const e = am1[o]; if (e < 0) return; middle(e, bit); let tx = mx, ty = my; const seen = mn > 0;
-      if (!seen) { const c = s.camp(e), k = Math.floor(T * 9 / s.size) % 4, m = Math.floor(s.size / 2); if (far(cx, cy, c[0], c[1]) > 340 && k !== 3) { tx = c[0]; ty = c[1]; } else { const a = (Math.floor(T * 13 / s.size) * 77 + o * 31) & 255; tx = m + Math.floor(COS[a] * s.size * 28 / 102400); ty = m + Math.floor(SIN[a] * s.size * 28 / 102400); } }   // nobody in sight: search
+      const e = am1[o]; if (e < 0 && !war) return; if (!war) middle(e, bit); let tx = war ? war[0] : mx, ty = war ? war[1] : my; const seen = war ? war[2] : mn > 0;
+      if (!seen && !war) { const c = s.camp(e), k = Math.floor(T * 9 / s.size) % 4, m = Math.floor(s.size / 2); if (far(cx, cy, c[0], c[1]) > 340 && k !== 3) { tx = c[0]; ty = c[1]; } else { const a = (Math.floor(T * 13 / s.size) * 77 + o * 31) & 255; tx = m + Math.floor(COS[a] * s.size * 28 / 102400); ty = m + Math.floor(SIN[a] * s.size * 28 / 102400); } }   // nobody in sight: search
       const D0 = far(cx, cy, tx, ty), to = angle(tx - cx, ty - cy);
 
       aimed.fill(0); let joined = 0; for (const f of mine) { if (ftgt[f] >= 0) aimed[ftgt[f]]++; if (fnd[f] < 420) joined++; } const battle = joined * 3 >= mine.length;
@@ -43,7 +45,7 @@
         if (lv === 1) return fnear[f]; if (ford[f] === CHARGE && ftgt[f] >= 0 && fN[ftgt[f]] > 0 && fst[ftgt[f]] === 1 && far(px(fx[f]), px(fy[f]), px(fx[ftgt[f]]), px(fy[ftgt[f]])) < 230) return ftgt[f];   // see a charge through
         const horse = cls(f) === 'horse'; let best = -1, bd = 9e9;
         for (let g = 0; g < F; g++) {
-          if (!fN[g] || team[fown[g]] === team[o] || !(fsee[g] & bit) || out[fown[g]]) continue; const G = TYPE[ftyp[g]]; let d = far(px(fx[f]), px(fy[f]), px(fx[g]), px(fy[g])); if (d > 900) continue;
+          if (!fN[g] || team[fown[g]] === team[o] || !(fsee[g] & bit) || out[fown[g]] || war && !s.fO[g]) continue; const G = TYPE[ftyp[g]]; let d = (G.cls === 'folk' ? 150 : 0) + far(px(fx[f]), px(fy[f]), px(fx[g]), px(fy[g])); if (d > 900) continue;
           if (fst[g] === 2) d += horse ? 60 : 400; if (G.cls === 'guns') d -= horse ? 260 : 120; else if (G.shot) d -= horse ? 200 : 90; if (horse && (G.brace || fshape[g] === SQUARE)) d += 420; if (G.cls === 'horse' && TYPE[ftyp[f]].brace) d -= 120;
           if (aimed[g] > 1 && ftgt[f] !== g) d += 110 * (aimed[g] - 1); if (g === ftgt[f]) d -= 120; if (d < bd) { bd = d; best = g; }
         }
@@ -80,7 +82,7 @@
         let best = -1, bd = 9e9; if (lv > 1) for (const g of mine) if (ftyp[g] === ftyp[f] && fN[g] < fn0[g]) { const d = far(px(fx[f]), px(fy[f]), px(fx[g]), px(fy[g])); if (d < bd) { bd = d; best = g; } }
         if (best >= 0 && bd > 400) { if (ford[f] !== MOVE || s.rnd(4) === 0) give(MOVE, [f], px(fx[best]), px(fy[best]), -1); } else if (best < 0 && fnear[f] >= 0 && !ford[f]) give(shoots(f) ? ATTACK : CHARGE, [f], fnear[f]);
       }
-      if (!free.length) return;
+      if (war || !free.length) return free;
 
       if (style === 'ambush' && lv > 1 && plan(o, free, cx, cy, tx, ty, D0, seen, lv, give, alive)) return;
       if (lv === 1) { const f = free[s.rnd(free.length)]; if (!ford[f]) give(MOVE, [f], tx + s.rnd(300) - 150, ty + s.rnd(300) - 150, -1); return; }   // Easy: one at a time

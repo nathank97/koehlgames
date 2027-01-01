@@ -28,12 +28,15 @@
     vec3 water=mix(wet>1.5?vec3(.34,.52,.47):vec3(.33,.42,.33),west,depth)+vec3(.16,.2,.2)*r*(wet>1.5?.2:.35+.65*depth);float k=smoothstep(56.,51.,s)*mix(.62,.93,depth);g=mix(g,water,k);g+=vec3(.2)*smoothstep(4.,0.,abs(s-50.-3.*sin(time*.8+w.x*.02)))*.55;if(wet>1.5){float f=fract(time*.07+e.b*.9);g+=vec3(.2)*smoothstep(7.,0.,abs(sea-70.*(1.-f)+4.))*f*(1.-f)*3.;}}
     vec2 m=min(u,1.-u);float edge=smoothstep(0.,.03,min(m.x,m.y));o=vec4(g*mix(.35,1.,edge),1.);}`;
 
+  const FFS = `#version 300 es
+    precision mediump float;uniform sampler2D base;in vec2 u;in vec2 w;out vec4 o;void main(){float a=1.-smoothstep(.25,.75,texture(base,u).r);o=vec4(vec3(.055,.075,.05)*a,a);}`;   // unexplored land
+
   function create(canvas, opt = {}) {
-    let gl, prog, gprog, L, G, quad, dyn, still, gmesh, gn, picT, baseT, detT, rivT, lost = false;
+    let gl, prog, gprog, fprog, Q, fogT = null, fogAt = -1, L, G, quad, dyn, still, gmesh, gn, picT, baseT, detT, rivT, lost = false;
     let sim = null, N = 0, hue = [], X0, Y0, phase, side, trees = [], downN = 0, downAt = 0, freshA = 0, freshN = 0, tufts = 0, stillData, gdata = null, detail = null, map = null;
     let W = 1, H = 1, dpr = 1, level = 0, sheets = [], layerOf = [], lut = {}, rects = [], from = {};
     const cam = { x: 0, y: 0, zoom: 1 }, scale = opt.scale || 2, puff = [], falls = [], bits = [], shots = [], marks = []; let buf = new Float32Array(FLOATS * 9000);
-    const stats = { drawn: 0, smoke: 0, cpu: 0, level: 0 }, me = { bit: 255, picked: new Set(), who: -1, guide: null };   // me: which team is looking, what is selected, and the way a new line will face
+    const stats = { drawn: 0, smoke: 0, cpu: 0, level: 0 }, me = { bit: 255, picked: new Set(), folk: new Set(), plot: -1, plan: null, rally: null, who: -1, guide: null };   // me: which team is looking, what is selected, and the way a new line will face
 
     function shader(vs, fs) { const p = gl.createProgram(); for (const [t, s] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) { const h = gl.createShader(t); gl.shaderSource(h, s); gl.compileShader(h); if (!gl.getShaderParameter(h, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(h)); gl.attachShader(p, h); } gl.linkProgram(p); return p; }
     function texture(src, wrap) { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, src); gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const w = wrap ? gl.REPEAT : gl.CLAMP_TO_EDGE; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, w); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, w); return t; }
@@ -44,7 +47,7 @@
 
     function boot() {   // also runs again when a phone throws the graphics away in the background
       gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' }); if (!gl) throw new Error('no-webgl'); picT = null;
-      prog = shader(VS, FS); gprog = shader(GVS, GFS); L = {}; for (const k of ['q', 'p', 'r', 't', 'k']) L[k] = gl.getAttribLocation(prog, k); for (const k of ['cam', 'tint', 'pic']) L[k] = gl.getUniformLocation(prog, k);
+      prog = shader(VS, FS); gprog = shader(GVS, GFS); fprog = shader(GVS, FFS); Q = { p: gl.getAttribLocation(fprog, 'p') }; for (const k of ['cam', 'size', 'base']) Q[k] = gl.getUniformLocation(fprog, k); fogT = null; fogAt = -1; L = {}; for (const k of ['q', 'p', 'r', 't', 'k']) L[k] = gl.getAttribLocation(prog, k); for (const k of ['cam', 'tint', 'pic']) L[k] = gl.getUniformLocation(prog, k);
       G = { p: gl.getAttribLocation(gprog, 'p') }; for (const k of ['cam', 'size', 'base', 'det', 'riv', 'time', 'wet']) G[k] = gl.getUniformLocation(gprog, k);
       quad = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW); dyn = gl.createBuffer(); still = gl.createBuffer(); gmesh = [gl.createBuffer(), gl.createBuffer()];
       if (!detail) detail = A.detail(); detT = texture(detail, true); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); if (sheets.length) stack(); if (sim) field();
@@ -53,17 +56,20 @@
 
     /* A nation's pictures are a lot of work the first time. need() wants them right now. ahead() makes them in small bites, so
      * taps and the connection keep working meanwhile, and answers when they are ready. What was asked for last goes first */
-    const work = new Map(), nameOf = n => n < 0 ? '' : D.NATIONS[n].key; let line = [], waits = [], biting = false;
-    const bite = (key, till) => { if (from[key]) return true; let w = work.get(key), r; if (!w) work.set(key, w = A.bake(key || null, scale)); do r = w.next(); while (!r.done && performance.now() < till && (r.value !== 'wait' || till === Infinity)); if (r.done) { from[key] = r.value; work.delete(key); } return r.done; };
+    const work = new Map(), nameOf = n => n < 0 ? '' : n >= 100 ? '@' + D.NATIONS.filter((q, i) => n - 100 >> i & 1).map(q => q.key).join(',') : D.NATIONS[n].key;   // 100 and up: the buildings of several nations, one bit each
+    const townOf = list => 100 + [...new Set(list)].reduce((m, n) => m | 1 << n, 0);
+    let line = [], waits = [], biting = false;
+    const bite = (key, till) => { if (from[key]) return true; let w = work.get(key), r; if (!w) work.set(key, w = A.bake(key || null, key[0] === '@' ? 1.4 : scale)); do r = w.next(); while (!r.done && performance.now() < till && (r.value !== 'wait' || till === Infinity)); if (r.done) { from[key] = r.value; work.delete(key); } return r.done; };
     function need(nation) { const key = nameOf(nation); bite(key, Infinity); return from[key]; }
     function ahead(nations) {
       const keys = [...new Set(nations.map(nameOf))]; line = [...keys, ...line.filter(k => !keys.includes(k))]; const p = new Promise(ok => waits.push({ keys, ok }));
       const go = () => { const till = performance.now() + 9; while (line.length && performance.now() < till) { if (!bite(line[0], till)) break; line.shift(); } waits = waits.filter(w => { if (w.keys.some(k => !from[k])) return true; w.ok(); return false; }); biting = line.length > 0; if (biting) setTimeout(go, 4); }; if (!biting) { biting = true; setTimeout(go, 0); } return p;
     }
-    function pack(nations) {   // stack the sheets this battle uses, and make a list to find any picture quickly
-      const use = [-1, ...nations]; sheets = use.map(need); layerOf = []; use.forEach((n, i) => { if (n >= 0) layerOf[n] = i; }); lut = {}; rects = []; stack();
+    function pack(nations, town) {   // stack the sheets this battle uses, and make a list to find any picture quickly
+      const use = town ? [-1, ...nations, townOf(nations)] : [-1, ...nations]; sheets = use.map(need); layerOf = []; use.forEach((n, i) => { if (n >= 0) layerOf[n] = i; }); lut = {}; rects = []; stack();
       const put = (s, layer, a, flip) => { const u0 = a.x / s.W, u1 = (a.x + a.w) / s.W, v0 = a.y / s.H, v1 = (a.y + a.h) / s.H; rects.push(flip ? -a.ox - a.lw : a.ox, a.oy, a.lw, a.lh, flip ? u1 : u0, v0, flip ? u0 : u1, v1, layer); return rects.length / 9 - 1; };
       const c = sheets[0]; for (const k in c.at) if (!k.startsWith('arrow')) lut[k] = put(c, 0, c.at[k]); for (let s = 0; s < 8; s++) { const flip = s > 2 && s < 6; lut['arrow/' + s] = put(c, 0, c.at['arrow/' + (flip ? (12 - s) & 7 : s)], flip); }
+      if (town) { const i = use.length - 1, c = sheets[i]; for (const k in c.at) lut[k] = put(c, i, c.at[k]); }
       lut.men = TYPE.map(T => {   // for every troop type: pose, moment and side -> picture
         const i = layerOf[T.nation]; if (i === undefined) return null; const s = sheets[i], arms = A.KITS[D.NATIONS[T.nation].key][T.look].arms, o = new Int32Array(POSES * 48);
         POSE.forEach((pose, j) => { const real = A.has(arms, pose) ? pose : pose === 'run' ? 'walk' : 'stand', n = A.frames(arms, real); for (let k = 0; k < 6; k++) for (let d = 0; d < 8; d++) { const flip = d > 2 && d < 6; o[(j * 6 + k) * 8 + d] = put(s, i, s.at[T.look + '/' + real + '/' + (k % n) + '/' + (flip ? (12 - d) & 7 : d)], flip); } }); return o;
@@ -82,7 +88,7 @@
     }
 
     function battle(s) {
-      sim = s; N = s.N; hue = s.opt.players.map(p => p.color); line = []; pack([...new Set(s.nation)].sort((a, b) => a - b)); for (const w of work.values()) w.return(); work.clear(); X0 = new Int32Array(s.x); Y0 = new Int32Array(s.y); phase = new Float32Array(N); side = new Uint8Array(N); for (let i = 0; i < N; i++) { phase[i] = i % 6; side[i] = (s.dir[i] + 16 >> 5) & 7; }
+      sim = s; N = s.N; hue = s.opt.players.map(p => p.color); line = []; pack([...new Set(s.nation)].sort((a, b) => a - b), !!s.town); fogAt = -1; me.folk.clear(); me.plot = -1; me.plan = me.rally = null; for (const w of work.values()) w.return(); work.clear(); X0 = new Int32Array(s.x); Y0 = new Int32Array(s.y); phase = new Float32Array(N); side = new Uint8Array(N); for (let i = 0; i < N; i++) { phase[i] = i % 6; side[i] = (s.dir[i] + 16 >> 5) & 7; }
       let r = s.seed * 31 + 7; const R = () => (r = (r * 16807) % 2147483647) / 2147483647; R(); trees = []; const T = s.TW;
       for (let j = 0; j < T; j++) for (let i = 0; i < T; i++) if (s.wood[j * T + i]) for (let k = 0; k < 2; k++) { const x = (i + R()) * 64, y = (j + R()) * 64, n = (i * 5 + j * 3) % 7 < 2 ? 4 + (R() * 2 | 0) : R() * 4 | 0; trees.push({ x, y, s: y * SY - hAt(x, y) * SZ, r: lut['tree/' + n], z: 0.85 + R() * 0.45 }); }
       const grass = Math.min(9000, Math.round(s.size * s.size / 4600)); stillData = new Float32Array(FLOATS * (grass + 100 + MAXDOWN)); tufts = 0; for (let k = 0; k < grass; k++) { const x = R() * s.size, y = R() * s.size; if (s.wet && Math.abs(s.side(x * SUB, y * SUB)) < 74 || s.coast && s.deep(x * SUB, y * SUB) > -70) continue; const bare = s.peaks.some(q => (x - q[0]) * (x - q[0]) + (y - q[1]) * (y - q[1]) < q[2] * q[2] * 1.2); if (bare && k % 2) continue; put(stillData, tufts++, x, y * SY - hAt(x, y) * SZ, !bare && R() < 0.93 ? lut['tuft/' + (R() * 5 | 0)] : lut['rock/' + (R() * 2 | 0)], 0.8 + R() * 0.7, WHITE + 0.92); }
@@ -93,11 +99,11 @@
     /* the battle calls these around every step */
     function before() { X0.set(sim.x); Y0.set(sim.y); }
     const smoke = (x, y, vx, vy, t, z, life) => { const room = LEVELS[level].smoke; if (puff.length >= room) puff.splice(0, puff.length - room + 1); puff.push({ x, y, vx, vy, t, life: life || 7000 + Math.random() * 5000, z, r: lut['smoke/' + (Math.random() * 4 | 0)] }); };
-    const unseen = f => !(sim.fsee[f] & me.bit);
+    const unseen = f => !(sim.fsee[f] & me.bit), known = (x, y) => !sim.town || !!(sim.town.expl[Math.max(0, Math.min(sim.TW - 1, y >> 6)) * sim.TW + Math.max(0, Math.min(sim.TW - 1, x >> 6))] & me.bit);
     function after() {
       const now = performance.now(), e = sim.ev, E = S.EV;
       for (let i = 0; i < e.length; i += 5) {
-        const w = e[i], x = e[i + 1] / SUB, y = e[i + 2] / SUB, own = e[i + 3] & 7, v = e[i + 4]; if (w !== E.SHOT && w !== E.DEATH && w !== E.CANNON && w !== E.ARROW && w !== E.HIT) continue; const s = y * SY - hAt(x, y) * SZ;
+        const w = e[i], x = e[i + 1] / SUB, y = e[i + 2] / SUB, own = e[i + 3] & 7, v = e[i + 4]; if (w >= 20) { news(w, x, y, v, now); continue; } if (w !== E.SHOT && w !== E.DEATH && w !== E.CANNON && w !== E.ARROW && w !== E.HIT) continue; const s = y * SY - hAt(x, y) * SZ;
         if (w === E.DEATH) { death(x, y, s, v >> 10, (v >> 8) & 3, v & 255, e[i + 3] >> 3, own, now); continue; } if (document.hidden) continue;
         const a = (v & 255) / 128 * Math.PI, c = Math.cos(a), n = Math.sin(a), far = v >> 8;
         if (w === E.SHOT) smoke(x + c * 29, s + n * 29 * SY - 22, c * 20 + 5, n * 9 - 2, now + Math.random() * 100, 32 + Math.random() * 20);
@@ -106,6 +112,10 @@
         else for (let k = 0; k < 4; k++) puff.push({ x: x + c * k * 26, y: s + n * k * 26 * SY - 3, vx: c * 14, vy: -8, t: now + 330 + k * 70, life: 1500, z: 24 + Math.random() * 16, r: lut.dust });
       }
       for (let i = 0; i < N; i++) { const dx = sim.x[i] - X0[i], dy = sim.y[i] - Y0[i], d = Math.abs(dx) + Math.abs(dy); if (d > 100 * SUB) { X0[i] = sim.x[i]; Y0[i] = sim.y[i]; } }
+    }
+    function news(w, x, y, v, now) {   // dust when something is built, smoke from the windows when it is stormed
+      const V = S.TOWN; if (document.hidden || !known(x, y)) return; const s = y * SY - hAt(x, y) * SZ, cloud = (n, r, z, life) => { for (let k = 0; k < n; k++) puff.push({ x: x + (Math.random() - 0.5) * r * 2, y: s + (Math.random() - 0.6) * r, vx: (Math.random() - 0.5) * 30, vy: -14 * Math.random(), t: now + Math.random() * 260, life: life + Math.random() * 900, z: z + Math.random() * z, r: lut.dust }); };
+      if (w === V.HAMMER) { if (Math.random() < 0.4) cloud(1, 6, 9, 500); } else if (w === V.BUILT) cloud(12, 60, 26, 1100); else if (w === V.RUIN) { cloud(46, 80, 44, 2600); for (let k = 0; k < 9; k++) decal(x + (Math.random() - 0.5) * 120, s + (Math.random() - 0.5) * 70, lut['rock/' + any(2)], 1.5 + Math.random() * 1.6, WHITE + 0.95); } else if (w === V.STORM) for (let k = 0; k < 2; k++) smoke(x + (Math.random() - 0.5) * 90, s - 14 - Math.random() * 30, 8, -12, now + Math.random() * 400, 24 + Math.random() * 16, 2400);
     }
     /* Somebody dies. how: 0 cut down in a fight, he drops where he stands; 1 shot, he is knocked over and blood goes out behind him;
      * 2 hit by a cannon, he is thrown and pieces fly. push: which way the blow went */
@@ -134,24 +144,56 @@
     function toScreen(x, y) { return [(x - cam.x) * cam.zoom + W / 2, (y * SY - hAt(x, y) * SZ - cam.y) * cam.zoom + H / 2]; }
     function bind(b) { gl.bindBuffer(gl.ARRAY_BUFFER, b); const f = (l, n, o) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, o * 4); gl.vertexAttribDivisor(l, 1); }; f(L.p, 2, 0); f(L.r, 4, 2); f(L.t, 4, 6); f(L.k, 2, 10); }
 
+    /* ---------- towns ---------- */
+    const style = n => D.NATIONS[n].key === 'iroquois' || D.NATIONS[n].key === 'aztec' ? 1 : 0, look = (t, b) => t.bkind[b] === D.MINE ? lut['mine/' + style(t.bnat[b]) + '/' + t.mineAt(b)] : lut['b/' + D.NATIONS[t.bnat[b]].key + '/' + t.bkind[b]];
+    function part(i, n) { buf[i * FLOATS + 3] += buf[i * FLOATS + 5] * (1 - n); const o = i * FLOATS, v0 = buf[o + 7], v1 = buf[o + 9]; buf[o + 5] *= n; buf[o + 7] = v0 + (v1 - v0) * (1 - n); }   // only the lower part of a picture
+    function village(x0, x1, y0, y1, m, add, now) {   // what lies flat goes first, buildings are sorted in with the people
+      const t = sim.town, near = (x, s) => x > x0 - 160 && x < x1 + 160 && s > y0 - 150 && s < y1 + 200, half = []; cut.length = 0;
+      t.deps.forEach((d, k) => { if (!known(d[1], d[2]) || t.lot[(d[2] >> 6) * sim.TW + (d[1] >> 6)]) return; const s = d[2] * SY - hAt(d[1], d[2]) * SZ; if (near(d[1], s)) put(buf, m++, d[1], s, lut['dep/' + d[0]], t.damt[k] ? 1 : 0.7, WHITE + 0.99); });
+      for (let b = 0; b < t.B; b++) {
+        if (!t.bown[b] || !known(t.bx[b], t.by[b])) continue; const x = t.bx[b], y = t.by[b], s = y * SY - hAt(x, y) * SZ; if (!near(x, s)) continue; const T = D.TOWN[t.bkind[b]], k = hue[t.bown[b] - 1];
+        if (b === me.plot) put(buf, m++, x, s, lut.ping, T.r * 2.5, GREEN + 0.95); if (T.key === 'farm') put(buf, m++, x, s, lut['field/' + style(t.bnat[b])], 1, WHITE + (t.bwork[b] ? 0.45 : 0.99)); put(buf, m++, x + T.r * 0.2, s, shadeR, T.r / 12, WHITE + 0.85);
+        if (t.bwork[b]) { put(buf, m++, x, s, lut['site/' + (T.half > 2 && T.key !== 'farm' ? 3 : 2)], 1, WHITE + 0.99); const all = D.scaled(T.work, sim.caps[t.bown[b] - 1]), done = 1 - t.bwork[b] / all; if (done > 0.04) { cut.push([x, s, look(t, b), Math.min(1, done), k]); } } else add(x, s, look(t, b), 1, k + 0.99);
+      }
+      for (const c of cut) { put(buf, m, c[0], c[1], c[2], 1, c[4] + 0.99); part(m++, c[3]); } return m;
+    }
+    const cut = []; let shadeR = 0;
+    function signs(x0, x1, y0, y1, m, u, now) {   // over the buildings: how whole they are, who is fighting for them, and the plan for a new one
+      const t = sim.town; for (let b = 0; b < t.B; b++) {
+        if (!t.bown[b] || !known(t.bx[b], t.by[b])) continue; const T = D.TOWN[t.bkind[b]], x = t.bx[b], s = t.by[b] * SY - hAt(x, t.by[b]) * SZ - T.r * 0.9 - 46; if (x < x0 || x > x1 || s < y0 - 60 || s > y1) continue; const all = D.scaled(T.work, sim.caps[t.bown[b] - 1]), hurt = t.bhp[b] < T.hp, w = 46 * u, h = 4.4 * u;
+        if (t.bwork[b] || hurt || b === me.plot || t.bfoe[b]) { const v = t.bwork[b] ? 1 - t.bwork[b] / all : t.bhp[b] / T.hp; bar(buf, m++, x - w / 2 - u, s - u, w + 2 * u, h + 2 * u, DARK + 0.8); bar(buf, m++, x - w / 2, s, w * v, h, (t.bwork[b] ? SKY : v > 0.6 ? GREEN : v > 0.3 ? YELLOW : RED) + 0.98); }
+        if (t.bfoe[b]) { const n = t.bin[b] + t.bfoe[b], v = t.bin[b] / n; bar(buf, m++, x - w / 2 - u, s + 7 * u, w + 2 * u, h + 2 * u, DARK + 0.8); bar(buf, m++, x - w / 2, s + 8 * u, w * v, h, hue[t.bown[b] - 1] + 0.98); if (now % 500 < 320) bar(buf, m++, x - w / 2 + w * v, s + 8 * u, w * (1 - v), h, WHITE + 0.98); }   // the fight inside: defenders in their color, attackers white
+      }
+      if (me.rally) { const [x, y] = me.rally; put(buf, m++, x, y * SY - hAt(x, y) * SZ, lut.ping, 40 * u + Math.sin(now / 200) * 4, SKY + 0.9); }
+      const p = me.plan; if (p) { const T = D.TOWN[p.kind], s = p.y * SY - hAt(p.x, p.y) * SZ, a = T.half * 32, c = p.ok ? GREEN : RED, key = p.kind === D.MINE ? 'mine/' + style(p.nation) + '/' + p.ore : 'b/' + D.NATIONS[p.nation].key + '/' + p.kind; if (T.key === 'farm') put(buf, m++, p.x, s, lut['field/' + style(p.nation)], 1, WHITE + 0.5); put(buf, m++, p.x, s, lut[key] || lut['site/2'], 1, hue[me.who] + 0.66); for (const [u0, v0, w, h] of [[-a, -a, a * 2, 3], [-a, a, a * 2, 3], [-a, -a, 3, a * 2], [a, -a, 3, a * 2]]) bar(buf, m++, p.x + u0, s + v0 * SY, w * (w > 3 ? 1 : u), h > 3 ? h * SY : h * u, c + 0.95); }
+      return m;
+    }
+    const fogData = () => { const T = sim.TW, d = new Uint8Array(T * T); for (let i = 0; i < d.length; i++) d[i] = sim.town.expl[i] & me.bit ? 255 : 0; return d; };
+    function fog(cw, ch) {
+      const at = Math.floor(sim.tick / 6) + me.bit * 1e7; if (!fogT || at !== fogAt) { fogAt = at; if (!fogT) { fogT = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, fogT); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); } gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fogT); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, sim.TW, sim.TW, 0, gl.RED, gl.UNSIGNED_BYTE, fogData()); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); }
+      for (const k of ['q', 'p', 'r', 't', 'k']) { gl.vertexAttribDivisor(L[k], 0); gl.disableVertexAttribArray(L[k]); } gl.useProgram(fprog); gl.uniform4f(Q.cam, cam.x, cam.y, cw, ch); gl.uniform1f(Q.size, sim.size); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, fogT); gl.uniform1i(Q.base, 0);
+      gl.bindBuffer(gl.ARRAY_BUFFER, gmesh[0]); gl.enableVertexAttribArray(Q.p); gl.vertexAttribPointer(Q.p, 3, gl.FLOAT, false, 0, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gmesh[1]); gl.drawElements(gl.TRIANGLES, gn, gl.UNSIGNED_SHORT, 0); gl.disableVertexAttribArray(Q.p);
+    }
+
     let last = 0; const MAX = 16384, keyS = new Float32Array(MAX), keyI = new Int32Array(MAX), order = new Int32Array(MAX), count = new Int32Array(4098), crowd = new Int32Array(128 * 128 + 1), rec = { x: new Float32Array(MAX), r: new Int32Array(MAX), z: new Float32Array(MAX), k: new Float32Array(MAX) };
     function draw(alpha) {
       if (!sim || lost || !gl) return; const t0 = performance.now(), now = t0, dt = Math.min(100, now - (last || now)); last = now; clampCam();
-      const z = cam.zoom, hw = W / 2 / z, hh = H / 2 / z, x0 = cam.x - hw - 70, x1 = cam.x + hw + 70, y0 = cam.y - hh - 20, y1 = cam.y + hh + 110, ACT = S.ACT, x = sim.x, y = sim.y, act = sim.act, hp = sim.hp, room = FLOATS * (N * 3 + trees.length * 2 + sim.F * 12 + falls.length * 2 + bits.length + 3200);
+      const z = cam.zoom, hw = W / 2 / z, hh = H / 2 / z, x0 = cam.x - hw - 70, x1 = cam.x + hw + 70, y0 = cam.y - hh - 20, y1 = cam.y + hh + 110, ACT = S.ACT, x = sim.x, y = sim.y, act = sim.act, hp = sim.hp, room = FLOATS * ((sim.town ? 900 : 0) + N * 3 + trees.length * 2 + sim.F * 12 + falls.length * 2 + bits.length + 3200);
       if (buf.length < room) buf = new Float32Array(room);
-      const TW = sim.TW, stamp = crowd[16384] = (crowd[16384] + 1) & 0x3fffffff; let n = 0, m = 0, men = 0; const shade = lut.shadow, add = (px, s, r, zz, k) => { if (n >= MAX - 2) return; rec.x[n] = px; keyS[n] = s; rec.r[n] = r; rec.z[n] = zz; rec.k[n] = k; n++; };
+      const TW = sim.TW, stamp = crowd[16384] = (crowd[16384] + 1) & 0x3fffffff; let n = 0, m = 0, men = 0; const shade = shadeR = lut.shadow, add = (px, s, r, zz, k) => { if (n >= MAX - 2) return; rec.x[n] = px; keyS[n] = s; rec.r[n] = r; rec.z[n] = zz; rec.k[n] = k; n++; };
       for (const f of me.picked) if (sim.fN[f] > 0 && sim.ford[f] === S.MOVE) { const dx = sim.fdx[f] / SUB, dy = sim.fdy[f] / SUB; put(buf, m++, dx, dy * SY - hAt(dx, dy) * SZ, lut.ping, 46, GREEN + 0.55); }
       for (let i = 0; i < N; i++) {
-        if (hp[i] <= 0) continue; const f = sim.frm[i], ty = sim.typ[i], T = TYPE[ty], ax = X0[i], ay = Y0[i], px = (ax + (x[i] - ax) * alpha) / SUB, wy = (ay + (y[i] - ay) * alpha) / SUB, a = act[i], horse = T.cls === 'horse', guns = T.cls === 'guns';
+        if (hp[i] <= 0 || sim.inb[i]) continue; const f = sim.frm[i], ty = sim.typ[i], T = TYPE[ty], ax = X0[i], ay = Y0[i], px = (ax + (x[i] - ax) * alpha) / SUB, wy = (ay + (y[i] - ay) * alpha) / SUB, a = act[i], horse = T.cls === 'horse', guns = T.cls === 'guns';
         if (a === ACT.WALK || a === ACT.RUN) phase[i] = (phase[i] + dt * (horse ? (a === ACT.RUN ? 0.0118 : 0.0085) : guns ? 0.0062 : a === ACT.RUN ? 0.0112 : 0.0076)) % 6; if (px < x0 || px > x1) continue;
         const s = wy * SY - hAt(px, wy) * SZ; if (s < y0 || s > y1 || unseen(f) && sim.woodAt(x[i], y[i])) continue;   // enemies nobody has spotted stay hidden in the woods
         { const c = (wy / 64 | 0) * TW + (px / 64 | 0); if (sim.wood[c]) crowd[c] = stamp; }
         const d = sim.dir[i], off = ((d - side[i] * 32 + 128) & 255) - 128; if (off > 21 || off < -21) side[i] = (d + 16 >> 5) & 7;
         let p = P.stand, k = 0; if (a === ACT.WALK) { p = P.walk; k = phase[i] | 0; } else if (a === ACT.RUN) { p = P.run; k = phase[i] | 0; } else if (a === ACT.AIM) p = P.aim; else if (a === ACT.FIRE) p = P.fire; else if (a === ACT.LOAD) { p = P.load; const q = T.shot === 2 ? 7 - Math.min(7, sim.rel[i] * 8 / T.reload | 0) : (sim.rel[i] >> 2) & 7; k = q < 3 ? q : q < 5 ? 2 : q < 7 ? 1 : 0; } else if (a === ACT.FIGHT) { p = P.fight; k = (now / 200 + i * 0.7) % 3 < 1 ? 1 : 0; }
         if (p === P.stand && T.role > 1) k = (now / (T.role === 3 ? 150 : 170) + i) % 6 | 0;
-        const picked = me.picked.has(f); if (picked) put(buf, m++, px, s + 0.5, lut.ring, guns ? 2.6 : horse ? 1.7 : 1, GREEN + 0.95); put(buf, m++, px, s, shade, guns ? 2.4 : horse ? 1.7 : 1, WHITE + 0.9); add(px, s, pic(ty, p, k, side[i]), 1, hue[sim.own[i]] + 0.99); men++;
+        const picked = me.picked.has(f) || me.folk.has(i); if (picked) put(buf, m++, px, s + 0.5, lut.ring, guns ? 2.6 : horse ? 1.7 : 1, GREEN + 0.95); put(buf, m++, px, s, shade, guns ? 2.4 : horse ? 1.7 : 1, WHITE + 0.9); add(px, s, pic(ty, p, k, side[i]), 1, hue[sim.own[i]] + 0.99); men++;
       }
-      for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; if (z > 0.16) put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
+      if (sim.town) m = village(x0, x1, y0, y1, m, add, now);
+      for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1 && known(t.x, t.y)) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; if (z > 0.16) put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
       for (let i = falls.length - 1; i >= 0; i--) {   // falling, then the blood spreads, then both stay where they are
         const f = falls[i], u = (now - f.t) / f.d, v = (now - f.t - f.d) / 900, dead = pic(f.kind, P.dead, (f.x | 0) % 2, f.side); if (v >= 1) { decal(f.ex, f.es, f.r, f.z, WHITE + 0.92); decal(f.ex, f.es, dead, 1, hue[f.own] + 0.96); falls.splice(i, 1); continue; } if (f.ex < x0 || f.ex > x1 || f.es < y0 || f.es > y1) continue;
         if (u >= 1) { put(buf, m++, f.ex, f.es, f.r, f.z * (0.35 + 0.65 * Math.sqrt(v)), WHITE + 0.92); add(f.ex, f.es - 3, dead, 1, hue[f.own] + 0.99); continue; } const q = 1 - (1 - u) * (1 - u), px = f.x + (f.ex - f.x) * q, ps = f.s + (f.es - f.s) * q; put(buf, m++, px, ps, shade, 1, WHITE + 0.7); add(px, ps, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); if (f.up) keyS[n - 1] = ps - f.up * 4 * u * (1 - u);
@@ -166,38 +208,51 @@
       }
       /* over everything: how many are left (bar) and how steady they are (its color), then the marks of orders just given */
       const u = Math.max(0.8, 1 / z); for (let f = 0; f < sim.F; f++) {
-        if (!sim.fN[f] || unseen(f) || sim.fst[f] === 0) continue; const mine = sim.fown[f] === me.who, on = me.picked.has(f); if (!on && !(mine || me.who < 0) && sim.fst[f] !== 2) continue; const bx = sim.fx[f] / SUB, by = sim.fy[f] / SUB; if (bx < x0 || bx > x1) continue; const s = by * SY - hAt(bx, by) * SZ - (TYPE[sim.ftyp[f]].cls === 'foot' ? 66 : 62); if (s < y0 - 60 || s > y1) continue;
+        if (!sim.fN[f] || !sim.fO[f] || unseen(f) || sim.fst[f] === 0 || TYPE[sim.ftyp[f]].cls === 'folk') continue; const mine = sim.fown[f] === me.who, on = me.picked.has(f); if (!on && !(mine || me.who < 0) && sim.fst[f] !== 2) continue; const bx = sim.fx[f] / SUB, by = sim.fy[f] / SUB; if (bx < x0 || bx > x1) continue; const s = by * SY - hAt(bx, by) * SZ - (TYPE[sim.ftyp[f]].cls === 'foot' ? 66 : 62); if (s < y0 - 60 || s > y1) continue;
         const w = 34 * u, h = 3.6 * u, full = Math.min(1, sim.fN[f] / sim.fn0[f]), v = sim.fmor[f], c = sim.fst[f] === 2 ? WHITE : v > 640 ? GREEN : v > 380 ? YELLOW : RED, dim = on ? 0.98 : 0.72; if (sim.fst[f] === 2 && now % 700 < 260) continue;
         bar(buf, m++, bx - w / 2 - u, s - u, w + 2 * u, h + 2 * u, DARK + dim * 0.8); bar(buf, m++, bx - w / 2, s, w * full, h, c + dim);
       }
+      if (sim.town) m = signs(x0, x1, y0, y1, m, u, now);
       if (me.guide) { const [gx, gy, ga] = me.guide; for (let k = 0; k < 7; k++) { const x = gx + Math.cos(ga) * k * 24, y = gy + Math.sin(ga) * k * 24; put(buf, m++, x, y * SY - hAt(x, y) * SZ, lut.ping, (k ? 15 - k : 40) * u, GREEN + 0.95); } }
       for (let i = marks.length - 1; i >= 0; i--) { const q = marks[i], a = (now - q.t) / 650; if (a > 1) { marks.splice(i, 1); continue; } const c = q.kind === 'attack' ? RED : q.kind === 'look' ? SKY : GREEN; for (const b of [a, a - 0.25]) if (b > 0) put(buf, m++, q.x, q.s, lut.ping, (92 - 66 * b) * u, c + (1 - b) * 0.95); }
 
-      gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0.07, 0.1, 0.07, 1); gl.clear(gl.COLOR_BUFFER_BIT); const cw = 2 * z / W, ch = 2 * z / H;
+      gl.viewport(0, 0, canvas.width, canvas.height); gl.clearColor(0.055, 0.075, 0.05, 1); gl.clear(gl.COLOR_BUFFER_BIT); const cw = 2 * z / W, ch = 2 * z / H;
       gl.disable(gl.BLEND); gl.useProgram(gprog); gl.uniform4f(G.cam, cam.x, cam.y, cw, ch); gl.uniform1f(G.size, sim.size); gl.uniform1f(G.time, now / 1000 % 3600); gl.uniform1f(G.wet, sim.coast ? 2 : sim.wet); [[baseT, 0, G.base], [detT, 1, G.det], [rivT, 2, G.riv]].forEach(([t, i, l]) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(l, i); });
       for (const k of ['q', 'p', 'r', 't', 'k']) if (L[k] !== G.p) gl.disableVertexAttribArray(L[k]); gl.bindBuffer(gl.ARRAY_BUFFER, gmesh[0]); gl.enableVertexAttribArray(G.p); gl.vertexAttribPointer(G.p, 3, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(G.p, 0); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, gmesh[1]); gl.drawElements(gl.TRIANGLES, gn, gl.UNSIGNED_SHORT, 0);
       gl.enable(gl.BLEND); gl.useProgram(prog); gl.uniform4f(L.cam, cam.x, cam.y, cw, ch); gl.uniform3fv(L.tint, tints); gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D_ARRAY, picT); gl.uniform1i(L.pic, 3); gl.bindBuffer(gl.ARRAY_BUFFER, quad); gl.enableVertexAttribArray(L.q); gl.vertexAttribPointer(L.q, 2, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(L.q, 0);
       sendMarks(); bind(still); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, tufts + downN); gl.bindBuffer(gl.ARRAY_BUFFER, dyn); gl.bufferData(gl.ARRAY_BUFFER, buf.subarray(0, m * FLOATS), gl.STREAM_DRAW); bind(dyn); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m);
+      if (sim.town && me.bit !== 255) fog(cw, ch);
       stats.drawn = men; stats.smoke = seen; stats.level = level; stats.cpu += (performance.now() - t0 - stats.cpu) * 0.05;
     }
     const tints = new Float32Array(42); [...COLORS, ...EXTRA].forEach((c, i) => tints.set(rgb(c), i * 3));
 
+    let veil = null;
     function minimap(cv) {   // small map: land once, then a dot for every formation in sight
       const g = cv.getContext('2d'), w = cv.width, h = cv.height, k = w / sim.size; if (!map) {
         map = document.createElement('canvas'); map.width = w; map.height = h; const im = document.createElement('canvas'); im.width = im.height = gdata.canvas.width; const c = im.getContext('2d'), d = new ImageData(new Uint8ClampedArray(gdata.image.data), im.width, im.height); const sea = sim.coast ? gdata.river.data : null; for (let i = 3; i < d.data.length; i += 4) { d.data[i] = 255; if (sea && sea[i - 3] > 127) { const k = Math.min(1, (sea[i - 3] - 127) / 90); d.data[i - 3] = 74 - 50 * k; d.data[i - 2] = 122 - 60 * k; d.data[i - 1] = 128 - 42 * k; } } c.putImageData(d, 0, 0);
         const q = map.getContext('2d'); q.drawImage(im, 0, 0, w, h); q.fillStyle = 'rgba(30,48,26,.8)'; for (const t of trees) q.fillRect(t.x * k, t.y * k, 1.5, 1.5);
         if (sim.wet) { q.strokeStyle = '#3f6f80'; q.lineWidth = 116 * k; q.beginPath(); for (let v = 0; v <= sim.size / 32; v++) { const u = sim.riv[v] * k, t = v * 32 * k; if (sim.tall) q.lineTo(u, t); else q.lineTo(t, u); } q.stroke(); for (const c of sim.cross) { q.fillStyle = c.bridge ? '#b58d5c' : '#a8a27c'; const a = 150 * k, b = c.half * 2 * k; if (sim.tall) q.fillRect(c.u * k - a / 2, c.v * k - b / 2, a, b); else q.fillRect(c.v * k - b / 2, c.u * k - a / 2, b, a); } }
       }
-      g.drawImage(map, 0, 0); const r = Math.max(2, w / 66); for (let f = 0; f < sim.F; f++) if (sim.fN[f] && !unseen(f)) { const a = sim.fx[f] / SUB * k, b = sim.fy[f] / SUB * k; if (me.picked.has(f)) { g.fillStyle = '#fff'; g.fillRect(a - r - 1.5, b - r - 1.5, r * 2 + 3, r * 2 + 3); } g.fillStyle = COLORS[sim.opt.players[sim.fown[f]].color]; g.fillRect(a - r, b - r, r * 2, r * 2); }
+      g.drawImage(map, 0, 0); const r = Math.max(2, w / 66); if (sim.town) {
+        const t = sim.town; t.deps.forEach((d, i) => { if (!known(d[1], d[2])) return; g.fillStyle = ['', '', '#e6e0d0', '#ffd24a', '#d0724a', '#1d1c1e'][d[0]]; g.beginPath(); g.arc(d[1] * k, d[2] * k, r * 0.8, 0, 7); g.fill(); }); for (let b = 0; b < t.B; b++) if (t.bown[b] && known(t.bx[b], t.by[b])) { const a = D.TOWN[t.bkind[b]].half * 32 * k; g.fillStyle = '#14180f'; g.fillRect(t.bx[b] * k - a - 1, t.by[b] * k - a - 1, a * 2 + 2, a * 2 + 2); g.fillStyle = COLORS[sim.opt.players[t.bown[b] - 1].color]; g.fillRect(t.bx[b] * k - a, t.by[b] * k - a, a * 2, a * 2); }
+        if (me.bit !== 255) { const T = sim.TW; if (!veil) { veil = document.createElement('canvas'); veil.width = veil.height = T; } if (veil.width !== T) veil.width = veil.height = T; const c = veil.getContext('2d'), im = c.createImageData(T, T); for (let i = 0; i < T * T; i++) { im.data[i * 4] = 14; im.data[i * 4 + 1] = 19; im.data[i * 4 + 2] = 12; im.data[i * 4 + 3] = t.expl[i] & me.bit ? 0 : 255; } c.putImageData(im, 0, 0); g.drawImage(veil, 0, 0, w, h); }
+      }
+      for (let f = 0; f < sim.F; f++) if (sim.fO[f] && !unseen(f) && TYPE[sim.ftyp[f]].cls !== 'folk') { const a = sim.fx[f] / SUB * k, b = sim.fy[f] / SUB * k; if (me.picked.has(f)) { g.fillStyle = '#fff'; g.fillRect(a - r - 1.5, b - r - 1.5, r * 2 + 3, r * 2 + 3); } g.fillStyle = COLORS[sim.opt.players[sim.fown[f]].color]; g.fillRect(a - r, b - r, r * 2, r * 2); }
       g.strokeStyle = 'rgba(255,248,220,.95)'; g.lineWidth = Math.max(1, w / 130); g.strokeRect((cam.x - W / 2 / cam.zoom) * k, (cam.y - H / 2 / cam.zoom) / SY * k, W / cam.zoom * k, H / cam.zoom / SY * k);
     }
     function setLevel(n) { level = Math.max(0, Math.min(LEVELS.length - 1, n)); downN = Math.min(downN, LEVELS[level].down); downAt %= LEVELS[level].down; freshA = 0; freshN = LEVELS[level].down; size(W, H); }
+    function icon(nation, kind, color, px, list) {   // a building for the menus
+      const s = need(townOf(list || [nation])), n = D.NATIONS[nation].key, a = s.at[kind === D.MINE ? 'mine/' + style(nation) + '/3' : 'b/' + n + '/' + kind]; return stamp(s, a, color, px / Math.max(a.lw * 0.72, a.lh));
+    }
     function portrait(t, color, px) {   // a soldier for the menus, on a small canvas of his own
-      const T = TYPE[t], s = need(T.nation), a = s.at[T.look + '/stand/0/1'], c = document.createElement('canvas'), z = px / 46; c.width = Math.ceil(a.lw * z); c.height = Math.ceil(a.lh * z); const g = c.getContext('2d'); g.drawImage(s.canvas, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
+      const T = TYPE[t], s = need(T.nation), a = s.at[T.look + '/stand/0/1']; return stamp(s, a, color, px / 46);
+    }
+    function stamp(s, a, color, z) {
+      const c = document.createElement('canvas'); c.width = Math.ceil(a.lw * z); c.height = Math.ceil(a.lh * z); const g = c.getContext('2d'); g.drawImage(s.canvas, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data, q = rgb(COLORS[color]); for (let i = 0; i < d.length; i += 4) { const m = Math.max(0, Math.min(d[i], d[i + 2]) - d[i + 1]); d[i] += -m + m * q[0] * 1.12; d[i + 1] += m * q[1] * 1.12; d[i + 2] += -m + m * q[2] * 1.12; } g.putImageData(im, 0, 0); return c;
     }
     boot();
-    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, ahead, portrait, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
+    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, ahead, portrait, icon, townOf, known, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
   }
   root.FSView = { create, COLORS, NAMES };
 })(typeof self !== 'undefined' ? self : this);

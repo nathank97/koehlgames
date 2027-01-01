@@ -14,6 +14,7 @@
 
   function create({ view, at, field, send, menu }) {
     let sim = null, who = -1, pc = false, groups = {}, chips = [], drawnT = 0, mapT = 0, aimed = null, tipT = 0, live = false; const sel = view.me.picked, cam = view.cam, held = new Set();
+    const town = root.FSTownHud.create({ view, send: l => { if (live) send(l); }, log: (...a) => log(...a), tip: (...a) => tip(...a), sel, fresh: () => fresh(), size: () => [W, H], under: (...a) => under(...a), pc: () => pc }); let build = false, raid = 0;   // the controls for Build-up
     let W = 1, H = 1, glide = null; const mouse = { x: -1, y: -1, over: false };
 
     /* ---------- buttons ---------- */
@@ -24,42 +25,50 @@
     ], btn = {};
     $('#hMenu').innerHTML = ICON.menu; $('#hMenu').onclick = () => menu();
     for (const [kind, l] of acts) { const box = kind === 'set' ? document.createElement('div') : null; if (box) box.className = 'set'; for (const [id, label, key, fn] of l) { const b = document.createElement('button'); b.className = 'act' + (id === 'charge' ? ' hot' : ''); b.innerHTML = ICON[id] + `<span>${label}</span><kbd>${key}</kbd>`; b.onclick = fn; btn[id] = b; (box || $('#hActs')).append(b); } if (box) $('#hActs').append(box); }
-    const mine = () => { const l = []; if (sim && who >= 0) for (let f = sim.base[who]; f < sim.base[who + 1]; f++) if (sim.fN[f] > 0) l.push(f); return l; }, ready = f => sim.fst[f] === 1;
+    const mine = () => { const l = []; if (sim && who >= 0) for (let f = sim.base[who] + sim.first; f < sim.base[who + 1]; f++) if (sim.fN[f] > 0) l.push(f); return l; }, ready = f => sim.fst[f] === 1;
     function give(what, ...more) { const l = [...sel].filter(ready); if (l.length && live) send([[who, what, l, ...more]]); if (what === S.SHAPE || what === S.STANCE) { shown = { what, v: more[0], t: performance.now() }; } fresh(); }
     let shown = null;   // lights up a button the moment it is pressed, before the order has gone around
-    function all() { sel.clear(); for (const f of mine()) if (ready(f)) sel.add(f); fresh(); }
-    function pick(list, add) { if (!add) sel.clear(); for (const f of list) sel.add(f); fresh(); }
+    function all() { sel.clear(); for (const f of mine()) if (ready(f)) sel.add(f); town.picked(); fresh(); }
+    function pick(list, add) { if (!add) sel.clear(); for (const f of list) sel.add(f); town.picked(); fresh(); }
+    Object.assign(town.hooks, { all, any: () => mine().some(ready), home: () => home(), look: (x, y) => { glide = { x, y: level(x, y) }; }, ping: (x, y) => view.mark(x, y, 'attack'), label: o => armies[o] ? armies[o].name.textContent : '' });
 
     function fresh() {
-      if (!sim) return; for (const f of sel) if (!sim.fN[f] || sim.fown[f] !== who) sel.delete(f); const l = [...sel].filter(ready), any = l.length > 0, same = (A, v) => any && l.every(f => A[f] === v);
-      for (const id in btn) btn[id].parentNode.className === 'set' ? btn[id].parentNode.hidden = !any : btn[id].hidden = id === 'all' ? any && !pc : !any;
+      if (!sim) return; if (build) { const s = chipList().map(f => f + '.' + sim.ftyp[f]).join(); if (s !== chipSig) makeChips(); } for (const f of sel) if (!sim.fN[f] || sim.fown[f] !== who) sel.delete(f); const l = [...sel].filter(ready), any = l.length > 0, same = (A, v) => any && l.every(f => A[f] === v);
+      for (const id in btn) btn[id].parentNode.className === 'set' ? btn[id].parentNode.hidden = !any : btn[id].hidden = id === 'all' ? build || any && !pc : !any;
       const sh = shown && performance.now() - shown.t < 500 ? shown : null; ['line', 'column', 'square'].forEach((k, i) => btn[k].setAttribute('aria-pressed', String(sh && sh.what === S.SHAPE ? sh.v === i : same(sim.fshape, i)))); ['hold', 'defend', 'chase'].forEach((k, i) => btn[k].setAttribute('aria-pressed', String(sh && sh.what === S.STANCE ? sh.v === i : same(sim.fstance, i))));
       btn.square.disabled = !l.some(f => TYPE[sim.ftyp[f]].cls === 'foot'); btn.column.disabled = btn.line.disabled = !l.some(f => TYPE[sim.ftyp[f]].cls !== 'guns'); btn.refill.disabled = !l.some(f => sim.fN[f] < sim.fn0[f]);
-      const t = $('#hSel'); t.hidden = !any; if (any) { const n = l.reduce((s, f) => s + sim.fN[f], 0), v = Math.min(...l.map(f => sim.fmor[f])), hid = l.every(f => sim.fsee[f] !== 255 && !(sim.fsee[f] & ~(1 << sim.team[who]))); t.replaceChildren(l.length === 1 ? TYPE[sim.ftyp[l[0]]].name : l.length + ' formations', Object.assign(document.createElement('span'), { textContent: '  ' + (l.length === 1 ? `${n} of ${sim.fn0[l[0]]}` : n + ' soldiers') + ', ' + (sim.floose[l[0]] && l.length === 1 ? 'scattered' : STEADY(v)) + (hid ? ', hidden' : '') })); }
+      const t = $('#hSel'); t.hidden = !any; if (any) { const n = l.reduce((s, f) => s + sim.fN[f], 0), v = Math.min(...l.map(f => sim.fmor[f])), hid = l.every(f => sim.fsee[f] !== 255 && !(sim.fsee[f] & ~(1 << sim.team[who]))); t.replaceChildren(l.length === 1 ? TYPE[sim.ftyp[l[0]]].name : l.length + ' formations', Object.assign(document.createElement('span'), { textContent: '  ' + (l.length === 1 ? `${n} of ${sim.fn0[l[0]]}` : n + ' soldiers') + ', ' + (build && l.length === 1 && sim.town.fneed[l[0]] ? 'training' : build && l.length === 1 && sim.fin[l[0]] && !sim.fO[l[0]] ? 'inside a building' : sim.floose[l[0]] && l.length === 1 ? 'scattered' : STEADY(v)) + (hid ? ', hidden' : '') })); }
       for (const c of chips) { const f = c.f, n = sim.fN[f]; c.el.className = 'chip' + (n ? '' : ' gone') + (sim.fst[f] === 2 ? ' run' : ''); c.el.setAttribute('aria-pressed', String(sel.has(f))); c.n.textContent = sim.fst[f] === 2 ? 'runs' : n; const v = sim.fmor[f]; c.bar.style.width = Math.min(100, n / sim.fn0[f] * 100) + '%'; c.bar.style.background = v > 640 ? 'var(--good)' : v > 380 ? 'var(--warn)' : 'var(--bad)'; let g = ''; for (const k in groups) if (groups[k].includes(f)) g += k; c.g.textContent = g; }
-      for (const a of armies) { a.el.className = 'army' + (sim.out[a.o] ? ' out' : '') + (a.o === who ? ' me' : ''); a.bar.style.width = Math.round(Math.min(1, sim.left[a.o] / sim.start[a.o]) * 100) + '%'; }
+      for (const a of armies) { a.el.className = 'army' + (sim.out[a.o] ? ' out' : '') + (a.o === who ? ' me' : '') + (build && who >= 0 && sim.team[a.o] !== sim.team[who] ? ' plain' : ''); a.bar.style.width = Math.round(Math.min(1, (build ? sim.town.pop[a.o] : sim.left[a.o]) / sim.start[a.o]) * 100) + '%'; }
+      if (build) { town.refresh(); if (performance.now() - raid > 1000) { raid = performance.now(); town.alarm(); } }
     }
     let armies = [];
     function names(list) { for (const a of armies) a.name.textContent = list[a.o] || ''; }
 
-    const cards = () => $('#hForms').classList.toggle('many', chips.length * (pc ? 46 : 38) > W - (pc ? 275 : 190));   // too many to fit side by side: smaller ones, in rows
-    function battle(s, seat, isPc, label) {
-      sim = s; who = seat; pc = isPc; live = true; sel.clear(); groups = {}; view.me.who = who; view.me.bit = who >= 0 ? 1 << s.team[who] : 255; $('#hLog').replaceChildren(); shown = null;
-      const order = { foot: 0, guns: 1, horse: 2 }; chips = mine().sort((a, b) => order[TYPE[s.ftyp[a]].cls] - order[TYPE[s.ftyp[b]].cls] || s.ftyp[a] - s.ftyp[b] || a - b).map(f => {
+    const cards = () => $('#hForms').classList.toggle('many', chips.length * (build ? pc ? 54 : 42 : pc ? 46 : 38) > W - (pc ? 275 : 190));   // too many to fit side by side: smaller ones, in rows
+    /* a card for every formation. In Build-up they come and go */
+    let chipSig = ''; const chipList = () => { const l = []; if (sim && who >= 0) for (let f = sim.base[who] + sim.first; f < sim.base[who + 1]; f++) if (sim.fN[f] > 0 || build && sim.town.fneed[f]) l.push(f); return l; };
+    function makeChips() {
+      const s = sim, order = { foot: 0, guns: 1, horse: 2 }, l = chipList(); chipSig = l.map(f => f + '.' + s.ftyp[f]).join(); chips = l.sort((a, b) => order[TYPE[s.ftyp[a]].cls] - order[TYPE[s.ftyp[b]].cls] || s.ftyp[a] - s.ftyp[b] || a - b).map(f => {
         const el = document.createElement('button'), c = view.portrait(s.ftyp[f], s.opt.players[who].color, pc ? 80 : 68), n = document.createElement('b'), bar = document.createElement('i'), g = document.createElement('em'); el.append(c, n, bar, g); el.title = TYPE[s.ftyp[f]].name; el.setAttribute('aria-label', TYPE[s.ftyp[f]].name);
         el.onclick = e => { if (sel.size === 1 && sel.has(f)) look(f); else if (e.shiftKey && sel.has(f)) { sel.delete(f); fresh(); } else pick([f], e.shiftKey); }; return { f, el, n, bar, g };
       }); $('#hForms').replaceChildren(...chips.map(c => c.el)); cards();
-      armies = s.opt.players.map((p, o) => { const el = document.createElement('div'), i = document.createElement('i'), name = document.createElement('span'), u = document.createElement('u'), bar = document.createElement('s'); i.style.background = root.FSView.COLORS[p.color]; u.append(bar); el.append(i, name, u); return { o, el, name, bar }; }); $('#hArmies').replaceChildren(...armies.map(a => a.el)); names(label);
-      home(); fresh();
     }
-    function home() { const o = who >= 0 ? who : 0; cam.x = sim.hx[o] / SUB; cam.y = sim.hy[o] / SUB * view.SY; cam.zoom = Math.max(pc ? 0.6 : 0.46, Math.min(pc ? 1 : 0.7, H / 700)); const m = sim.size / 2; cam.x += (m - cam.x) * 0.14; cam.y += (m * view.SY - cam.y) * 0.14; }
-    function look(f) { glide = { x: sim.fx[f] / SUB, y: sim.fy[f] / SUB * view.SY }; }
+    function battle(s, seat, isPc, label) {
+      sim = s; who = seat; pc = isPc; live = true; build = !!s.town; $('#hud').classList.toggle('build', build); sel.clear(); groups = {}; view.me.who = who; view.me.bit = who >= 0 ? 1 << s.team[who] : 255; $('#hLog').replaceChildren(); shown = null;
+      makeChips();
+      armies = s.opt.players.map((p, o) => { const el = document.createElement('div'), i = document.createElement('i'), name = document.createElement('span'), u = document.createElement('u'), bar = document.createElement('s'); i.style.background = root.FSView.COLORS[p.color]; u.append(bar); el.append(i, name, u); return { o, el, name, bar }; }); $('#hArmies').replaceChildren(...armies.map(a => a.el)); names(label);
+      town.begin(s, who); home(); fresh();
+    }
+    function home() { const o = who >= 0 ? who : 0; cam.x = sim.hx[o] / SUB; cam.y = sim.hy[o] / SUB * view.SY; cam.zoom = Math.max(pc ? 0.6 : 0.46, Math.min(pc ? 1 : 0.7, H / 700)); const m = sim.size / 2; cam.y = level(sim.hx[o] / SUB, sim.hy[o] / SUB); cam.x += (m - cam.x) * 0.14; cam.y += (m * view.SY - cam.y) * 0.14; }
+    const level = (x, y) => cam.y + (view.toScreen(x, y)[1] - H / 2) / cam.zoom;   // hills lift what stands on them: where the camera must be to have this spot in the middle
+    function look(f) { const x = sim.fx[f] / SUB, y = sim.fy[f] / SUB; glide = { x, y: level(x, y) }; }
     function log(text, kind) { const p = document.createElement('p'); p.textContent = text; if (kind) p.className = kind; $('#hLog').append(p); while ($('#hLog').children.length > 4) $('#hLog').firstChild.remove(); setTimeout(() => p.remove(), 5200); }
     function tip(text, ms) { const t = $('#hTip'); t.textContent = text || ''; t.hidden = !text; clearTimeout(tipT); if (text && ms) tipT = setTimeout(() => { t.hidden = true; }, ms); }
 
     /* news from the battle */
     function events(label) {
-      const e = sim.ev, E = S.EV; for (let i = 0; i < e.length; i += 5) { const f = e[i + 4]; if (e[i] === E.ROUT && e[i + 3] === who && !sim.out[who]) log(`Your ${TYPE[sim.ftyp[f]].name.toLowerCase()} broke and ran`, 'bad'); else if (e[i] === E.RALLY && e[i + 3] === who) log(`Your ${TYPE[sim.ftyp[f]].name.toLowerCase()} rallied`, 'good'); else if (e[i] === E.OUT) log(e[i + 3] === who ? 'Your army is beaten' : `${label[e[i + 3]]} is beaten`, e[i + 3] === who ? 'bad' : who >= 0 && sim.team[e[i + 3]] === sim.team[who] ? 'bad' : 'good'); }
+      const e = sim.ev, E = S.EV; for (let i = 0; i < e.length; i += 5) { const f = e[i + 4]; if (e[i] >= 20) { if (build) town.news(e, i, label); continue; } if (e[i] === E.ROUT && e[i + 3] === who && !sim.out[who]) log(`Your ${TYPE[sim.ftyp[f]].name.toLowerCase()} broke and ran`, 'bad'); else if (e[i] === E.RALLY && e[i + 3] === who) log(`Your ${TYPE[sim.ftyp[f]].name.toLowerCase()} rallied`, 'good'); else if (e[i] === E.OUT) log(e[i + 3] === who ? build ? 'Your town has fallen' : 'Your army is beaten' : `${label[e[i + 3]]} is beaten`, e[i + 3] === who ? 'bad' : who >= 0 && sim.team[e[i + 3]] === sim.team[who] ? 'bad' : 'good'); }
     }
 
     /* ---------- finding what is under a finger or the mouse ---------- */
@@ -93,11 +102,11 @@
     });
     field.addEventListener('pointermove', e => {
       const p = at(e); if (e.pointerType === 'mouse') {
-        mouse.x = p.x; mouse.y = p.y; mouse.over = true; if (!drag) return; if (Math.hypot(p.x - drag.a.x, p.y - drag.a.y) > 6) drag.moved = true;
-        if (drag.b === 1) slide(p.x - drag.p.x, p.y - drag.p.y); else if (drag.b === 0 && drag.moved) paintBox(drag.a, p); else if (drag.b === 2 && drag.moved && sel.size) { const [x, y] = view.toField(drag.a.x, drag.a.y); view.me.guide = [x, y, compass(drag.a, p)]; } drag.p = p; return;
+        mouse.x = p.x; mouse.y = p.y; mouse.over = true; if (build && town.planning) town.hover(p); if (!drag) return; if (Math.hypot(p.x - drag.a.x, p.y - drag.a.y) > 6) drag.moved = true;
+        if (drag.b === 1) slide(p.x - drag.p.x, p.y - drag.p.y); else if (drag.b === 0 && drag.moved && !(build && town.planning)) paintBox(drag.a, p); else if (drag.b === 2 && drag.moved && sel.size) { const [x, y] = view.toField(drag.a.x, drag.a.y); view.me.guide = [x, y, compass(drag.a, p)]; } drag.p = p; return;
       }
       if (!hands.has(e.pointerId)) return; const o = hands.get(e.pointerId); hands.set(e.pointerId, p);
-      if (hands.size === 1 && touch) { if (Math.hypot(p.x - touch.a.x, p.y - touch.a.y) > 11) touch.moved = true; touch.p = p; if (touch.aim) { if (touch.moved) { touch.face = compass(touch.a, p); view.me.guide[2] = touch.face; } } else if (touch.moved) { clearTimeout(touch.timer); if (who >= 0) paintBox(touch.a, p); else slide(p.x - o.x, p.y - o.y); } }
+      if (hands.size === 1 && touch) { if (Math.hypot(p.x - touch.a.x, p.y - touch.a.y) > 11) touch.moved = true; touch.p = p; if (touch.aim) { if (touch.moved) { touch.face = compass(touch.a, p); view.me.guide[2] = touch.face; } } else if (touch.moved) { clearTimeout(touch.timer); if (build && town.planning) town.hover(p); else if (who >= 0) paintBox(touch.a, p); else slide(p.x - o.x, p.y - o.y); } }
       else if (hands.size === 2) { slide((p.x - o.x) / 2, (p.y - o.y) / 2); const l = [...hands.values()], d = Math.hypot(l[0].x - l[1].x, l[0].y - l[1].y); if (pinch) zoomBy(d / pinch, (l[0].x + l[1].x) / 2, (l[0].y + l[1].y) / 2); pinch = d; hush = performance.now(); }
     });
     let lastTap = { t: 0, f: -1 };
@@ -106,10 +115,10 @@
     };
     field.addEventListener('pointerup', e => {
       const p = at(e); if (e.pointerType === 'mouse') {
-        const d = drag; drop(); if (!d) return; if (d.b === 0) { if (d.moved) { const l = boxed(d.a, p); if (l.length || !d.shift) pick(l, d.shift); } else { const f = tap(p, d.shift, 20); if (f < 0 && !d.shift) { sel.clear(); fresh(); } } } else if (d.b === 2) orderAt(d.a, d.moved && sel.size ? byte(compass(d.a, p)) : undefined, d.charge, 22); return;
+        const d = drag; drop(); if (!d) return; if (d.b === 0) { if (d.moved && !(build && town.planning)) { const l = boxed(d.a, p); if (build && !l.length && town.box(d.a, p)) return; if (l.length || !d.shift) pick(l, d.shift); } else { if (build && town.tap(p, 20, d.shift)) return; const f = tap(p, d.shift, 20); if (f < 0 && !d.shift) { sel.clear(); fresh(); } } } else if (d.b === 2) { if (build && town.command(d.a, d.moved)) return; orderAt(d.a, d.moved && sel.size ? byte(compass(d.a, p)) : undefined, d.charge, 22); } return;
       }
-      if (!hands.delete(e.pointerId)) return; const t = touch; if (hands.size) { pinch = 0; return; } drop(); if (!t || performance.now() - hush < 220) return;
-      if (t.aim) orderAt(t.a, t.face === null || t.face === undefined ? undefined : byte(t.face), false, 34); else if (t.moved) { const l = boxed(t.a, p); if (l.length) pick(l); else if (Math.hypot(p.x - t.a.x, p.y - t.a.y) > 40 && !sel.size) tip('Drag a box around your men. Move the view with two fingers.', 3500); }
+      if (!hands.delete(e.pointerId)) return; const t = touch; if (hands.size) { pinch = 0; return; } drop(); if (!t || performance.now() - hush < 220) return; if (build && town.planning) { town.hover(p); return; } if (build && !t.aim && !t.moved && town.tap(p, 34)) return;
+      if (t.aim) orderAt(t.a, t.face === null || t.face === undefined ? undefined : byte(t.face), false, 34); else if (t.moved) { const l = boxed(t.a, p); if (l.length) pick(l); else if (build && town.box(t.a, p)) { } else if (Math.hypot(p.x - t.a.x, p.y - t.a.y) > 40 && !sel.size) tip('Drag a box around your men. Move the view with two fingers.', 3500); }
       else { const f = under(p.x, p.y, 34); if (f >= 0 && sim.fown[f] === who && ready(f)) tap(p, false, 34); else if (sel.size) orderAt(p, undefined, false, 34); else if (who >= 0) tip('Tap one of your formations first, or drag a box around several.', 3000); }
     });
     field.addEventListener('pointercancel', e => { hands.delete(e.pointerId); drop(); }); field.addEventListener('pointerleave', () => { mouse.over = false; });
@@ -121,7 +130,7 @@
     const KEYS = { KeyL: 'line', KeyK: 'column', KeyJ: 'square', KeyH: 'hold', KeyD: 'defend', KeyF: 'chase', KeyC: 'charge', KeyR: 'refill', KeyS: 'stop', KeyA: 'all' };
     addEventListener('keydown', e => {
       if (!sim || !live || $('#hud').hidden || !$('#menu').hidden || e.target.tagName === 'INPUT') return; if (/^Arrow/.test(e.key)) { held.add(e.key); glide = null; e.preventDefault(); return; }
-      if (e.key === 'Escape') { if (sel.size) { sel.clear(); fresh(); } else menu(); return; } if (e.key === ' ') { const f = [...sel][0]; if (f !== undefined) look(f); else home(); e.preventDefault(); return; }
+      if (build && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat && town.key(e)) { e.preventDefault(); return; } if (e.key === 'Escape') { if (sel.size) { sel.clear(); fresh(); } else menu(); return; } if (e.key === ' ') { const f = [...sel][0]; if (f !== undefined) look(f); else home(); e.preventDefault(); return; }
       const d = /^Digit([1-9])$/.exec(e.code); if (d) { const k = d[1]; if (e.shiftKey || e.altKey) { if (sel.size) { for (const g in groups) groups[g] = groups[g].filter(f => !sel.has(f)); groups[k] = [...sel]; log(`Group ${k} saved`, 'good'); fresh(); } } else if (!e.ctrlKey && !e.metaKey && groups[k]) { const l = groups[k].filter(f => sim.fN[f] > 0); if (l.length) { if (l.every(f => sel.has(f)) && sel.size === l.length) look(l[0]); pick(l); } } if (!e.ctrlKey && !e.metaKey) e.preventDefault(); return; }
       if (e.ctrlKey || e.metaKey || e.altKey || e.repeat) return; const id = KEYS[e.code]; if (id && !btn[id].disabled && (id === 'all' || sel.size)) { e.preventDefault(); btn[id].onclick(); }
     });
@@ -130,10 +139,10 @@
     function frame(now, dt) {
       if (!sim) return; const v = dt * 0.95 / cam.zoom; if (held.has('ArrowLeft')) cam.x -= v; if (held.has('ArrowRight')) cam.x += v; if (held.has('ArrowUp')) cam.y -= v; if (held.has('ArrowDown')) cam.y += v;
       if (pc && mouse.over && !drag && document.hasFocus() && $('#menu').hidden) { const e = 7; if (mouse.x < e) cam.x -= v; else if (mouse.x > W - e) cam.x += v; if (mouse.y < e) cam.y -= v; else if (mouse.y > H - e) cam.y += v; }
-      if (glide) { const k = 1 - Math.exp(-dt / 130); cam.x += (glide.x - cam.x) * k; cam.y += (glide.y - cam.y) * k; if (Math.hypot(glide.x - cam.x, glide.y - cam.y) < 2) glide = null; }
+      if (glide) { const k = 1 - Math.exp(-dt / 130); cam.x += (glide.x - cam.x) * k; cam.y += (glide.y - cam.y) * k; glide.ms = (glide.ms || 0) + dt; if (glide.ms > 900 || Math.hypot(glide.x - cam.x, glide.y - cam.y) < 2) glide = null; }
       if (now - drawnT > 220) { drawnT = now; fresh(); } if (now - mapT > 200) { mapT = now; view.minimap($('#hMap canvas')); }
     }
-    return { battle, frame, events, names, tip, log, all, sel, size(w, h) { W = w; H = h; cards(); }, set live(v) { live = v; if (!v) { sel.clear(); drop(); } }, get who() { return who; }, close() { sim = null; live = false; drop(); } };
+    return { battle, frame, events, names, tip, log, all, sel, size(w, h) { W = w; H = h; cards(); }, set live(v) { live = v; if (!v) { sel.clear(); drop(); if (build) town.end(); } else if (build && sim) town.begin(sim, who); }, town, get who() { return who; }, close() { sim = null; live = false; drop(); town.close(); } };
   }
   root.FSHud = { create, ICON };
 })(typeof self !== 'undefined' ? self : this);
