@@ -1,6 +1,6 @@
 /* The roadside on US 212: fences, power lines, side streets, town yards, landmarks, bales and cattle, and the state line.
    Only looks. What a car can hit is set in chase.js and by the road data. Everything here is made in code. */
-export default function prairie(X, PLAN) {
+export default function prairie(X) {
   const { THREE, scene, M, Road, N, N1, S1, S2, RTS, FORK, HW, EDGE, SUN, TK, Build, rockMat, groundV, groundF, mat, arr, at, groundY, edgeAt, locate, sign, signMat, paintSign, font, landY, clamp, lerp, TRUNK, tk } = X;
   /* something a car can hit: where it stands, how thick it is, and how much worse it is than a tree */
   const solid = (x, z, y, r, k) => { const c = tk(x, z); (TRUNK.get(c) || TRUNK.set(c, []).get(c)).push([x, z, y, r, k]); };
@@ -36,9 +36,9 @@ export default function prairie(X, PLAN) {
       if (q % 40 === 39 || s + 8 > b) { if (B.p.length) B.mesh(); if (F.p.length) F.mesh(flat); lines(W); B = new Build(); F = new Build(); W = []; }
     }
   }
-  /* power line on the right side of the highway. It stands in the ditch, inside the fence, so stay off it. At a roadblock it steps back to leave the gap open */
-  { let B = new Build(), W = [], last = null, q = 0; for (let s = 40; s < END - 10; s += 58, q++) { at(s, o); const e = edgeAt(s, 1).dist, shut = PLAN.blocks.some(b => s > b.s - 50 && s < b.s + PLAN.rows + 45), d = shut ? e + 1.2 : e > 13 ? 12.3 : e - .75, g = groundY(s, Math.min(d, 15.9)), x = o.x + o.nx * d, z = o.z + o.nz * d; if (nearFork(s, x, z, 3)) { if (RTS[1] && Math.min(Math.abs(s - RTS[1][2]), Math.abs(s - RTS[1][3])) < 110) continue; last = null; continue; }
-      if (!shut) solid(x, z, g, .17, 2.6); B.box({ x, y: g - .5, z, h: o.h }, .28, 9.8, .28, [.36, .27, .20]); B.box({ x, y: g + 8.5, z, h: o.h }, 2.5, .14, .14, [.40, .31, .23]); const T = [-1.15, 1.15].map(u => [x + o.nx * u, g + 8.75, z + o.nz * u]);
+  /* power line on the right side of the highway. It stands in the ditch, inside the fence, so stay off it. In town it is at the hedge */
+  { let B = new Build(), W = [], last = null, q = 0; for (let s = 40; s < END - 10; s += 58, q++) { at(s, o); const e = edgeAt(s, 1).dist, d = e > 13 ? 12.3 : e - .2, g = groundY(s, Math.min(d, 15.9)), x = o.x + o.nx * d, z = o.z + o.nz * d; if (nearFork(s, x, z, 3)) { if (RTS[1] && Math.min(Math.abs(s - RTS[1][2]), Math.abs(s - RTS[1][3])) < 110) continue; last = null; continue; }
+      solid(x, z, g, .17, 2.6); B.box({ x, y: g - .5, z, h: o.h }, .28, 9.8, .28, [.36, .27, .20]); B.box({ x, y: g + 8.5, z, h: o.h }, 2.5, .14, .14, [.40, .31, .23]); const T = [-1.15, 1.15].map(u => [x + o.nx * u, g + 8.75, z + o.nz * u]);
       if (last) T.forEach((t, k) => { const f = last[k], n = 7, c = j => { const u = j / n; return [lerp(f[0], t[0], u), lerp(f[1], t[1], u) - 4 * .9 * u * (1 - u), lerp(f[2], t[2], u)]; }; for (let j = 0; j < n; j++) W.push(...c(j), ...c(j + 1)); }); last = T; if (q % 6 === 5) { B.mesh(); lines(W); B = new Build(); W = []; } } if (B.p.length) B.mesh(); lines(W); }
   const B = new Build();
   /* the old grass road: two faint ruts, and what is left of a fence along each side */
