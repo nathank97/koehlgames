@@ -134,12 +134,12 @@
     function toScreen(x, y) { return [(x - cam.x) * cam.zoom + W / 2, (y * SY - hAt(x, y) * SZ - cam.y) * cam.zoom + H / 2]; }
     function bind(b) { gl.bindBuffer(gl.ARRAY_BUFFER, b); const f = (l, n, o) => { gl.enableVertexAttribArray(l); gl.vertexAttribPointer(l, n, gl.FLOAT, false, FLOATS * 4, o * 4); gl.vertexAttribDivisor(l, 1); }; f(L.p, 2, 0); f(L.r, 4, 2); f(L.t, 4, 6); f(L.k, 2, 10); }
 
-    let last = 0; const MAX = 16384, keyS = new Float32Array(MAX), keyI = new Int32Array(MAX), order = new Int32Array(MAX), count = new Int32Array(4098), crowd = new Int32Array(4096), rec = { x: new Float32Array(MAX), r: new Int32Array(MAX), z: new Float32Array(MAX), k: new Float32Array(MAX) };
+    let last = 0; const MAX = 16384, keyS = new Float32Array(MAX), keyI = new Int32Array(MAX), order = new Int32Array(MAX), count = new Int32Array(4098), crowd = new Int32Array(128 * 128 + 1), rec = { x: new Float32Array(MAX), r: new Int32Array(MAX), z: new Float32Array(MAX), k: new Float32Array(MAX) };
     function draw(alpha) {
       if (!sim || lost || !gl) return; const t0 = performance.now(), now = t0, dt = Math.min(100, now - (last || now)); last = now; clampCam();
       const z = cam.zoom, hw = W / 2 / z, hh = H / 2 / z, x0 = cam.x - hw - 70, x1 = cam.x + hw + 70, y0 = cam.y - hh - 20, y1 = cam.y + hh + 110, ACT = S.ACT, x = sim.x, y = sim.y, act = sim.act, hp = sim.hp, room = FLOATS * (N * 3 + trees.length * 2 + sim.F * 12 + falls.length * 2 + bits.length + 3200);
       if (buf.length < room) buf = new Float32Array(room);
-      const TW = sim.TW, stamp = crowd[4095] = (crowd[4095] + 1) & 0x3fffffff; let n = 0, m = 0, men = 0; const shade = lut.shadow, add = (px, s, r, zz, k) => { if (n >= MAX - 2) return; rec.x[n] = px; keyS[n] = s; rec.r[n] = r; rec.z[n] = zz; rec.k[n] = k; n++; };
+      const TW = sim.TW, stamp = crowd[16384] = (crowd[16384] + 1) & 0x3fffffff; let n = 0, m = 0, men = 0; const shade = lut.shadow, add = (px, s, r, zz, k) => { if (n >= MAX - 2) return; rec.x[n] = px; keyS[n] = s; rec.r[n] = r; rec.z[n] = zz; rec.k[n] = k; n++; };
       for (const f of me.picked) if (sim.fN[f] > 0 && sim.ford[f] === S.MOVE) { const dx = sim.fdx[f] / SUB, dy = sim.fdy[f] / SUB; put(buf, m++, dx, dy * SY - hAt(dx, dy) * SZ, lut.ping, 46, GREEN + 0.55); }
       for (let i = 0; i < N; i++) {
         if (hp[i] <= 0) continue; const f = sim.frm[i], ty = sim.typ[i], T = TYPE[ty], ax = X0[i], ay = Y0[i], px = (ax + (x[i] - ax) * alpha) / SUB, wy = (ay + (y[i] - ay) * alpha) / SUB, a = act[i], horse = T.cls === 'horse', guns = T.cls === 'guns';
@@ -151,7 +151,7 @@
         if (p === P.stand && T.role > 1) k = (now / (T.role === 3 ? 150 : 170) + i) % 6 | 0;
         const picked = me.picked.has(f); if (picked) put(buf, m++, px, s + 0.5, lut.ring, guns ? 2.6 : horse ? 1.7 : 1, GREEN + 0.95); put(buf, m++, px, s, shade, guns ? 2.4 : horse ? 1.7 : 1, WHITE + 0.9); add(px, s, pic(ty, p, k, side[i]), 1, hue[sim.own[i]] + 0.99); men++;
       }
-      for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
+      for (const t of trees) if (t.x > x0 && t.x < x1 && t.s > y0 && t.s < y1) { const c = (t.y / 64 | 0) * TW + (t.x / 64 | 0), thin = crowd[c] === stamp || crowd[c - TW] === stamp || crowd[c - TW - 1] === stamp || crowd[c - TW + 1] === stamp; if (z > 0.16) put(buf, m++, t.x, t.s, shade, 2.4 * t.z, WHITE + 0.9); add(t.x, t.s, t.r, t.z, WHITE + (thin ? 0.4 : 0.99)); }   // see through the trees where there are men to see
       for (let i = falls.length - 1; i >= 0; i--) {   // falling, then the blood spreads, then both stay where they are
         const f = falls[i], u = (now - f.t) / f.d, v = (now - f.t - f.d) / 900, dead = pic(f.kind, P.dead, (f.x | 0) % 2, f.side); if (v >= 1) { decal(f.ex, f.es, f.r, f.z, WHITE + 0.92); decal(f.ex, f.es, dead, 1, hue[f.own] + 0.96); falls.splice(i, 1); continue; } if (f.ex < x0 || f.ex > x1 || f.es < y0 || f.es > y1) continue;
         if (u >= 1) { put(buf, m++, f.ex, f.es, f.r, f.z * (0.35 + 0.65 * Math.sqrt(v)), WHITE + 0.92); add(f.ex, f.es - 3, dead, 1, hue[f.own] + 0.99); continue; } const q = 1 - (1 - u) * (1 - u), px = f.x + (f.ex - f.x) * q, ps = f.s + (f.es - f.s) * q; put(buf, m++, px, ps, shade, 1, WHITE + 0.7); add(px, ps, pic(f.kind, P.fall, 0, f.side), 1, hue[f.own] + 0.99); if (f.up) keyS[n - 1] = ps - f.up * 4 * u * (1 - u);

@@ -79,7 +79,8 @@
     const compass = (a, b) => { const [x0, y0] = view.toField(a.x, a.y), [x1, y1] = view.toField(b.x, b.y); return Math.atan2(y1 - y0, x1 - x0); }, byte = a => Math.round(a / Math.PI * 128) & 255;   // only turns a drag into an order, so it need not match on every device
 
     /* ---------- the camera ---------- */
-    const lim = () => [pc ? 0.3 : 0.36, 2.4], zoomBy = (k, x, y) => { const a = cam.zoom, [lo, hi] = lim(), b = Math.max(lo, Math.min(hi, a * k)); cam.x += (x - W / 2) * (1 / a - 1 / b); cam.y += (y - H / 2) * (1 / a - 1 / b); cam.zoom = b; glide = null; }, slide = (dx, dy) => { cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom; glide = null; };
+    const lim = () => [Math.min(pc ? 0.3 : 0.36, W / (sim.size + 120)), 2.4],   // out as far as the whole width of the field, in to where you can count buttons
+      zoomBy = (k, x, y) => { const a = cam.zoom, [lo, hi] = lim(), b = Math.max(lo, Math.min(hi, a * k)); cam.x += (x - W / 2) * (1 / a - 1 / b); cam.y += (y - H / 2) * (1 / a - 1 / b); cam.zoom = b; glide = null; }, slide = (dx, dy) => { cam.x -= dx / cam.zoom; cam.y -= dy / cam.zoom; glide = null; };
 
     /* ---------- fingers and mouse ---------- */
     const hands = new Map(), box = $('#hBox'); let touch = null, drag = null, pinch = 0, hush = 0;

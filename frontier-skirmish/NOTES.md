@@ -141,3 +141,9 @@ Computer against computer, Normal, recommended sizes and countryside. None of mo
 
 - On the biggest map battles take 6 to 8 minutes with 2 armies and 10 to 15 with 8.
 - For stage 4: now that Iroquois computers no longer wait forever, they do best in big free-for-alls and the British worst.
+
+## Stage 2, build 8 (2026-12-31): a wider view
+Andrew's phone on build 7: 60 pictures a second at full quality with 3,152 soldiers, 1.7 ms a battle step. He asked to zoom out further.
+- The view now zooms out until the whole width of the field fits on the screen (`lim` in `hud.js`). Before, a phone stopped at about a third of the huge map.
+- With the whole huge map in view, 3,152 soldiers and all its trees, slowed 6 times: 7.4 ms a picture (2.3 before, closer in).
+- Also fixed: on the two biggest map sizes trees did not turn see-through above soldiers, and mountains on high ground looked flat.

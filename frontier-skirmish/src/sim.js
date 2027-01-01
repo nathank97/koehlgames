@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js')); else root.FSSim = make(root.FSData, root.FSAI); })(typeof self !== 'undefined' ? self : this, function (D, AI) {
   'use strict';
-  const VERSION = 's2-3';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's2-4';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -100,7 +100,7 @@
       const crag = peaks.length ? field(n, 2) : null, rise = [[470, 150, 110], [470, 40, 30], [380, 210, 150], [470, 150, 110]][LAND];
       const off = (px, py) => wet ? Math.abs((tall ? px : py) - riv[clamp(Math.floor((tall ? py : px) / 32), 0, RN)]) : 9999;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { let h = clamp(Math.floor(((big[j * n + i] * 3 + mid[j * n + i]) / 4 - rise[0]) * rise[1] / 554), 0, rise[2]); const q = Math.min(off(i * 64, j * 64), coast ? 90 - deep(i * CELL, j * CELL) : 9999); h = q < 130 ? 0 : q < 400 ? Math.floor(h * (q - 130) / 270) : h;
-        for (const [a, b, r] of peaks) { const m = Math.floor(r * 135 / 100), d = isqrt((i * 64 - a) * (i * 64 - a) + (j * 64 - b) * (j * 64 - b)); if (d >= m) continue; const t = Math.floor((m - d) * 1024 / m), up = Math.floor(Math.floor(t * t / 1024) * (2048 - t) / 1024), tip = Math.floor(r * 72 / 100) + 12; h = Math.max(0, Math.floor(h * (1024 - up) / 1024) + Math.floor(tip * up / 1024) + (d < r ? Math.floor(Math.floor((crag[j * n + i] - 512) * tip / 1024) * up / 2400) : 0)); }
+        for (const [a, b, r] of peaks) { const m = Math.floor(r * 135 / 100), d = isqrt((i * 64 - a) * (i * 64 - a) + (j * 64 - b) * (j * 64 - b)); if (d >= m) continue; const t = Math.floor((m - d) * 1024 / m), up = Math.floor(Math.floor(t * t / 1024) * (2048 - t) / 1024), tip = Math.floor(r * 72 / 100) + 12; h = Math.max(0, h + Math.floor(tip * up / 1024) + (d < r ? Math.floor(Math.floor((crag[j * n + i] - 512) * tip / 1024) * up / 2400) : 0)); }
         hgt[j * n + i] = h; }
       for (let j = 0; j < TW; j++) for (let i = 0; i < TW; i++) {
         const d2 = (i - c) * (i - c) + (j - c) * (j - c), open = d2 < 12 ? 250 : 0, v = Math.floor((w1[j * n + i] * 2 + w2[j * n + i]) / 3) - open; let near = off(i * 64 + 32, j * 64 + 32) < 110 || coast && deep(i * CELL + CELL / 2, j * CELL + CELL / 2) > -90, skirt = 0;
