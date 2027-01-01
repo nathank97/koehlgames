@@ -7,7 +7,7 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 - **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
 - **Stage 2, Battle:** done. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
 - **Added at Andrew's request (2026-12-31, build 7):** clearer deaths (the blood went again in build 10), army sizes chosen by the players, land and map size chosen by the host.
-- **Stage 3, Build-up:** done, being tried out by Andrew (build 11).
+- **Stage 3, Build-up:** done, being tried out by Andrew (build 12).
 - Stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
@@ -35,6 +35,8 @@ Run from the repo's top folder. The browser ones say at the top what they need.
 | `node frontier-skirmish/tests/duel.js 160 2` | Computer against computer: win rates and length |
 | `tests/controls.js` | Real touches, mouse and keys |
 | `tests/town-controls.js` | Build-up through the real buttons, as a computer, a phone and a small phone |
+| `tests/orders.js` | Trading, patrol, guard and hold fire through the real buttons, on three screens |
+| `tests/saving.js` | A battle against the computer is saved and goes on exactly where it stopped |
 | `tests/online.js` | Setup, joining a running match, dropping out, the host's phone locking, results. `BUILD=1` does it in Build-up |
 | `tests/weak-links/` | Linked windows over imitated phone connections, dropouts and changing networks (`dropout.js`, `flap.js`), a second connection next to a good one (`second.js`), orders given meanwhile (`orders.js`), switching tabs and sleeping (`leave.js`) |
 | `tests/eight/` | Eight browser windows in one battle, half Chrome and half Safari's engine. `EXTRA='build=1&men=400'` plays Build-up |
@@ -221,3 +223,16 @@ Computer against computer, Normal, countryside, recommended sizes:
 | Normal, 2 armies | 24 | 64% | 43% | 45% | 29% |
 
 Hard beat Normal in 8 of 12 on Short, with 1.7 times its score. For stage 4: with four armies the Spanish win too often and the Iroquois too rarely. Graphics memory: a Build-up match with four nations uses 8 sheets of about 22 MB, two more than before; eight nations would need 14.
+
+## Stage 3, build 12 (2027-01-01): four things from the original
+Andrew asked what the original has that ours lacks, and picked these to add before stage 4. Left for later: healers and experience (both change who wins, so balance first), ships and campaigns.
+- **Trading post** (kind 8). Swaps one good for another (`swap` in `town.js`). `VALUE` in `data.js` says what goods are worth against each other, `FEE` is the 30% it keeps. Every hundred sold (for a town of 400) makes that good 3% cheaper and the other 3% dearer, and prices come back by themselves (`rate`). A big swap is worked out bit by bit, so it is never better than many small ones. Computers sell what they have over 1,600 of for what they have under 260 of.
+- **Storehouse** (kind 9). Takes in wood, like the town hall and mills (`takes`). Cheap and small. Computers build one when the nearest trees are far from home.
+- **Patrol, Guard, Hold fire**, in both types of battle (`fplan`, `fquiet` in `sim.js`). Patrol swaps its two ends each time it arrives. A guard keeps a place next to a formation or a building and goes for whoever comes within about 320 pixels of it. Two formations cannot guard each other, because they would walk off together. Any march, attack or stop ends a patrol or a guard. An attack or charge ends Hold fire. When the computer takes over an army, or gives it back, all three are cleared. On narrow screens they are behind More.
+- **Solo battles are saved** on the device (`SAVE` in `game.js`, localStorage, 75 to 170 KB): every 15 seconds, when paused, when the page is hidden or closed. One at a time, and only battles that began without a room. It uses the same `save` and `load` as joining late, so it goes on exactly where it stopped. When a friend joins, the save goes away, because the battle then goes on without this device. A save from another `VERSION` cannot be opened and is put away with a message.
+- A player's houses now keep 90 seconds of food in store before making another peasant (computers 30), because peasants who stand around eat too.
+- A tap on a building with people in front of it picks the building.
+
+Checks: 9,794 of 9,794 equal between Node and Safari's engine. Eight players, half Chrome and half Safari's engine, 3,200 people, 5 minutes: 282 of 284 equal, the other 2 were the planted fault. All controls, saving and online tests passed.
+
+Computer against computer, Normal, countryside: 2 armies Short (32 matches) 63/44/44/50%, 4 armies Short (24) 42/46/4/8%, British/Spanish/Iroquois/Aztec. With four armies the two European nations now win far too often: the first thing to fix in stage 4. Hard beat Normal in 6 of 8.

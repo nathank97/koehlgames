@@ -7,7 +7,7 @@
  * Notes: am1 = the army it marches on (-1 none), am2 = soldiers it set out with, am3 = 0 gathering, 1 marching, am4 = next thought */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js')); else root.FSMayor = make(root.FSData); })(typeof self !== 'undefined' ? self : this, function (D) {
   'use strict';
-  const PERIOD = [0, 90, 46, 14], { CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, HALL } = D;
+  const PERIOD = [0, 90, 46, 14], { CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, HALL, MARKET, STORE } = D;
   function create(s, K, mind, J) {
     const { SUB, TYPE, COS, SIN, angle, isqrt, MOVE, HALT, REFILL } = K, { base, caps, fN, fO, fn0, fx, fy, fst, ftyp, fown, ford, fin, floose, fnear, fnd, fsee, team, out, hx, hy, am1, am2, am3, am4, first } = s;
     const px = v => Math.floor(v / SUB), far = (a, b, c, d) => isqrt((a - c) * (a - c) + (b - d) * (b - d));
@@ -20,6 +20,8 @@
       const folk = t.folk[o], pop = t.pop[o], part = Math.floor(pop * 100 / cap), all = k => have[k] + soon[k];
       const due = TYPE.map(() => 0), dueAt = b => nat.kinds.reduce((n, k, j) => n + Math.max(0, t.bwant[b * J.KINDS + j]), 0); let coming = 0;   // soldiers already ordered: they are as good as paid
       for (const b of own) nat.kinds.forEach((k, j) => { const n = Math.max(0, t.bwant[b * J.KINDS + j]); if (!n) return; due[k] += n; coming += n * (TYPE[k].cls === 'guns' ? 3 : 1); for (let r = 0; r < 6; r++) G[r] -= n * TYPE[k].cost[r]; });
+
+      let rich = -1, poor_ = -1; for (let r = 0; r < 6; r++) { if (G[r] > z(1600) && (rich < 0 || G[r] > G[rich])) rich = r; if (nat.need[r] && G[r] < z(260) && (poor_ < 0 || G[r] < G[poor_])) poor_ = r; }   // what there is plenty of, and what is missing most
 
       /* 1. hands */
       if (t.rjob[o] !== -1) give(J.RALLY, [], -1, -1); const births = lv > 1 || pop < cap * (10 + Math.floor(75 * T / t.limit)) / 100 ? -1 : 0, still = own.filter(b => t.makes(b) && !t.bwork[b] && t.bmake[b] !== births); if (still.length) give(J.MAKE, still, births);   // Easy lets its town grow slowly
@@ -38,10 +40,14 @@
       if (raw < (lv === 3 ? 3 : lv === 2 ? 2 : 1) && own.length < 30) {
         const want = [], need = nat.need, full = r => { for (const b of own) if (t.bkind[b] === MINE && t.mineAt(b) === r && (t.bwork[b] || t.jobs[b] < t.places(b) && t.damt[t.bdep[b] - 1] > 0)) return false; return true; };
         if (!all(CENTER)) want.push([CENTER]); if (farmPlaces * 100 < folk * (need[0] + (lv === 3 ? 4 : 0)) && all(FARM) < 9) want.push([FARM]); if (pop + Math.max(z(40), pop >> (lv === 1 ? 3 : 1)) > t.room[o] + soon[HOUSE] * Math.ceil(cap / 8) && t.room[o] + soon[HOUSE] * Math.ceil(cap / 8) < cap && soon[HOUSE] < 2) want.push([HOUSE]);
-        for (const r of [3, 2, 4, 5]) if (need[r] && !mines[r] && (r !== 2 || G[2] < z(700))) want.push([MINE, r]); if (!all(FORT) && part >= (lv === 1 ? 22 : 15)) want.push([FORT]); if (have[FORT] && !all(STABLE) && part >= 34) want.push([STABLE]); if (have[FORT] && !all(HALL) && part >= (lv === 1 ? 62 : 40)) want.push([HALL]);
+        for (const r of [3, 2, 4, 5]) if (need[r] && !mines[r] && (r !== 2 || G[2] < z(700))) want.push([MINE, r]); if (!all(FORT) && part >= (lv === 1 ? 22 : 15)) want.push([FORT]); if (have[FORT] && !all(STABLE) && part >= 34) want.push([STABLE]); if (have[FORT] && !all(HALL) && part >= (lv === 1 ? 62 : 40)) want.push([HALL]); if (have[HALL] && !all(MARKET) && part >= (lv === 1 ? 70 : 50) && rich >= 0 && poor_ >= 0) want.push([MARKET]);
+        if (!soon[STORE] && all(STORE) < 1 + lv && part > 25 && t.wk[o * 6 + 1] > z(20)) { const w = t.treeFor(o, cx, cy); if (w >= 0) { const u = (w % s.TW) * 64 + 32, v = Math.floor(w / s.TW) * 64 + 32; let near = 9e9; for (const b of own) if (t.takes(b)) near = Math.min(near, far(t.bx[b], t.by[b], u, v)); if (near > 430) { const a = angle(cx - u, cy - v); for (let d = 110; d < 260; d += 50) { const at = t.fits(STORE, u + Math.trunc(COS[a] * d / 1024), v + Math.trunc(SIN[a] * d / 1024), o); if (at) { want.push([STORE, at]); break; } } } } }   // the wood is far away by now
         for (const r of [3, 4, 5, 2]) if (need[r] && mines[r] && mines[r] < lv + 1 && part > (lv === 3 ? 30 : 40) && G[r] < z(lv === 1 ? 250 : 600) && full(r)) want.push([MINE, r]); if (lv > 1 && have[FORT] && all(BLOCK) < lv - 1 && part >= 45) want.push([BLOCK]); if (lv > 1 && all(FORT) === 1 && have[FORT] && part >= 62) want.push([FORT]); if (lv === 3 && part >= 75 && all(STABLE) === 1 && have[STABLE]) want.push([STABLE]);
-        for (const [k, r] of want) { const at = k === MINE ? deposit(r) : put(k, k === FORT || k === BLOCK ? 0 : k === STABLE ? 40 : k === HALL ? 90 : 128, k === BLOCK ? 460 : k === FORT ? 300 : 230, 900); if (!at) continue; if (can(D.price(D.TOWN[k].cost, cap))) give(J.RAISE, [], k, at[0], at[1]); break; }
+        for (const [k, r] of want) { const at = k === STORE ? r : k === MINE ? deposit(r) : put(k, k === FORT || k === BLOCK ? 0 : k === STABLE ? 40 : k === HALL ? 90 : 128, k === BLOCK ? 460 : k === FORT ? 300 : 230, 900); if (!at) continue; if (can(D.price(D.TOWN[k].cost, cap))) give(J.RAISE, [], k, at[0], at[1]); break; }
       }
+
+      /* the trading post: too much of one thing for what is missing most */
+      if (have[MARKET] && rich >= 0 && poor_ >= 0) give(J.TRADE, [], rich, poor_, z(300));
 
       /* a mine that is full and not enough gets bigger */
       if (part > (lv === 1 ? 25 : 12)) for (const r of [3, 4, 5, 2]) { if (!nat.need[r] || G[r] > z(900)) continue; const b = own.find(b => t.bkind[b] === MINE && !t.bwork[b] && t.mineAt(b) === r && !t.bupt[b] && t.blvl[b] < Math.min(3, lv + 1) && t.jobs[b] >= t.places(b) && t.damt[t.bdep[b] - 1] > 0); if (b === undefined) continue; if (can(D.price(D.BIGGER, cap), t.blvl[b] + 2)) give(J.ENLARGE, [], b); break; }

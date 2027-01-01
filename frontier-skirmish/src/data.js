@@ -15,7 +15,7 @@
   const TYPES = [], PACE = 82, add = o => { const t = Object.assign({ id: TYPES.length }, base, o); t.walk = Math.floor(t.walk * PACE / 100); t.run = Math.floor(t.run * PACE / 100); TYPES.push(t); return TYPES.length - 1; };   // PACE: how fast the whole game moves
   const OFFICER = 1, DRUMMER = 2, FLAG = 3;
   const NATIONS = [
-    { key: 'british', town: ['Town hall', 'Cottages', 'Mill', 'Mine', 'Fort', 'Stable', 'Blockhouse', 'Government house'], need: [46, 15, 8, 14, 11, 6], name: 'British', style: 'line', share: 100, about: 'Steady musket lines that reload fast and hold their nerve.', grow: 'Strong muskets and field guns. They cost iron and coal and take time to train.',
+    { key: 'british', town: ['Town hall', 'Cottages', 'Mill', 'Mine', 'Fort', 'Stable', 'Blockhouse', 'Government house', 'Trading post', 'Storehouse'], need: [46, 15, 8, 14, 11, 6], name: 'British', style: 'line', share: 100, about: 'Steady musket lines that reload fast and hold their nerve.', grow: 'Strong muskets and field guns. They cost iron and coal and take time to train.',
       lead: { hp: 150, dmg: 40 }, names: ['Officer', 'Drummer', 'Color bearer'],
       troops: {
         line: { name: 'Line infantry', look: 'line', hp: 105, dmg: 31, every: 11, reach: 18, shot: 1, volley: 1, range: 390, acc: 112, reload: 82, nerve: 80, cost: '15 0 0 12 10 5', drill: 15 },
@@ -28,7 +28,7 @@
         heavy: { name: 'Heavy dragoons', look: 'heavy', more: 1, cls: 'horse', hp: 230, armor: 20, walk: 530, run: 960, dmg: 66, every: 10, reach: 23, gap: 25, deep: 44, charge: 120, woods: 45, spot: 260, men: 1.6, nerve: 75, cost: '50 0 0 36 18 5', drill: 30, home: 5, learn: '200 0 0 200 80 30' }
       },
       armies: [['Steady line', 'line line line line horse guns'], ['Guns forward', 'line line line guns guns horse'], ['Swift column', 'line line line horse horse guns']] },
-    { key: 'spanish', town: ['Mission', 'Adobe houses', 'Mill', 'Mine', 'Presidio', 'Stable', 'Watchtower', 'Governor’s palace'], need: [46, 15, 8, 14, 11, 6], name: 'Spanish', style: 'push', share: 86, about: 'Steel armor, walls of pikes and heavy lancers.', grow: 'Cheap pikes hold the town while lancers and bronze cannons are made.',
+    { key: 'spanish', town: ['Mission', 'Adobe houses', 'Mill', 'Mine', 'Presidio', 'Stable', 'Watchtower', 'Governor’s palace', 'Market hall', 'Warehouse'], need: [46, 15, 8, 14, 11, 6], name: 'Spanish', style: 'push', share: 86, about: 'Steel armor, walls of pikes and heavy lancers.', grow: 'Cheap pikes hold the town while lancers and bronze cannons are made.',
       lead: { hp: 160, dmg: 42, armor: 25 }, names: ['Captain', 'Drummer', 'Ensign'],
       troops: {
         pike: { name: 'Pikemen', look: 'pike', hp: 130, armor: 45, walk: 270, run: 390, dmg: 43, every: 11, reach: 27, brace: 1, nerve: 80, cost: '15 5 0 10 10 0', drill: 13 },
@@ -42,7 +42,7 @@
         cuera: { name: 'Leather-jackets', look: 'cuera', more: 1, cls: 'horse', hp: 180, armor: 20, walk: 580, run: 1050, dmg: 48, every: 10, reach: 25, gap: 24, deep: 42, charge: 80, woods: 55, spot: 250, men: 1.6, nerve: 85, cost: '36 6 0 20 6 0', drill: 20, home: 5, learn: '120 60 0 100 30 0' }
       },
       armies: [['Pike and shot', 'pike pike shot shot horse guns'], ['Wall of pikes', 'pike pike pike shot shot guns'], ['Lancers charge', 'pike pike shot horse horse horse']] },
-    { key: 'iroquois', town: ['Council house', 'Longhouse', 'Corn field', 'Mine', 'Palisade fort', 'War lodge', 'Watch post', 'Clan mothers’ lodge'], need: [48, 22, 7, 14, 6, 3], name: 'Iroquois', style: 'ambush', share: 100, about: 'Fast on their feet, unseen in the woods until they strike.', grow: 'Trains twice as fast as the Europeans and needs little iron. No cannons.',
+    { key: 'iroquois', town: ['Council house', 'Longhouse', 'Corn field', 'Mine', 'Palisade fort', 'War lodge', 'Watch post', 'Clan mothers’ lodge', 'Trade lodge', 'Bark storehouse'], need: [48, 22, 7, 14, 6, 3], name: 'Iroquois', style: 'ambush', share: 100, about: 'Fast on their feet, unseen in the woods until they strike.', grow: 'Trains twice as fast as the Europeans and needs little iron. No cannons.',
       lead: { hp: 150, dmg: 46, walk: 345, run: 520, woods: 100, spot: 85 }, names: ['War leader', 'Drummer', 'Standard bearer'],
       troops: {
         hunter: { name: 'Hunters', look: 'hunter', hp: 95, walk: 340, run: 510, dmg: 30, every: 10, shot: 1, range: 370, acc: 115, reload: 94, woods: 100, spot: 85, gap: 20, deep: 22, nerve: 100, cost: '16 8 0 10 6 2', drill: 8 },
@@ -54,7 +54,7 @@
         slat: { name: 'Armored warriors', look: 'slat', more: 1, hp: 130, armor: 45, walk: 320, run: 480, dmg: 46, every: 8, reach: 16, woods: 90, spot: 100, gap: 18, deep: 20, nerve: 70, cost: '20 16 0 9 0 0', drill: 10, home: 5, learn: '120 150 0 90 0 0' }
       },
       armies: [['Ambush', 'hunter hunter hunter warrior warrior warrior'], ['Long guns', 'hunter hunter hunter hunter warrior warrior'], ['War party', 'hunter hunter warrior warrior warrior warrior']] },
-    { key: 'aztec', town: ['Great temple', 'Mud-brick houses', 'Maize field', 'Mine', 'House of spears', 'Jaguar house', 'Watchtower', 'House of nobles'], need: [53, 25, 7, 15, 0, 0], name: 'Aztec', style: 'swarm', share: 120, about: 'The biggest armies on the field. They win by numbers and speed.', grow: 'Trains fastest of all and needs no iron or coal. No muskets, no cannons.',
+    { key: 'aztec', town: ['Great temple', 'Mud-brick houses', 'Maize field', 'Mine', 'House of spears', 'Jaguar house', 'Watchtower', 'House of nobles', 'Market square', 'Storehouse'], need: [53, 25, 7, 15, 0, 0], name: 'Aztec', style: 'swarm', share: 120, about: 'The biggest armies on the field. They win by numbers and speed.', grow: 'Trains fastest of all and needs no iron or coal. No muskets, no cannons.',
       lead: { hp: 150, dmg: 44, armor: 20, walk: 330, run: 495 }, names: ['Captain', 'Drummer', 'Banner bearer'],
       troops: {
         club: { name: 'Club warriors', look: 'club', hp: 100, armor: 22, walk: 325, run: 495, dmg: 36, every: 9, reach: 17, nerve: 85, woods: 80, cost: '11 7 0 4 0 0', drill: 5 },
@@ -91,11 +91,14 @@
     { key: 'fort', cost: [0, 200, 260, 0, 0, 0], work: 4000, hp: 4600, r: 92, half: 3, hold: 60, jobs: 0, sight: 10 },
     { key: 'stable', cost: [0, 180, 100, 0, 0, 0], work: 2400, hp: 1800, r: 72, half: 3, hold: 20, jobs: 0, sight: 8 },
     { key: 'block', cost: [0, 90, 80, 0, 0, 0], work: 1200, hp: 1900, r: 40, half: 2, hold: 20, jobs: 0, sight: 12 },
-    { key: 'hall', cost: [0, 180, 160, 40, 0, 0], work: 2600, hp: 2400, r: 74, half: 3, hold: 24, jobs: 0, sight: 8 }
+    { key: 'hall', cost: [0, 180, 160, 40, 0, 0], work: 2600, hp: 2400, r: 74, half: 3, hold: 24, jobs: 0, sight: 8 },
+    { key: 'market', cost: [0, 160, 60, 40, 0, 0], work: 1500, hp: 1500, r: 68, half: 3, hold: 10, jobs: 0, sight: 8 },
+    { key: 'store', cost: [0, 60, 20, 0, 0, 0], work: 500, hp: 900, r: 40, half: 2, hold: 5, jobs: 0, sight: 7 }
   ];
   /* A mine starts with room for 5, whatever the size of the army, and every enlargement adds 5. BIGGER: what the first one costs in wood and stone; the second twice that, the third three times */
   const MINERS = [5, 10, 15, 20], BIGGER = [0, 80, 60, 0, 0, 0];
-  const CENTER = 0, HOUSE = 1, FARM = 2, MINE = 3, FORT = 4, STABLE = 5, BLOCK = 6, HALL = 7;   // HALL: the government house
+  const CENTER = 0, HOUSE = 1, FARM = 2, MINE = 3, FORT = 4, STABLE = 5, BLOCK = 6, HALL = 7, MARKET = 8, STORE = 9;   // HALL: the government house. MARKET: swaps goods. STORE: takes in wood
+  const VALUE = [6, 6, 6, 9, 10, 10], FEE = 30;   // what goods are worth against each other at the trading post, and what it keeps, in percent
   /* What the government house can improve, three times each. tell: what it does, for the button */
   const UPS = [{ name: 'Weapons', cost: [0, 60, 0, 150, 60, 30], about: '10% more damage' }, { name: 'Drill', cost: [150, 0, 0, 120, 0, 0], about: 'Troops train faster' }, { name: 'Farming', cost: [0, 140, 0, 70, 0, 0], about: '20% more food, and fields grow back faster' }, { name: 'Woodcutting', cost: [90, 0, 60, 50, 0, 0], about: '20% more wood' }, { name: 'Mining', cost: [90, 120, 0, 50, 0, 0], about: '20% more from every mine' }], UPMAX = 3;
   const START = [400, 480, 360, 200, 120, 60], FOLK = 7, LOWEST = 60;   // goods at the start, one in how many of the limit are there at the start (times 100 / the limit), and the smallest limit
@@ -121,5 +124,5 @@
     let over = rest; for (const x of foot) { x[1] = Math.floor(rest * w(x[0]) / sum); over -= x[1]; } for (let i = 0; over > 0; i++, over--) foot[i % foot.length][1]++; return list;
   }
   const heads = list => list.reduce((n, [t, k]) => n + (TYPES[t].cls === 'guns' ? k * 3 : k + 3), 0);   // people in an army: an officer, a drummer and a flag with every formation, three men with every cannon
-  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, MOST, LEAST, LANDS, MAPS, OFFICER, DRUMMER, FLAG, army, heads, GOODS, LENGTHS, RICH, GIFTS, TOWN, CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, HALL, UPS, UPMAX, MINERS, BIGGER, START, FOLK, LOWEST, scaled, price, company };
+  return { TYPES, NATIONS, LEVELS, SEATS, PEOPLE, MOST, LEAST, LANDS, MAPS, OFFICER, DRUMMER, FLAG, army, heads, GOODS, LENGTHS, RICH, GIFTS, TOWN, CENTER, HOUSE, FARM, MINE, FORT, STABLE, BLOCK, HALL, MARKET, STORE, VALUE, FEE, UPS, UPMAX, MINERS, BIGGER, START, FOLK, LOWEST, scaled, price, company };
 });
