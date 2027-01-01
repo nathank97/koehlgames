@@ -7,7 +7,7 @@ The old game stays live on `main`, untouched, until Andrew approves the new one.
 - **Stage 1, proof test:** done and accepted. `proof.html` now only points to the game.
 - **Stage 2, Battle:** done. British, Spanish, Iroquois and Aztec, computer players, both control layouts, online play.
 - **Added at Andrew's request (2026-12-31, build 7):** clearer deaths (the blood went again in build 10), army sizes chosen by the players, land and map size chosen by the host.
-- **Stage 3, Build-up:** done, being tried out by Andrew (build 10).
+- **Stage 3, Build-up:** done, being tried out by Andrew (build 11).
 - Stage 4 (the other four nations, balance, sound): not started.
 
 ## Files
@@ -200,3 +200,24 @@ Computer against computer, Normal, countryside, recommended sizes:
 | Build-up Normal, 2 | 24 | 57% | 57% | 40% | 40% |
 
 Hard beat Normal in 11 of 16 on Short, before the food reserve went in. For stage 4: the Aztec are still too weak in Build-up.
+
+## Stage 3, build 11 (2027-01-01), after Andrew's first match in Build-up
+- **Peasants wait for orders.** New ones stand around the town hall, and those whose work is finished stand in front of the building (`freed` in `town.js`). Only an order puts them to work; woodcutters go on to the next wood by themselves. Training and building take people who stand around, never workers. "Where needed" is still a choice, for the people picked or for all new ones. A computer's peasants find work as before (`brain`).
+- **No formation buttons for peasants.** A box or a tap in `hud.js` can only pick soldiers; peasants belong to `townhud.js`.
+- **Training one by one.** A fort or stable keeps a list of how many of each kind it should still make (`bwant`, -1 = nonstop): buttons for 1, 5, nonstop and stop. Each soldier is paid for when he puts on his coat. He joins the formation of his kind nearby until it is full (`company`), then a new one starts. The officer, drummer and flag bearer come once there are 6, 9 and 12 soldiers. **Join** makes one formation out of several of the same kind (130 at most).
+- **Twenty new kinds of soldiers**, marked `more` in `data.js`: only in Build-up, not in Battle's ready-made armies. Nine can be trained from the start, eleven have to be learned. Their pictures are in `MORE` in `art.js`, two nations to a sheet. A match starts before these are drawn; until then they look like their countrymen (`pack` in `view.js`).
+- **The government house** (kind 7, a different building for every nation) sells three levels of Weapons, Drill, Farming, Woodcutting and Mining, and teaches the new kinds. Town hall and fort no longer sell anything.
+- **Fields** have 24 patches with 8 harvests each (12 with 6 before) and 16 places. About half of a fully staffed field is ripe at any time.
+- **Everybody out** sends peasants back to the work they did before they went inside (`pold`, `back`).
+- **Computers** train in batches, join what is left of their formations, build the government house and use it. Easy lets its town grow about half as fast.
+
+Checks: 9,788 of 9,788 equal between Node and Safari's engine (2,594 in Battle, 7,194 in Build-up). Eight players, half Chrome and half Safari's engine, 3,200 people, 5 minutes: 281 of 283 equal, the other 2 were the planted fault. Controls on a computer, a phone and a small phone, and online play in both types of battle: all passed. Work with 8 towns is the same as in build 10.
+
+Computer against computer, Normal, countryside, recommended sizes:
+| Build-up | Matches | British | Spanish | Iroquois | Aztec |
+|---|---|---|---|---|---|
+| Short, 2 armies | 48 | 58% | 50% | 45% | 46% |
+| Short, 4 armies | 64 | 24% | 48% | 11% | 17% |
+| Normal, 2 armies | 24 | 64% | 43% | 45% | 29% |
+
+Hard beat Normal in 8 of 12 on Short, with 1.7 times its score. For stage 4: with four armies the Spanish win too often and the Iroquois too rarely. Graphics memory: a Build-up match with four nations uses 8 sheets of about 22 MB, two more than before; eight nations would need 14.

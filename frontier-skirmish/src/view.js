@@ -56,25 +56,30 @@
 
     /* A nation's pictures are a lot of work the first time. need() wants them right now. ahead() makes them in small bites, so
      * taps and the connection keep working meanwhile, and answers when they are ready. What was asked for last goes first */
-    const work = new Map(), nameOf = n => n < 0 ? '' : n >= 100 ? '@' + D.NATIONS.filter((q, i) => n - 100 >> i & 1).map(q => q.key).join(',') : D.NATIONS[n].key;   // 100 and up: the buildings of several nations, one bit each
-    const townOf = list => 100 + [...new Set(list)].reduce((m, n) => m | 1 << n, 0);
-    let line = [], waits = [], biting = false;
-    const bite = (key, till) => { if (from[key]) return true; let w = work.get(key), r; if (!w) work.set(key, w = A.bake(key || null, key[0] === '@' ? 1.4 : scale)); do r = w.next(); while (!r.done && performance.now() < till && (r.value !== 'wait' || till === Infinity)); if (r.done) { from[key] = r.value; work.delete(key); } return r.done; };
+    const work = new Map(), nameOf = n => n < 0 ? '' : n >= 1000 ? '+' + D.NATIONS.filter((q, i) => n - 1000 >> i & 1).map(q => q.key).join(',') : n >= 100 ? '@' + D.NATIONS.filter((q, i) => n - 100 >> i & 1).map(q => q.key).join(',') : D.NATIONS[n].key;   // 100 and up: the buildings of several nations, one bit each. 1000 and up: the soldiers that are only in Build-up, of two nations
+    const townOf = list => 100 + [...new Set(list)].reduce((m, n) => m | 1 << n, 0), moreOf = list => { const l = [...new Set(list)].sort((a, b) => a - b), out = []; for (let i = 0; i < l.length; i += 2) out.push(1000 + (1 << l[i]) + (i + 1 < l.length ? 1 << l[i + 1] : 0)); return out; };
+    const forTown = list => [townOf(list), ...moreOf(list)];   // everything a Build-up match needs besides the nations themselves. Only the first is needed to begin: see pack()
+    let line = [], waits = [], biting = false, extra = {};
+    const bite = (key, till) => { if (from[key]) return true; let w = work.get(key), r; if (!w) work.set(key, w = A.bake(key || null, key[0] === '@' ? 1.4 : key[0] === '+' ? 1.65 : scale)); do r = w.next(); while (!r.done && performance.now() < till && (r.value !== 'wait' || till === Infinity)); if (r.done) { from[key] = r.value; work.delete(key); } return r.done; };
     function need(nation) { const key = nameOf(nation); bite(key, Infinity); return from[key]; }
+    let gentle = false;   // during a battle only small bites, so it runs on smoothly
     function ahead(nations) {
       const keys = [...new Set(nations.map(nameOf))]; line = [...keys, ...line.filter(k => !keys.includes(k))]; const p = new Promise(ok => waits.push({ keys, ok }));
-      const go = () => { const till = performance.now() + 9; while (line.length && performance.now() < till) { if (!bite(line[0], till)) break; line.shift(); } waits = waits.filter(w => { if (w.keys.some(k => !from[k])) return true; w.ok(); return false; }); biting = line.length > 0; if (biting) setTimeout(go, 4); }; if (!biting) { biting = true; setTimeout(go, 0); } return p;
+      const go = () => { const till = performance.now() + (gentle ? 4 : 9); while (line.length && performance.now() < till) { if (!bite(line[0], till)) break; line.shift(); } waits = waits.filter(w => { if (w.keys.some(k => !from[k])) return true; w.ok(); return false; }); biting = line.length > 0; if (biting) setTimeout(go, gentle ? 12 : 4); }; if (!biting) { biting = true; setTimeout(go, 0); } return p;
     }
     function pack(nations, town) {   // stack the sheets this battle uses, and make a list to find any picture quickly
-      const use = town ? [-1, ...nations, townOf(nations)] : [-1, ...nations]; sheets = use.map(need); layerOf = []; use.forEach((n, i) => { if (n >= 0) layerOf[n] = i; }); lut = {}; rects = []; stack();
+      const more = town ? moreOf(nations) : [], ready = more.filter(m => from[nameOf(m)]), use = town ? [-1, ...nations, townOf(nations), ...ready] : [-1, ...nations], keep = [...use, ...more].map(nameOf); for (const key in from) if ((key[0] === '+' || key[0] === '@') && !keep.includes(key)) delete from[key];   // other matches' buildings only take up memory
+      sheets = use.map(need); layerOf = []; use.forEach((n, i) => { if (n >= 0) layerOf[n] = i; }); const moreAt = n => layerOf[ready.find(m => m - 1000 >> n & 1)]; extra = {}; if (town) for (const n of nations) extra[n] = sheets[moreAt(n)]; lut = {}; rects = []; stack();
       const put = (s, layer, a, flip) => { const u0 = a.x / s.W, u1 = (a.x + a.w) / s.W, v0 = a.y / s.H, v1 = (a.y + a.h) / s.H; rects.push(flip ? -a.ox - a.lw : a.ox, a.oy, a.lw, a.lh, flip ? u1 : u0, v0, flip ? u0 : u1, v1, layer); return rects.length / 9 - 1; };
       const c = sheets[0]; for (const k in c.at) if (!k.startsWith('arrow')) lut[k] = put(c, 0, c.at[k]); for (let s = 0; s < 8; s++) { const flip = s > 2 && s < 6; lut['arrow/' + s] = put(c, 0, c.at['arrow/' + (flip ? (12 - s) & 7 : s)], flip); }
-      if (town) { const i = use.length - 1, c = sheets[i]; for (const k in c.at) lut[k] = put(c, i, c.at[k]); }
+      if (town) { const i = nations.length + 1, c = sheets[i]; for (const k in c.at) lut[k] = put(c, i, c.at[k]); }
       lut.men = TYPE.map(T => {   // for every troop type: pose, moment and side -> picture
-        const i = layerOf[T.nation]; if (i === undefined) return null; const s = sheets[i], arms = A.KITS[D.NATIONS[T.nation].key][T.look].arms, o = new Int32Array(POSES * 48);
-        POSE.forEach((pose, j) => { const real = A.has(arms, pose) ? pose : pose === 'run' ? 'walk' : 'stand', n = A.frames(arms, real); for (let k = 0; k < 6; k++) for (let d = 0; d < 8; d++) { const flip = d > 2 && d < 6; o[(j * 6 + k) * 8 + d] = put(s, i, s.at[T.look + '/' + real + '/' + (k % n) + '/' + (flip ? (12 - d) & 7 : d)], flip); } }); return o;
+        if (T.more && (!town || layerOf[T.nation] === undefined)) return null; if (T.more && moreAt(T.nation) === undefined) T = alike(T); const i = T.more ? moreAt(T.nation) : layerOf[T.nation]; if (i === undefined) return null; const key = D.NATIONS[T.nation].key, s = sheets[i], arms = A.kit(key, T.look).arms, look = (T.more ? key + '.' : '') + T.look, o = new Int32Array(POSES * 48);
+        POSE.forEach((pose, j) => { const real = A.has(arms, pose) ? pose : pose === 'run' ? 'walk' : 'stand', n = A.frames(arms, real); for (let k = 0; k < 6; k++) for (let d = 0; d < 8; d++) { const flip = d > 2 && d < 6; o[(j * 6 + k) * 8 + d] = put(s, i, s.at[look + '/' + real + '/' + (k % n) + '/' + (flip ? (12 - d) & 7 : d)], flip); } }); return o;
       }); rects = new Float32Array(rects);
+      if (ready.length < more.length) { const s = sim; gentle = true; ahead(more).then(() => { gentle = false; if (sim === s) pack(nations, town); }); } else gentle = false;   // the kinds that come later in the match are still being drawn: until then they look like their countrymen. All numbers in lut stay the same
     }
+    const alike = T => { const l = D.NATIONS[T.nation].kinds.map(k => TYPE[k]).filter(q => !q.more); return l.find(q => q.cls === T.cls && q.shot === T.shot) || l.find(q => q.cls === T.cls) || l[0]; };
     const pic = (t, pose, k, s) => lut.men[t][(pose * 6 + k) * 8 + s];
     function put(b, n, x, y, r, z, k) { let o = n * FLOATS, q = r * 9; b[o] = x; b[o + 1] = y; b[o + 2] = rects[q] * z; b[o + 3] = rects[q + 1] * z; b[o + 4] = rects[q + 2] * z; b[o + 5] = rects[q + 3] * z; b[o + 6] = rects[q + 4]; b[o + 7] = rects[q + 5]; b[o + 8] = rects[q + 6]; b[o + 9] = rects[q + 7]; b[o + 10] = k; b[o + 11] = rects[q + 8]; }
     function bar(b, n, x, y, w, h, k) { put(b, n, x, y, lut.dot, 1, k); const o = n * FLOATS; b[o + 2] = b[o + 3] = 0; b[o + 4] = w; b[o + 5] = h; }
@@ -147,7 +152,7 @@
     const style = n => D.NATIONS[n].key === 'iroquois' || D.NATIONS[n].key === 'aztec' ? 1 : 0, look = (t, b) => t.bkind[b] === D.MINE ? lut['mine/' + style(t.bnat[b]) + '/' + t.mineAt(b)] : lut['b/' + D.NATIONS[t.bnat[b]].key + '/' + t.bkind[b]];
     function part(i, n) { buf[i * FLOATS + 3] += buf[i * FLOATS + 5] * (1 - n); const o = i * FLOATS, v0 = buf[o + 7], v1 = buf[o + 9]; buf[o + 5] *= n; buf[o + 7] = v0 + (v1 - v0) * (1 - n); }   // only the lower part of a picture
     function field_(m, x, y, n, a, b) {   // the 12 patches around a mill, each as far along as it is. b: which farm, -1 only to show the plan
-      const t = sim.town, T = S.T, full = b < 0 ? 1 : t.sheaves(t.bown[b] - 1); for (let p = 0; p < T.PLOTS; p++) { const u = x + T.PX[p], v = y + T.PY[p], c = b < 0 ? 1 : t.bwork[b] ? -T.GROWN : t.crop[b * T.PLOTS + p], f = 1 + c / T.GROWN; put(buf, m++, u, v * SY - hAt(u, v) * SZ, lut['field/' + style(n) + '/' + (c > 0 ? c * 2 > full ? 4 : 3 : f < 0.3 ? 0 : f < 0.65 ? 1 : 2)], 1, WHITE + a); } return m;
+      const t = sim.town, T = S.T, full = b < 0 ? 1 : t.sheaves(t.bown[b] - 1); for (let p = 0; p < T.PLOTS; p++) { const u = x + T.PX[p], v = y + T.PY[p], c = b < 0 ? 1 : t.bwork[b] ? -T.GROWN : t.crop[b * T.PLOTS + p], f = 1 + c / T.GROWN; put(buf, m++, u, v * SY - hAt(u, v) * SZ, lut['field/' + style(n) + '/' + (c > 0 ? c * 2 > full ? 4 : 3 : f < 0.3 ? 0 : f < 0.65 ? 1 : 2)], 64 / 60, WHITE + a); } return m;
     }
     function village(x0, x1, y0, y1, m, add, now) {   // what lies flat goes first, buildings are sorted in with the people
       const t = sim.town, near = (x, s) => x > x0 - 160 && x < x1 + 160 && s > y0 - 150 && s < y1 + 200, half = []; cut.length = 0;
@@ -247,14 +252,14 @@
       const s = need(townOf(list || [nation])), n = D.NATIONS[nation].key, a = s.at[kind === D.MINE ? 'mine/' + style(nation) + '/3' : 'b/' + n + '/' + kind]; return stamp(s, a, color, px / Math.max(a.lw * 0.72, a.lh));
     }
     function portrait(t, color, px) {   // a soldier for the menus, on a small canvas of his own
-      const T = TYPE[t], s = need(T.nation), a = s.at[T.look + '/stand/0/1']; return stamp(s, a, color, px / 46);
+      let T = TYPE[t]; if (T.more && sim && sim.town && !extra[T.nation]) T = alike(T); const s = T.more ? extra[T.nation] || need(moreOf([T.nation])[0]) : need(T.nation), a = s.at[(T.more ? D.NATIONS[T.nation].key + '.' : '') + T.look + '/stand/0/1']; return stamp(s, a, color, px / 46);
     }
     function stamp(s, a, color, z) {
       const c = document.createElement('canvas'); c.width = Math.ceil(a.lw * z); c.height = Math.ceil(a.lh * z); const g = c.getContext('2d'); g.drawImage(s.canvas, a.x, a.y, a.w, a.h, 0, 0, c.width, c.height);
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data, q = rgb(COLORS[color]); for (let i = 0; i < d.length; i += 4) { const m = Math.max(0, Math.min(d[i], d[i + 2]) - d[i + 1]); d[i] += -m + m * q[0] * 1.12; d[i + 1] += m * q[1] * 1.12; d[i + 2] += -m + m * q[2] * 1.12; } g.putImageData(im, 0, 0); return c;
     }
     boot();
-    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, ahead, portrait, icon, townOf, known, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
+    return { cam, stats, me, battle, before, after, draw, size, minimap, setLevel, mark, toField, toScreen, need, ahead, portrait, icon, townOf, forTown, known, get level() { return level; }, get dpr() { return dpr; }, levels: LEVELS.length, SY };
   }
   root.FSView = { create, COLORS, NAMES };
 })(typeof self !== 'undefined' ? self : this);

@@ -9,7 +9,7 @@
  */
 (function (root, make) { if (typeof module === 'object' && module.exports) module.exports = make(require('./data.js'), require('./ai.js'), require('./town.js'), require('./mayor.js')); else root.FSSim = make(root.FSData, root.FSAI, root.FSTown, root.FSMayor); })(typeof self !== 'undefined' ? self : this, function (D, AI, Town, Mayor) {
   'use strict';
-  const VERSION = 's3-3';           // two devices may only play together when this matches. Raise it whenever a rule changes
+  const VERSION = 's3-4';           // two devices may only play together when this matches. Raise it whenever a rule changes
   const TPS = 10, SUB = 64, CELL = 64 * SUB;   // steps per second, parts of a pixel, size of a land square
 
   /* ---------- whole-number math ---------- */
@@ -226,7 +226,7 @@
       if (m > used.length) return; used.fill(0, 0, m);
       for (let k = 0; k < n; k++) { const i = fL[a + k]; if (TYPE[typ[i]].role) continue; if (slot[i] >= 0 && slot[i] < m && !used[slot[i]]) used[slot[i]] = 1; else slot[i] = -1; }
       let free = 0; for (let k = 0; k < n; k++) { const i = fL[a + k]; if (slot[i] >= 0) continue; while (used[free]) free++; slot[i] = free; used[free] = 1; }
-      if (TYPE[ftyp[f]].cls === 'guns') fcols[f] = Math.max(1, m); else if (fshape[f] === LINE && m < fcols[f] && m >= 8 && !(town && town.fneed[f])) fcols[f] = Math.ceil(m / 2);
+      if (TYPE[ftyp[f]].cls === 'guns') fcols[f] = Math.max(1, m); else if (fshape[f] === LINE && m < fcols[f] && m >= 8 ) fcols[f] = Math.ceil(m / 2);
       fdirty[f] = 0;
     }
     function away2(f, g) { const dx = fx[g] - fx[f], dy = fy[g] - fy[f]; return dx * dx + dy * dy; }
@@ -244,13 +244,13 @@
     }
     function shaken(f, by) { if (fst[f] !== 1 || fN[f] === 0 || town && TYPE[ftyp[f]].cls === 'folk') return; fmor[f] = Math.max(0, fmor[f] - Math.floor(by * TYPE[ftyp[f]].nerve / 100)); fcalm[f] = 40; if (fmor[f] < 230) rout(f); }
     function rout(f) {
-      fst[f] = 2; ford[f] = fin[f] = 0; if (town) town.stopDrill(f); fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
+      fst[f] = 2; ford[f] = fin[f] = 0; fvol[f] = 0; fauto[f] = 0; ftgt[f] = -1; fcalm[f] = 50; fruns[f]++; if (evOn) ev.push(EV.ROUT, fx[f], fy[f], fown[f], f);
       const t = team[fown[f]]; for (let g = 0; g < F; g++) if (g !== f && fst[g] === 1 && team[fown[g]] === t && away2(f, g) < 260 * SUB * 260 * SUB) shaken(g, 80);
     }
     const SOFT = build ? 88 : [100, 100, 65, 74, 80, 84, 87, 90, 90][armies];   // the fewer the armies, the bigger they are and the faster they meet, so blows count for a little less and a battle lasts 5 to 10 minutes
     /* shot: armor helps. how, for the eyes only: 0 blade, 1 shot, 2 cannon */
     function hurt(t, dmg, by, shot, how) {
-      dmg = Math.floor(dmg * SOFT / 100); if (town) { dmg = Math.floor(dmg * (100 + 10 * town.ups[own[by] * 3]) / 100); if (inb[t]) town.bhit[inb[t] - 1] = 60; }
+      dmg = Math.floor(dmg * SOFT / 100); if (town) { dmg = Math.floor(dmg * (100 + 10 * town.ups[own[by] * Town.UPS]) / 100); if (inb[t]) town.bhit[inb[t] - 1] = 60; }
       if (hp[t] <= 0) return; if (shot) dmg = Math.floor(dmg * (100 - TYPE[typ[t]].armor) / 100); hp[t] -= dmg; if (hp[t] > 0) return;
       hp[t] = 0; const f = frm[t], o = own[t], r = TYPE[typ[t]].role; deaths[o]++; kills[own[by]]++; fdirty[f] = 1; if (town) { town.slain[own[by]] += town.worth(t); if (inb[t]) return; }
       if (evOn) ev.push(EV.DEATH, x[t], y[t], o + 8 * angle(x[t] - x[by], y[t] - y[by]), (typ[t] * 4 + (how | 0)) * 256 + dir[t]);
@@ -281,14 +281,14 @@
 
     function lead(f) {   // decide what one formation does this step
       const n = fN[f], T = TYPE[ftyp[f]], S = M[0], o = fown[f];
-      if (n === 0) { if (!(town && town.fneed[f])) fst[f] = 0; return; }
+      if (n === 0) { if (!(town && town.busy(f))) fst[f] = 0; return; }
       if (fdirty[f] && (S + f) % 8 === 0) closeRanks(f);
       if (frev[f] > 0) frev[f]--; if ((S + f) % 5 === 0) sees(f); if ((S + f) % 4 === 0) look(f);
       if (fcalm[f] > 0) fcalm[f]--; else if ((S + f) % 5 === 0) {   // calm down: faster with an officer, a drummer and a flag
         let up = 4; const a = fA[f]; for (let k = 0; k < n; k++) { const r = TYPE[typ[fL[a + k]]].role; if (r === OFFICER) up += 6; else if (r) up += 3; }
         fmor[f] = Math.min(1000, fmor[f] + (fst[f] === 2 ? up * 3 : up));
       }
-      if (!floose[f] && !(town && town.fneed[f]) && (S + f) % 10 === 0 && T.cls !== 'guns' && (n <= 6 || n * 4 < fn0[f])) { floose[f] = 1; fshape[f] = LINE; fvol[f] = 0; shapeUp(f, LINE); }   // too few left to hold a formation
+      if (!floose[f] && (S + f) % 10 === 0 && T.cls !== 'guns' && (n <= 6 || n * 4 < fn0[f])) { floose[f] = 1; fshape[f] = LINE; fvol[f] = 0; shapeUp(f, LINE); }   // too few left to hold a formation
       fhot[f] = fnd[f] < 260 ? 1 : 0;
       let sp = 0, tx = 0, ty = 0, run = 0, mode = 0;
       if (fst[f] === 2) {   // running away, off the field unless they calm down first
@@ -447,7 +447,7 @@
     function order(o) {   // [who, what, [formations], ...numbers]
       if (!Array.isArray(o) || !whole(o[0]) || !whole(o[1]) || !Array.isArray(o[2])) return;
       const who = o[0], what = o[1]; if (what >= 20) { if (town) town.order(who, what, o); return; }
-      if (what === BRAIN) { const s = o[2][0]; if (who === 255 && whole(s) && s >= 0 && s < armies && whole(o[3]) && o[3] >= 0 && o[3] <= 3) { brain[s] = o[3]; am1[s] = -1; am2[s] = am3[s] = 0; } return; }   // only the host sends this one: a person comes or goes
+      if (what === BRAIN) { const s = o[2][0]; if (who === 255 && whole(s) && s >= 0 && s < armies && whole(o[3]) && o[3] >= 0 && o[3] <= 3) { brain[s] = o[3]; am1[s] = -1; am2[s] = am3[s] = 0; if (town && !o[3]) { town.rjob[s] = Town.IDLE; town.rjt[s] = -1; } } return; }   // only the host sends this one: a person comes or goes
       const seen = new Set(), list = o[2].slice(0, F).filter(f => whole(f) && f >= 0 && f < F && fown[f] === who && fst[f] === 1 && fN[f] > 0 && !seen.has(f) && seen.add(f)), n = list.length; if (!n) return;
       if (what === MOVE) {
         if (!whole(o[3]) || !whole(o[4])) return; let face = whole(o[5]) && o[5] >= 0 ? o[5] & 255 : -1; const tx = clamp(o[3], 0, size) * SUB, ty = clamp(o[4], 0, size) * SUB;
@@ -460,7 +460,7 @@
       } else if (what === ATTACK || what === CHARGE) {
         const g = o[3]; for (const f of list) { const t = whole(g) && g >= 0 ? g : fnear[f]; if (t < 0 || t >= F || fN[t] === 0 || team[fown[t]] === team[who] || !(fsee[t] & 1 << team[who])) continue; ford[f] = what; fin[f] = 0; ftgt[f] = t; fauto[f] = 0; fsteps[f] = 0; fcr[f] = -1; }
       } else if (what === SHAPE) { if (o[3] === LINE || o[3] === COLUMN || o[3] === SQUARE) for (const f of list) if (!floose[f]) shapeUp(f, o[3]); }
-      else if (what === HALT) for (const f of list) { if (town) town.stopDrill(f); ford[f] = fin[f] = 0; ftgt[f] = -1; fauto[f] = 0; post(f); }
+      else if (what === HALT) for (const f of list) { ford[f] = fin[f] = 0; ftgt[f] = -1; fauto[f] = 0; post(f); }
       else if (what === STANCE) { if (o[3] === HOLD || o[3] === DEFEND || o[3] === CHASE) for (const f of list) { fstance[f] = o[3]; if (!ford[f]) post(f); } }
       else if (what === REFILL) for (const f of list.sort((a, b) => fN[b] - fN[a] || a - b)) if (fN[f] > 0) { refill_(f, list); if (town) town.topUp(f); }
     }
@@ -503,7 +503,7 @@
     const path = (px, py, tx, ty, lane) => { if (wet) way(px, py, tx, ty, -1, lane); else if (!peaks.length || !around(px, py, tx, ty, 12)) { wx = tx; wy = ty; } };
     const standing = (px, py) => { dry(px, py); if (town && town.shove(wx, wy, -1)) { wx = town.gx; wy = town.gy; } };
     if (build) town = Town.create({ opt, seed, armies, size, TW, W, SUB, CELL, I, ALL, TYPE, base, N, F, M, caps, pb, rnd, COS, SIN, angle, isqrt, clamp, wood, EVS: Town.EV, EV, ACT, ev, on: () => evOn, camp, heart, clear, path, standing, walkTo, woodAt, water, side, look, brawl, shoot, hurt, post, shapeUp, order, wet, get wx() { return wx; }, get wy() { return wy; }, news: () => { },
-      a: { own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, inb, fown, ftyp, fst, fx, fy, fdir, fdd, fshape, ford, fdx, fdy, ftgt, fauto, fdirty, fmor, fvol, fruns, fcalm, fstill, flag, fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fnear, fnd, fhot, fsee, frev, fwood, fN, fO, fA, fL, fin, team, out, nation, kills, hx, hy } });
+      a: { brain, own, typ, frm, slot, x, y, dir, hp, act, actT, rel, foe, wait, join, inb, fown, ftyp, fst, fx, fy, fdir, fdd, fshape, ford, fdx, fdy, ftgt, fauto, fdirty, fmor, fvol, fruns, fcalm, fstill, flag, fn0, floose, fstance, fpx, fpy, fpd, fcr, fnar, fnear, fnd, fhot, fsee, frev, fwood, fN, fO, fA, fL, fin, team, out, nation, kills, hx, hy } });
     const self = { N, F, W, size, build, caps, pb, first, get town() { return town; }, inb, fO, fin, TW, armies, seed, opt, base, step, hash, save, load, heightAt, woodAt, hgt, wood, wet, tall, riv, cross, land: LAND, peaks, coast, sea, deep, seaTall, seaFar, HALFW, side, water, camp, ev, quiet: v => { evOn = !v; }, get tick() { return M[0]; }, get winner() { return M[2]; }, get ended() { return M[3]; }, get living() { return living; },
       own, typ, frm, x, y, dir, hp, act, actT, rel, wait, fown, ftyp, fst, fx, fy, fdir, fshape, fcols, ford, fdx, fdy, ftgt, fmor, fnear, fnd, fN, fA, fL, fn0, floose, fstance, fsee, fload, fvol, fmov, fauto, fhot, fwood, frev, flag, fnar, fcr, slot, foe, join, kills, deaths, left, start, out, brain, nation, hx, hy, team, am1, am2, am3, am4, rnd, order, away2, dry: (px, py) => { dry(px, py); return [wx, wy]; }, road: (px, py, tx, ty) => peaks.length && around(px * SUB, py * SUB, tx * SUB, ty * SUB, 170) ? [Math.floor(wx / SUB), Math.floor(wy / SUB)] : null };
     const words = { SUB, TYPE, COS, SIN, angle, isqrt, turn, MOVE, ATTACK, CHARGE, SHAPE, HALT, STANCE, REFILL, LINE, COLUMN, SQUARE, HOLD, DEFEND, CHASE }, mind = AI.create(self, words), mayor = town ? Mayor.create(self, words, mind, Town) : null;
