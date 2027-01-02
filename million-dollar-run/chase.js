@@ -7,7 +7,7 @@ import prairie from './prairie.js';
 
 /* how many of each, and their sizes. blocks and spikes are filled in anew for every run: s is metres along the road (from S1 on it is the gravel road), gap is the open side */
 export const PLAN = {
-  behind: 2, waiting: 3, roadblocks: 3, strips: 2,             // on the highway, every run. The gravel road gets one patrol car, and sometimes a roadblock or a strip
+  behind: 2, waiting: 3, roadblocks: 3, strips: 2,             // on the highway, every run. The gravel shortcut gets one patrol car, and a roadblock or a strip
   rows: 90, width: 5.6, edge: 10.4,                            // metres between the two rows of a roadblock, width of the open side, how far out it is walled
   blocks: [], spikes: []
 };
@@ -38,7 +38,8 @@ export default function setup(X) {
   /* a roadblock wants a fairly straight 90 m with no landing on top of it. A strip wants the same just before it */
   const FIT = { block: spots(s => (s >= S1 || s > 700) && open(s - 40, s + PLAN.rows + 40) && !hill(s - 70, s + PLAN.rows - 6) && bend(s - 30, s + PLAN.rows + 20) < 1 / 220), strip: spots(s => (s >= S1 || s > 500) && open(s - 25, s + 25) && !hill(s - 85, s + 10) && bend(s - 25, s + 15) < 1 / 130), wait: spots(s => (s >= S1 || s < M.finish - 260) && open(s - 25, s + 45) && !hill(s - 10, s + 10) && bend(s - 10, s + 40) < 1 / 90) };
   const limit = new Float32Array(N); for (let i = 0; i < N; i++) { const dirt = i >= N1; limit[i] = Math.min(dirt ? COP.dirtTop : COP.top, Math.sqrt((dirt ? COP.dirtGrip : COP.grip) * (1 - .22 * stormAt(prog(i * 2))) * G / Math.max(Math.abs(Road.k[i]), 1e-5))); }
-  if (FORK) { limit[N1] = limit[N2 - 1] = 11; } for (const [a, b] of [[0, N1], [N1, N2]]) for (let i = b - 2; i >= a; i--) limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 4 * COP.brake * .8));
+  const TURN = FORK ? (at(FORK[0], tmp), at(S1 + 8, tmp2), lerp(30, 11, clamp(Math.acos(clamp(tmp.tx * tmp2.tx + tmp.tz * tmp2.tz, -1, 1)) * 2 / Math.PI, 0, 1))) : 0;      // how fast they take the turn onto the gravel road: 11 m/s when it is square
+  if (FORK) { limit[N1] = limit[N2 - 1] = TURN; } for (const [a, b] of [[0, N1], [N1, N2]]) for (let i = b - 2; i >= a; i--) limit[i] = Math.min(limit[i], Math.sqrt(limit[i + 1] ** 2 + 4 * COP.brake * .8));
 
   /* ---------- the patrol car: our own sedan, black with white doors and roof ---------- */
   SHAPES.patrol = ({ loft, S, C, box, tube, m: { paint, glass, dark, rim, lampF, lampR, white, hay } }) => {
@@ -82,7 +83,7 @@ export default function setup(X) {
     const farBlock = s => blocks.every(b => Math.abs(b.s - s) > 430), farStrip = s => blocks.every(b => s < b.s - 150 || s > b.s + PLAN.rows + 120) && strips.every(p => Math.abs(p.s - s) > 300);
     const newBlock = l => { const s = one(l, farBlock); if (s !== null) blocks.push({ s, gap: side() }); return s !== null; }, newStrip = l => { const s = one(l, farStrip); if (s !== null) { const g = side(); strips.push(g < 0 ? { s, from: -5.4, to: 1.2 } : { s, from: -1.2, to: 5.4 }); } return s !== null; };
     for (let t = 0; t < 30; t++) { blocks = []; strips = []; let ok = true; for (let k = 0; k < PLAN.roadblocks; k++) ok = newBlock(FIT.block.main) && ok; for (let k = 0; k < PLAN.strips; k++) ok = newStrip(FIT.strip.main) && ok; if (ok) break; }
-    const luck = rnd(); if (luck < .35) newBlock(FIT.block.dirt); else if (luck < .65) newStrip(FIT.strip.dirt); PLAN.blocks = blocks; PLAN.spikes = strips;
+    if (rnd() < .5 || !newStrip(FIT.strip.dirt)) newBlock(FIT.block.dirt); PLAN.blocks = blocks; PLAN.spikes = strips;
     for (const b of blocks) {
       const e = Math.min(PLAN.edge, edgeAt(b.s, 1).dist, edgeAt(b.s, -1).dist); b.e = e; if (edgeAt(b.s, 1).dist > PLAN.edge + .5) { setEdge(b.s - 34, b.s + PLAN.rows + 30, e + .9); for (let s = b.s - 36; s < b.s + PLAN.rows + 32; s += 3.1) for (const sd of [-1, 1]) barrier(s, sd * (e + 1.2)); }
       b.rows = [0, 1].map(k => { const g = k ? -b.gap : b.gap, s = b.s + k * PLAN.rows, in_ = e - PLAN.width, r = { s, g, mid: g * (e - PLAN.width / 2), b, k }; rows.push(r); for (let d = -e + .9; d < in_ - 11.4; d += 1.45) { const [x, z, y] = barrier(s + 1, g * d, Math.PI / 2 * .98); solid(x, z, y, .55); } return r; });
@@ -97,8 +98,6 @@ export default function setup(X) {
     }
   }
 
-  prairie(X, PLAN);
-
   /* ---------- how a patrol car moves ---------- */
   const put = (c, s, d, h) => { at(s, tmp); c.i = s / 2 | 0; c.s = s; c.d = d; c.x = c.px = tmp.x + tmp.nx * d; c.z = c.pz = tmp.z + tmp.nz * d; c.h = c.ph = h ?? tmp.h; c.v = c.ux = c.uz = c.r = 0; c.y = c.py = c.gy = groundY(s, d); };
   const reset = c => { c.dmg = 0; c.up = c.vy = c.airT = 0; if (c.bentUp) { c.bentUp = 0; c.own.attributes.position.array.set(base); c.own.attributes.position.needsUpdate = true; } c.lives = 1; c.rest = 0; c.out = 0; c.hit = 0; c.mode = 'tail'; c.tm = 0; c.aim = c.side * 2.2; c.dirt = 0; c.smoke = 0; if (c.role === 'start') { put(c, 4, c.side * 1.9); c.st = 'wait'; } else if (c.role === 'join') { put(c, c.home, c.side * Math.min(8.6, edgeAt(c.home, c.side).dist - 1.6)); c.h = c.ph = tmp.h + c.lie; c.st = 'wait'; } else if (c.gone) { c.st = 'none'; c.x = c.z = 1e6; c.d = c.s = c.i = 0; } else { put(c, c.home, c.d0); c.h = c.ph = tmp.h + c.turn; c.st = 'park'; } };
@@ -110,7 +109,7 @@ export default function setup(X) {
   function drive(c, dt) {
     const q = prog(c.s), gap = P.q - q, same = !P.turf && c.s >= S1 === P.dirt, L = 7 + c.v * .42, dirt = c.s >= S1; c.tm += dt; c.gap = same || Math.abs(gap) > 60 ? gap : 1e3;
     if (FORK && c.s < FORK[0] + 20) c.dirt = P.dirt && c.follow ? 1 : 0;
-    let cap = limit[clamp(c.s / 2 | 0, 0, N - 1)], want = cap, aim = clamp(P.d, -3, 3) * .5 + c.side * 1.2; if (c.dirt && c.s < FORK[0]) cap = Math.min(cap, Math.sqrt(11 * 11 + 2 * COP.brake * .7 * Math.max(0, FORK[0] - c.s)));
+    let cap = limit[clamp(c.s / 2 | 0, 0, N - 1)], want = cap, aim = clamp(P.d, -3, 3) * .5 + c.side * 1.2; if (c.dirt && c.s < FORK[0]) cap = Math.min(cap, Math.sqrt(TURN * TURN + 2 * COP.brake * .7 * Math.max(0, FORK[0] - c.s)));
     const near = Math.hypot(me.x - c.x, me.z - c.z), ob = P.v < 10 && near < 60 ? null : obstacles(c); if (ob) { aim = ob[0]; cap = Math.min(cap, ob[1]); }
     const D0 = Math.hypot(me.x - c.x, me.z - c.z), lost = FORK && P.dirt && c.follow && !dirt && c.s > FORK[0] - 10 && c.s < FORK[0] + 260; let goal = null;      // went past: turn round and come back
     if (S.mode === 'drive' && !ob && (lost || same && gap < (c.mode === 'back' ? -7 : -10.5) && P.v < 12 && D0 < 900)) { c.mode = 'back'; const s = lost && Math.abs(c.s - FORK[0]) < 14 ? S1 + 18 : c.s - 12; goal = !lost && D0 < 34 ? [me.x, me.z] : (at(Math.max(s, 6), tmp), [tmp.x + tmp.nx * c.side * 1.5, tmp.z + tmp.nz * c.side * 1.5]); want = lost ? 16 : clamp((P.v < 1 ? me.speed : 0) + (D0 - 6) * .7, 0, 24); cap = Math.min(cap, 24); }
@@ -171,7 +170,7 @@ export default function setup(X) {
     for (const p of PLAN.spikes) if (me.s >= p.s && me.s < p.s + 3 && P.last < p.s && P.last > p.s - 4 && !me.flat) { if (me.d > p.from - .9 && me.d < p.to + .9) { me.flat = 1; me.bent = clamp(me.bent, -1, 1); popped = 1; burst(900, .3, .9); tone(120, .3, .4, 'square', 0, 50); say('Tire gone', 0, 1.1); } } P.last = me.s;
     if (P.turf && !found && me.s > S2 + 95 && me.s < S2 + 400) { found = 1; say('You found the old road', 1, 2.2); }
     if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1 && rolling()) me.wreck = 1.1; else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
-    if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel road on the left goes around town', 1, 2.6); }
+    if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel shortcut on the left', 1, 2.6); }
     if (TK.snow && !stormy && P.q > TK.stormSay) { stormy = 1; say('Storm closing in. The road is slick', 1, 2.4); }
   }
   /* the game would tow a stuck car back to the last checkpoint. With the police about, that is the end of the run */

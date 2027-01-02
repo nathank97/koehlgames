@@ -516,6 +516,7 @@ const VEH = {
   muscle: { name: 'Muscle car', line: 'Fastest on the straight. Slides in the hairpins and takes longer to stop.', top: 80, grip: 1.45, gravel: .80, drag: 1, pull: 9.4, power: 780, brake: 11.0, coast: 1.5, over: 1.36, turn: 6.9, yaw: [10, 5], rut: .045, snow: .95, tough: .75, half: .98, nose: 1.3, len: 4.8, wid: 1.97, back: .2, up: .06 },
   pickup: { name: 'Pickup', line: 'Takes half the damage and shrugs off gravel. Heavy, and slow to turn.', top: 66.2, grip: 1.44, gravel: 1.10, drag: .5, pull: 8.2, power: 560, brake: 11.3, coast: 1.5, over: 1.24, turn: 7.2, yaw: [9, 4.8], rut: .002, snow: .70, tough: .5, half: 1.02, nose: 1.6, len: 5.3, wid: 2.08, back: .8, up: .42 }
 };
+for (const k in TK.tune || {}) Object.assign(VEH[k], TK.tune[k]);      // what a vehicle does differently on this track only
 for (const v of Object.values(VEH)) v.air = v.power / v.top ** 3;
 /* kit: loft = skin over cross-sections, S = body section, C = cabin section, strip = painted stripe over a loft, box, tube, m = materials */
 const SHAPES = {

@@ -72,6 +72,8 @@ def side_road():                                  # a second route: leaves the m
     global s,x,z,y,src,seg,N,FORK
     B=TR.BRANCH;o=np.array(off[0][1:3]);a,c,b=[np.array(B[k])+o for k in ('start','corner','end')];ia,ib=[int(np.hypot(x-q[0],z-q[1]).argmin()) for q in (a,b)];a,b=np.array([x[ia],z[ia]]),np.array([x[ib],z[ib]])
     u1,u2=(c-a)/np.hypot(*(c-a)),(b-c)/np.hypot(*(b-c));n1,n2=[np.array([-q[1],q[0]]) for q in (u1,u2)];sg=np.sign(u1[0]*u2[1]-u1[1]*u2[0]);R=B['r'];p1,p2=c-u1*R,c+u2*R;ce=p1+n1*sg*R;t=np.linspace(0,np.pi/2,40);arc=ce+R*(np.cos(t)[:,None]*(-n1*sg)+np.sin(t)[:,None]*u1)
+    if 'sway' in B:                               # or it cuts straight across to the far end, swaying a little on the way: (metres each way, half waves)
+        A_,k_=B['sway'];L_=np.hypot(*(b-a));u_=np.linspace(0,1,1500);d_=(b-a)/L_;arc=a+np.outer(u_*L_,d_)+np.outer(A_*np.sin(k_*np.pi*u_)*ss((np.minimum(u_,1-u_)*L_-40)/600),[-d_[1],d_[0]])
     q,_=resample(np.vstack([a,arc,b]),2.);q=q[:len(q)];e=smooth(median_filter(elev(q[:,0]-o[0],q[:,1]-o[1])+off[0][3],9),7);w=np.arange(len(q))*2.
     for i,k in ((ia,w),(ib,w[::-1])): m=ss(k/70);e=y[i]*(1-m)+e*m
     FORK=[float(s[ia]),float(s[ib])];n=len(q);s=np.r_[s,s[-1]+2+np.arange(n)*2.];x=np.r_[x,g1(q[:,0],1.5,mode='nearest')];z=np.r_[z,g1(q[:,1],1.5,mode='nearest')];y=np.r_[y,e];src=np.r_[src,np.full(n,-1000.)];seg=np.r_[seg,np.ones(n)];N=len(s);say('second route',2*n,'m long')
