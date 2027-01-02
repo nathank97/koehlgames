@@ -26,7 +26,7 @@ export interface PublicGame {
 }
 export interface PowerOrders { draft: AnyOrder[]; submitted: AnyOrder[] | null; final: boolean }
 export interface Conversation { id: string; kind: "public" | "private" | "group"; name: string | null; members: Power[]; read: number; muted: boolean }
-export interface PlanMark { from: string; to?: string; kind: "move" | "support" | "defend" | "convoy"; note?: string; power?: Power }
+export interface PlanMark { from: string; to?: string; kind: "move" | "support" | "defend" | "convoy" | "note"; note?: string; power?: Power }
 export interface Plan { id: string; name: string; marks: PlanMark[] }
 export interface Message { id: number; rev: number; conv: string; from: Power | null; text: string; replyTo: number | null; when: string; at: number; proposal?: Proposal; status?: ProposalStatus; answers?: Partial<Record<Power, "accepted" | "declined" | "countered">>; plan?: PlanMark[] }
 export interface Sync {

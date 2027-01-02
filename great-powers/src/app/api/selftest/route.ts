@@ -45,7 +45,8 @@ async function play() {
     const unit = s[0].game!.board!.units.find((x) => x.power === mine[0])!; await act(ps[0], id, { type: "draft", phaseNo: 1, orders: { [mine[0]]: [{ type: "hold", unit: unit.loc.split("/")[0] }] } });
     const spy = await Promise.all(ps.slice(1).map((p) => sync(p, id, ZERO))); ok.ordersStaySecret = spy.every((x) => !(mine[0] in (x.mine!.orders ?? {})));
     const t1 = Date.now(); await Promise.all(ps.map((p, i) => act(p, id, { type: "finalize", phaseNo: 1, orders: { [mine[i]]: [] } }))); const turn = Date.now() - t1;
-    await q(`update $S.games set deadline = now() - interval '1 second' where id = $1`, [id]); await Promise.all(Array.from({ length: 12 }, () => reconcile(id)));
+    // the clock runs out twice (talks, then orders) while twelve visitors arrive at the same moment
+    for (let i = 0; i < 2; i++) { await q(`update $S.games set deadline = now() - interval '1 second' where id = $1`, [id]); await Promise.all(Array.from({ length: 12 }, () => reconcile(id))); }
     const h = await q<{ phase_no: number }>(`select phase_no from $S.history where game_id = $1 order by phase_no`, [id]); ok.turnsPlayedOnce = h.length >= 2 && h.every((r, i) => Number(r.phase_no) === i + 1);
     ok.pushKeys = !!(await pushKeys());
     return { ok, allGood: Object.values(ok).every(Boolean), ms: { start: started, threePeopleEndATurn: turn, all: Date.now() - t0 }, phases: h.length };

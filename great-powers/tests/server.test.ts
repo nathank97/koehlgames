@@ -204,7 +204,7 @@ describe("getting back in", () => {
     const [stored] = await q(`select recovery from $S.players where id = $1`, [player.id]); expect(stored.recovery).toMatch(/^[0-9a-f]{64}$/); // only a fingerprint is kept
   });
   it("the host leaving the lobby passes it on; a started game doesn't need the host", async () => {
-    const ps = await people(3), id = await createMatch(ps[0], { config: {} }), g = (await loadGame(id))!; await joinMatch(ps[1], g.code); await joinMatch(ps[2], g.code);
+    const ps = await people(3), id = await createMatch(ps[0], { config: {} }), g = (await loadGame(id))!; await joinMatch(ps[1], g.code); await new Promise((r) => setTimeout(r, 15)); await joinMatch(ps[2], g.code);
     await act(ps[0], id, { type: "leave" }); expect((await loadGame(id))!.host).toBe(ps[1].id);
     await no(() => act(ps[2], id, { type: "start" }), /host/); await no(() => act(ps[1], id, { type: "start" }), /ready/);
     await act(ps[2], id, { type: "ready", ready: true }); await act(ps[1], id, { type: "start" });
@@ -245,6 +245,13 @@ describe("computers", () => {
     expect(g.board!.year).toBeGreaterThanOrEqual(1904); expect(new Set(h.map((x) => x.report.phase)).size).toBeGreaterThan(1);
     expect(h.map((x) => x.n)).toEqual(h.map((_, i) => i + 1)); // no gaps, no repeats
   }, 60000);
+  it("a country with centers but no units can go on and build again", async () => {
+    const [p] = await people(1), id = await createMatch(p, { solo: true, power: "france", config: { ai: "easy" } }), g = (await loadGame(id))!;
+    await no(() => act(p, id, { type: "next" }), /isn't over/);
+    await q(`update $S.games set board = $2::json, version = version + 1 where id = $1`, [id, JSON.stringify({ ...g.board!, units: g.board!.units.filter((u) => u.power !== "france") })]);
+    for (let i = 0; i < 6; i++) { const b = (await loadGame(id))!.board!; if (mustAct(b).includes("france")) break; await act(p, id, { type: "next" }); }
+    const b = (await loadGame(id))!.board!; expect(b.phase).toBe("builds"); expect(mustAct(b)).toContain("france");
+  });
   it("a draw needs every surviving country, computers included", async () => {
     const { ps, id } = await match(7); for (const p of ps.slice(0, 6)) await act(p, id, { type: "vote", kind: "draw" });
     expect((await loadGame(id))!.status).toBe("active"); expect((await sync(ps[0], id, ZERO)).game!.votes.find((v) => v.kind === "draw")!.yes.length).toBe(6);
@@ -285,5 +292,19 @@ describe("notifications", () => {
     const phone = createECDH("prime256v1"); phone.generateKeys();
     const d = generateRequestDetails({ endpoint: "https://push.example.com/x", keys: { p256dh: phone.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } }, "Your orders are needed", { vapidDetails: { subject: "https://koehlgames.vercel.app/great-powers", ...k } });
     expect(String((d.headers as Record<string, string>).Authorization)).toMatch(/^vapid t=/); expect(d.body!.toString()).not.toContain("orders");
+  });
+});
+
+describe("offers and plans", () => {
+  it("a counteroffer closes the first offer and opens the new one", async () => {
+    const { ps, id } = await match(2), s = await Promise.all(ps.map((p) => sync(p, id, ZERO))), [a, b] = s.map((x) => x.mine!.powers[0]), conv = s[0].convs!.find((c) => c.kind === "private" && c.members.includes(b))!.id, season = 1901 * 2;
+    await act(ps[0], id, { type: "say", conv, text: "", proposal: { kind: "peace", season } });
+    const first = (await sync(ps[1], id, ZERO)).msgs!.find((m) => m.proposal && m.from === a)!; await act(ps[1], id, { type: "say", conv, text: "Rather this", replyTo: first.id, proposal: { kind: "alliance", season } }); await act(ps[1], id, { type: "answer", id: first.id, answer: "countered" });
+    const now = (await sync(ps[0], id, ZERO)).msgs!.filter((m) => m.conv === conv && m.proposal); expect(now.map((m) => [m.proposal!.kind, m.status])).toEqual([["peace", "countered"], ["alliance", "open"]]);
+    await no(() => act(ps[1], id, { type: "answer", id: first.id, answer: "accepted" }), /settled/);
+  });
+  it("a saved plan keeps its notes, and only its owner gets it", async () => {
+    const { ps, id } = await match(2); await act(ps[0], id, { type: "plan-save", name: "North", marks: [{ kind: "note", from: "nth", note: "Hold this <b>always</b>" }, { kind: "note", from: "lon" }, { kind: "move", from: "lon", to: "nth" }] });
+    const mine = (await sync(ps[0], id, ZERO)).mine!.plans; expect(mine[0].marks.map((m) => m.kind)).toEqual(["note", "move"]); expect(mine[0].marks[0].note).toContain("Hold this"); expect((await sync(ps[1], id, ZERO)).mine!.plans).toHaveLength(0);
   });
 });

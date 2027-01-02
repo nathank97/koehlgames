@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { POWERS, POWER_INFO, PROVINCES, provOf, type Power } from "@/lib/map/provinces";
 import { centerCount, seasonName } from "@/lib/engine/game";
 import { describeProposal, KIND_NAMES, type Proposal } from "@/lib/diplomacy/proposals";
+import { unitMap } from "@/lib/engine/legal";
+import { sentence } from "@/lib/engine/text";
 import type { Order, Report } from "@/lib/engine/types";
 import type { Conversation, Message } from "@/lib/game/types";
 import { ApiError, get } from "@/lib/client/api";
@@ -11,7 +13,7 @@ import type { GameHook, Turn } from "@/lib/client/useGame";
 import type { Prefs } from "@/lib/client/api";
 import { Flag } from "../map/Flag";
 import { Go, Icon } from "../ui/bits";
-import { CenterChart, yearly } from "./Panels";
+import { CenterChart, Results, yearly } from "./Panels";
 
 const why = { solo: "won the war outright", draw: "share a draw", "turn-limit": "lead when the last year ends", "time-limit": "lead when time runs out" };
 export function stats(turns: Turn[]) {
@@ -55,7 +57,7 @@ function Reveal({ all, turns }: { all: { convs: Conversation[]; msgs: Message[] 
   const list = all.msgs.filter((m) => m.when === at && (!who || m.from === who || conv[m.conv]?.members.includes(who)) && conv[m.conv]?.kind !== "public"), broken = useMemo(() => turns.length ? lies(all.msgs, turns) : [], [all, turns]);
   return <div className="reveal">{broken.length > 0 && <details open><summary>Broken promises ({broken.length})</summary><ul>{broken.slice(0, 60).map((x, i) => <li key={i}>{x}</li>)}</ul></details>}
     <div className="row"><select aria-label="Season" value={at} onChange={(e) => setAt(e.target.value)}>{seasons.map((x) => <option key={x}>{x}</option>)}</select><select aria-label="Country" value={who} onChange={(e) => setWho(e.target.value as Power)}><option value="">Everybody</option>{POWERS.map((p) => <option key={p} value={p}>{POWER_INFO[p].name}</option>)}</select></div>
-    <div className="log">{list.length ? list.map((m) => { const c = conv[m.conv], to = c.members.filter((x) => x !== m.from); return <article key={m.id} style={{ "--c": m.from ? POWER_INFO[m.from].color : "#777" } as React.CSSProperties}><h4>{m.from && <Flag p={m.from} size={16} />}{m.from && POWER_INFO[m.from].name} to {to.map((x) => POWER_INFO[x].name).join(", ")}</h4><p>{m.text}</p>{m.proposal && <p className="quiet">{KIND_NAMES[m.proposal.kind]}: {describeProposal(m.proposal, m.from!, rep?.before ?? [])} {m.status}</p>}</article>; }) : <p className="empty">Nobody spoke in private.</p>}</div></div>;
+    <div className="log">{list.length ? list.map((m) => { const c = conv[m.conv], to = c.members.filter((x) => x !== m.from); return <article key={m.id} style={{ "--c": m.from ? POWER_INFO[m.from].color : "#777" } as React.CSSProperties}><h4>{m.from && <Flag p={m.from} size={16} />}{m.from && POWER_INFO[m.from].name} to {to.map((x) => POWER_INFO[x].name).join(", ")}</h4><p>{m.text}</p>{m.proposal && <p className="quiet">{KIND_NAMES[m.proposal.kind]}: {describeProposal(m.proposal, m.from!, rep?.before ?? [])} <b>{{ open: "No answer", accepted: "Agreed", declined: "Turned down", countered: "Countered", expired: "No answer" }[m.status ?? "open"]}.</b></p>}</article>; }) : <p className="empty">Nobody spoke in private.</p>}</div>{rep && <details><summary>What was ordered in {at}</summary><Results r={rep} /></details>}</div>;
 }
 /** Compares accepted deals with the orders that followed. */
 export function lies(msgs: Message[], turns: Turn[]): string[] {
@@ -63,7 +65,7 @@ export function lies(msgs: Message[], turns: Turn[]): string[] {
   const hit = (r: Report, a: Power, t: Power) => r.outcomes.find((o) => o.power === a && "to" in o.order && o.order.to && o.order.type !== "convoy" && (r.centersBefore[provOf(o.order.to)] === t || r.before.some((u) => u.power === t && provOf(u.loc) === provOf((o.order as { to: string }).to))));
   for (const m of msgs) {
     if (!m.proposal || !m.from || m.status !== "accepted") continue; const p: Proposal = m.proposal, others = Object.keys(m.answers ?? {}) as Power[], r = reps.find((x) => idx(x) === p.season); if (!r) continue;
-    for (const o of p.orders ?? []) { const got = r.outcomes.find((x) => x.unit && provOf(x.unit.loc) === o.order.unit)?.order as Order | undefined; if (!same(o.order, got)) out.push(`${seasonName(r)}: ${POWER_INFO[o.power].name} agreed on an order for ${o.order.unit.toUpperCase()} and gave a different one.`); }
+    for (const o of p.orders ?? []) { const got = r.outcomes.find((x) => x.unit && provOf(x.unit.loc) === o.order.unit)?.order as Order | undefined; if (!same(o.order, got)) { const map = unitMap(r.before); out.push(`${seasonName(r)}: ${POWER_INFO[o.power].name} agreed to "${sentence(o.order, map)}", but ordered ${got ? `"${sentence(got, map)}"` : "nothing"}.`); } }
     if (p.kind === "dmz") for (const a of [m.from, ...others]) for (const x of p.provinces ?? []) if (r.outcomes.some((o) => o.power === a && o.order.type === "move" && provOf(o.order.to) === x)) out.push(`${seasonName(r)}: ${POWER_INFO[a].name} agreed to stay out of ${PROVINCES[x].name}, and moved there.`);
     if (["peace", "alliance", "ceasefire"].includes(p.kind)) for (const q of others.length ? others : []) for (const [a, t] of [[m.from, q], [q, m.from]] as const) { const bad = reps.find((x) => idx(x) >= p.season && idx(x) < p.season + 4 && hit(x, a, t)); if (bad) { out.push(`${seasonName(r)}: ${POWER_INFO[a].name} agreed to peace with ${POWER_INFO[t].name}, and attacked in ${seasonName(bad)}.`); break; } }
   }

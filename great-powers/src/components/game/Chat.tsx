@@ -11,7 +11,9 @@ import { Flag } from "../map/Flag";
 import { Icon, Sheet } from "../ui/bits";
 import { Composer } from "./Composer";
 
-export interface ChatProps { h: GameHook; conv: string | null; setConv: (c: string | null) => void; showPlan: (m: { title: string; marks?: PlanMark[]; orders?: { power: Power; order: Order }[] } | null) => void; copyIn: (o: Order[]) => void; canCopy: boolean; draftPlan: PlanMark[] | null; compose: { target?: string } | null; setCompose: (c: { target?: string } | null) => void }
+/** An open proposal form: about a province, or as an answer to somebody else's proposal. */
+export interface Compose { target?: string; counter?: Message }
+export interface ChatProps { h: GameHook; conv: string | null; setConv: (c: string | null) => void; showPlan: (m: { title: string; marks?: PlanMark[]; orders?: { power: Power; order: Order }[] } | null) => void; copyIn: (o: Order[]) => void; canCopy: boolean; draftPlan: PlanMark[] | null; compose: Compose | null; setCompose: (c: Compose | null) => void }
 
 export const convTitle = (c: Conversation, mine: Power[]) => (c.kind === "public" ? "General Assembly" : c.kind === "group" ? c.name || "Group" : POWER_INFO[c.members.find((m) => !mine.includes(m)) ?? c.members[0]].name);
 
@@ -73,8 +75,8 @@ function Thread({ h, c, back, showPlan, copyIn, canCopy, draftPlan, compose, set
             <article className={own ? "own" : ""} style={{ "--c": m.from ? POWER_INFO[m.from].color : "#777" } as React.CSSProperties}>
               {!own && m.from && (pub || c.kind === "group") && <h4><Flag p={m.from} size={16} />{POWER_INFO[m.from].name}</h4>}
               {src && <blockquote>{src.text.slice(0, 120)}</blockquote>}
-              <p>{m.text}</p>
-              {m.proposal && <Deal m={m} h={h} own={own} showPlan={showPlan} copyIn={copyIn} canCopy={canCopy} />}
+              {!(m.proposal && m.text === describeProposal(m.proposal, m.from!, game!.board?.units ?? [])) && <p>{m.text}</p>}
+              {m.proposal && <Deal m={m} h={h} own={own} showPlan={showPlan} copyIn={copyIn} canCopy={canCopy} counter={() => setCompose({ counter: m })} />}
               {m.plan && <button className="btn small" onClick={() => showPlan({ title: `${m.from ? POWER_INFO[m.from].name : ""}'s plan`, marks: m.plan })}><Icon n="eye" size={15} />See it on the map</button>}
               <footer><time title={new Date(m.at).toLocaleString()}>{new Date(m.at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</time>{mine!.canTalk && <button onClick={() => { setReply(m); area.current?.focus(); }} aria-label="Reply"><Icon n="reply" size={14} /></button>}</footer>
             </article></div>; })}
@@ -88,18 +90,18 @@ function Thread({ h, c, back, showPlan, copyIn, canCopy, draftPlan, compose, set
         <div className="extras">{game!.status === "active" && <button className="btn ghost small" onClick={() => setCompose({})}><Icon n="deal" size={15} />Make a proposal</button>}{draftPlan?.length ? <button className="btn ghost small" onClick={() => void send({ plan: draftPlan })}><Icon n="pen" size={15} />Share my plan</button> : null}</div>
         {err && <p className="bad">{err}</p>}
       </div> : <p className="closed"><Icon n="lock" size={16} />Talks are closed {game!.board?.phase === "movement" ? "while final orders are written" : game!.status === "over" ? "here" : "until the next season"}.</p>}
-      {compose && game!.board && as && <Composer board={game!.board} me={as} members={c.members} target={compose.target} onClose={() => setCompose(null)} onSend={async (p: Proposal) => { try { await h.act({ type: "say", conv: c.id, as, text, proposal: p }); type(""); setCompose(null); return null; } catch (e) { return (e as ApiError).message; } }} />}
+      {compose && game!.board && as && <Composer board={game!.board} me={as} members={c.members} target={compose.target} start={compose.counter?.proposal} onClose={() => setCompose(null)} onSend={async (p: Proposal) => { try { await h.act({ type: "say", conv: c.id, as, text, proposal: p, ...(compose.counter ? { replyTo: compose.counter.id } : {}) }); if (compose.counter) await h.act({ type: "answer", id: compose.counter.id, answer: "countered" }).catch(() => {}); type(""); setCompose(null); return null; } catch (e) { return (e as ApiError).message; } }} />}
     </div>
   );
 }
 
 const WORD = { open: "Waiting for an answer", accepted: "Agreed", declined: "Turned down", countered: "Answered with another offer", expired: "Too late now" };
-function Deal({ m, h, own, showPlan, copyIn, canCopy }: { m: Message; h: GameHook; own: boolean } & Pick<ChatProps, "showPlan" | "copyIn" | "canCopy">) {
+function Deal({ m, h, own, showPlan, copyIn, canCopy, counter }: { m: Message; h: GameHook; own: boolean; counter: () => void } & Pick<ChatProps, "showPlan" | "copyIn" | "canCopy">) {
   const p = m.proposal!, my = h.mine!.powers, [err, setErr] = useState(""), units = h.game!.board?.units ?? [], mineToGive = (p.orders ?? []).filter((o) => my.includes(o.power)).map((o) => o.order), answered = Object.entries(m.answers ?? {}), me = answered.find(([w]) => my.includes(w as Power));
   const say = async (answer: string) => { try { await h.act({ type: "answer", id: m.id, answer }); } catch (e) { setErr((e as ApiError).message); } };
   return <div className={`deal ${m.status}`}><h5><Icon n="deal" size={15} />{KIND_NAMES[p.kind]}</h5><p>{describeProposal(p, m.from!, units)}</p>{p.note && <p className="quiet">{p.note}</p>}
     <p className="state">{WORD[m.status ?? "open"]}{answered.length > 1 && `: ${answered.map(([w, a]) => `${POWER_INFO[w as Power].name} ${a}`).join(", ")}`}</p>
     <div className="row">{(p.orders?.length || p.provinces?.length) ? <button className="btn small ghost" onClick={() => showPlan({ title: KIND_NAMES[p.kind], orders: p.orders, marks: p.provinces?.map((x) => ({ from: x, kind: "defend" as const })) })}><Icon n="eye" size={15} />Show on map</button> : null}
-      {!own && m.status === "open" && !me && h.mine!.canTalk && <><button className="btn small" onClick={() => void say("accepted")}>Accept</button><button className="btn small ghost" onClick={() => void say("declined")}>Decline</button></>}
+      {!own && m.status === "open" && !me && h.mine!.canTalk && <><button className="btn small" onClick={() => void say("accepted")}>Accept</button><button className="btn small ghost" onClick={() => void say("declined")}>Decline</button><button className="btn small ghost" onClick={counter}>Counter</button></>}
       {canCopy && mineToGive.length > 0 && (own || m.status === "accepted") && m.status !== "declined" && m.status !== "expired" && <button className="btn small ghost" onClick={() => copyIn(mineToGive)}><Icon n="orders" size={15} />Put in my orders</button>}</div>{err && <p className="bad">{err}</p>}</div>;
 }

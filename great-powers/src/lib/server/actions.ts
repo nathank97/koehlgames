@@ -106,8 +106,8 @@ export async function act(p: Player, id: string, body: In): Promise<Record<strin
     case "plan-delete": await q(`delete from $S.plans where id = $1 and player_id = $2`, [String(body.id), p.id]); return {};
     case "reclaim": await q(`with s as (update $S.seats set takeover = false, missed = 0 where game_id = $1 and player_id = $2 returning 1) update $S.games set version = version + 1, updated_at = now() where id = $1 and exists (select 1 from s)`, [id, p.id]); return {};
     case "next": {
-      // everybody human is out of it: whoever is watching may turn the page
-      const alive = seats.some((s) => isHuman(s) && g.board && isAlive(g.board, s.power)); if (alive || g.deadline) throw new Refused("The turn isn't over yet.");
+      // nobody human has anything to order: all of them are beaten, or what is left of a country has centers but no units
+      if (g.deadline || (g.board && waitingFor(g, seats, new Set()).length)) throw new Refused("The turn isn't over yet.");
       await reconcile(id, true); return {};
     }
     case "rematch": return rematch(p, g, seats, body.shuffle === true);
@@ -222,7 +222,7 @@ async function post(g: Game, conv: string, from: Power | null, body: string, ext
 export function cleanMarks(raw: unknown): PlanMark[] {
   const ok = (x: unknown): x is string => typeof x === "string" && x.length <= 6 && provOf(x) in PROVINCES;
   return (Array.isArray(raw) ? raw.slice(0, 60) : []).flatMap((m) => {
-    if (!m || !ok(m.from) || !["move", "support", "defend", "convoy"].includes(m.kind) || (m.to !== undefined && !ok(m.to))) return [];
+    if (!m || !ok(m.from) || !["move", "support", "defend", "convoy", "note"].includes(m.kind) || (m.kind === "note" && !text(m.note, 120)) || (m.to !== undefined && !ok(m.to))) return [];
     return [{ from: m.from, kind: m.kind, ...(m.to ? { to: m.to } : {}), ...(m.note ? { note: text(m.note, 120) } : {}), ...(POWERS.includes(m.power) ? { power: m.power } : {}) }];
   });
 }
@@ -292,7 +292,7 @@ async function setStatus(id: number, who: Power, a: "accepted" | "declined" | "c
 }
 
 async function answer(g: Game, seats: Seat[], mine: Power[], body: In): Promise<Record<string, unknown>> {
-  const a = body.answer === "accepted" ? "accepted" : body.answer === "declined" ? "declined" : null; if (!a) throw new Refused("Say yes or no.");
+  const a = body.answer === "accepted" ? "accepted" : body.answer === "declined" ? "declined" : body.answer === "countered" ? "countered" : null; if (!a) throw new Refused("Say yes or no.");
   const [m] = await q(`select m.id, m.sender, m.proposal, m.status, m.answers, m.conv_id, c.members from $S.msgs m join $S.convs c on c.id = m.conv_id where m.id = $1 and m.game_id = $2 and c.members && $3::text[]`, [Number(body.id) || 0, g.id, mine]);
   if (!m || !m.proposal) throw new Refused("That proposal isn't there any more.", 404);
   if (!canTalk(g, mine)) throw new Refused("Talks are closed right now.");
@@ -300,7 +300,7 @@ async function answer(g: Game, seats: Seat[], mine: Power[], body: In): Promise<
   if (!who || mine.includes(from)) throw new Refused("It's for the others to answer that.");
   if (m.status !== "open") throw new Refused("That proposal has already been settled.", 409);
   const all = { ...((m.answers ?? {}) as Record<string, string>), [who]: a }, need = members.filter((x) => x !== from), p = m.proposal as Proposal;
-  await setStatus(Number(m.id), who, a, a === "declined" ? "declined" : need.every((x) => all[x] === "accepted") ? "accepted" : "open");
+  await setStatus(Number(m.id), who, a, a !== "accepted" ? a : need.every((x) => all[x] === "accepted") ? "accepted" : "open");
   if (p.kind === "draw" && a === "accepted") await castDraw(g, mine, true);
   const s = ownerOf(g, seats, from);
   if (s && !isHuman(s) && a === "accepted") { const recent = await recentReports(g.id); await withMemory(g, from, (mem) => accepted(viewFor(g, from, mem, recent, seats), who, p)); }

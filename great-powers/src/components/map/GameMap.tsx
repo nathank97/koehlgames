@@ -14,7 +14,7 @@ const AT = geo.at as unknown as Record<string, { u: XY; l: XY; c?: XY; coast?: R
 const LAND = geo.land as Record<string, string>, SEA = geo.sea as Record<string, string>;
 export const spot = (loc: string): XY => { const a = AT[provOf(loc)], c = coastOf(loc); return (c && a.coast?.[c]) || a.u; };
 
-export interface Arrow { id: string; kind: "move" | "hold" | "support" | "convoy" | "retreat" | "build" | "remove"; from: string; to?: string; /** for support and convoy: the unit being helped */ via?: string; color: string; state?: "plan" | "draft" | "ok" | "fail" | "cut"; dim?: boolean }
+export interface Arrow { id: string; kind: "move" | "hold" | "support" | "convoy" | "retreat" | "build" | "remove" | "note"; /** words pinned to a province */ note?: string; from: string; to?: string; /** for support and convoy: the unit being helped */ via?: string; /** what a build will be */ unit?: "A" | "F"; color: string; state?: "plan" | "draft" | "ok" | "fail" | "cut"; dim?: boolean }
 export interface View { terrain: boolean; political: boolean; stars: boolean; units: boolean; labels: "abbr" | "name" | "none"; colorblind: boolean }
 export const VIEW: View = { terrain: true, political: true, stars: true, units: true, labels: "abbr", colorblind: false };
 export interface MapHandle { reset(): void; focus(provs: string[], zoom?: number): void; zoom(by: number): void; /** Where a province is on the screen right now. */ where(loc: string): XY }
@@ -90,7 +90,8 @@ function ArrowMark({ a, k }: { a: Arrow; k: number }) {
   const head = (c: { end: XY; ang: number }, size = 1) => <path d="M7 0L-9-8.5-5 0-9 8.5z" transform={`translate(${c.end[0]} ${c.end[1]}) rotate(${(c.ang * 180) / Math.PI}) scale(${k * size})`} fill={color} stroke="#120d06" strokeWidth="1.4" />;
   const cross = (p: XY) => <g transform={`translate(${p[0]} ${p[1]}) scale(${k})`}><circle r="9" fill="#2b1a14" stroke="#e7d6ac" strokeWidth="1.2" /><path d="M-4-4L4 4M4-4L-4 4" stroke="#ff8f7a" strokeWidth="2.6" strokeLinecap="round" /></g>;
   if (a.kind === "hold" || (a.kind === "support" && !a.to && !a.via)) return <g className={cls}><ellipse cx={from[0]} cy={from[1] + 4} rx={33 * k} ry={23 * k} fill="none" stroke="#120d06" strokeWidth={w * 0.95} opacity=".5" /><ellipse cx={from[0]} cy={from[1] + 4} rx={33 * k} ry={23 * k} fill="none" stroke={color} strokeWidth={w * 0.55} /></g>;
-  if (a.kind === "build" || a.kind === "remove") return <g className={cls} transform={`translate(${from[0]} ${from[1]}) scale(${k})`}><circle r="30" fill="none" stroke={a.kind === "build" ? "#f2d27a" : "#ff8f7a"} strokeWidth="3.5" strokeDasharray="7 4" /></g>;
+  if (a.kind === "build" || a.kind === "remove") return <g className={cls} transform={`translate(${from[0]} ${from[1]}) scale(${k})`}><circle r="30" fill="none" stroke={a.kind === "build" ? "#f2d27a" : "#ff8f7a"} strokeWidth="3.5" strokeDasharray="7 4" />{a.unit && <g opacity=".82" style={{ color: a.color }}><Piece type={a.unit} /></g>}</g>;
+  if (a.kind === "note") { const t = (a.note ?? "").slice(0, 40), w2 = t.length * 7.4 + 16; return <g className={cls} transform={`translate(${from[0]} ${from[1] - 30 * k}) scale(${k * 1.6})`}><path d={`M${-w2 / 2}-13H${w2 / 2}V9H6L0 17-6 9H${-w2 / 2}z`} fill="#fbf3da" stroke="#3a2a14" strokeWidth="1.3" /><text textAnchor="middle" y="3" fontSize="14" fill="#20170b" fontFamily="var(--body)">{t}</text></g>; }
   if (a.kind === "move" || a.kind === "retreat") {
     const c = curve(from, spot(a.to!)), col = a.kind === "retreat" && !bad ? "#ffb13d" : color;
     return <g className={cls}><path d={c.d} fill="none" stroke="#120d06" strokeWidth={w * 1.5} opacity=".55" strokeLinecap="round" /><path d={c.d} fill="none" stroke={col} strokeWidth={w * 0.85} strokeLinecap="round" strokeDasharray={a.state === "plan" ? `${10 * k} ${7 * k}` : undefined} />{head(c, 1.15)}{bad && cross(c.mid)}</g>;
@@ -176,8 +177,7 @@ export function GameMap(props: MapProps) {
     if (!pts.current.delete(e.pointerId)) return; const s = start.current;
     if (pts.current.size) { begin(); return; }
     start.current = null; if (!s || s.moved || e.type === "pointercancel") return;
-    const now = performance.now(), here = provAt(e.clientX, e.clientY);
-    if (now - lastTap.current < 280 && e.pointerType === "mouse" && !here) { zoomAt(e.clientX, e.clientY, 1.8); return; }
+    byMouse.current = e.pointerType === "mouse"; const now = performance.now(), here = provAt(e.clientX, e.clientY);
     lastTap.current = now;
     if (!onPick) return;
     // a fingertip covers more than one small province: work out which one was meant, or ask
@@ -192,7 +192,7 @@ export function GameMap(props: MapProps) {
     }
     if (here) onPick(here);
   };
-  const dbl = (e: React.MouseEvent) => { if (!provAt(e.clientX, e.clientY) || !onPick) zoomAt(e.clientX, e.clientY, 1.8); };
+  const byMouse = useRef(true), dbl = (e: React.MouseEvent) => { if (byMouse.current) { zoomAt(e.clientX, e.clientY, 1.8); } };
 
   /** Pieces and names shrink more slowly than the map, so they stay readable from afar. */
   const k = Math.min(2.2, Math.max(0.8, 29 / (48 * px))), lab = Math.min(24, Math.max(11, 11.5 / px)), ground = useMemo(() => <Ground centers={centers} view={view} />, [centers, view]);

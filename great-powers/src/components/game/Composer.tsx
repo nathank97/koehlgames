@@ -8,9 +8,10 @@ import { KIND_NAMES, PROPOSAL_KINDS, describeProposal, seasonIndex, type Proposa
 import { Go, Sheet } from "../ui/bits";
 
 const byName = (a: string, b: string) => PROVINCES[a].name.localeCompare(PROVINCES[b].name);
-export function Composer({ board, me, members, target, onClose, onSend }: { board: Board; me: Power; members: Power[]; target?: string; onClose: () => void; onSend: (p: Proposal) => Promise<string | null> }) {
+export function Composer({ board, me, members, target: at, start, onClose, onSend }: { board: Board; me: Power; members: Power[]; target?: string; /** the proposal this one answers */ start?: Proposal; onClose: () => void; onSend: (p: Proposal) => Promise<string | null> }) {
+  const first = start?.orders?.find((o) => "to" in o.order && o.order.to)?.order as { to?: string } | undefined, target = at ?? (first?.to ? provOf(first.to) : undefined);
   const others = members.filter((m) => m !== me), map = useMemo(() => unitMap(board.units), [board]), owner = target ? map[target]?.power ?? board.centers[target] : undefined;
-  const [kind, setKind] = useState<ProposalKind>(target ? "support" : "peace"), [goal, setGoal] = useState(target ?? ""), [mover, setMover] = useState(""), [helpers, setHelpers] = useState<string[]>([]), [against, setAgainst] = useState<Power | "">(owner && !members.includes(owner) ? owner : ""), [places, setPlaces] = useState<string[]>([]), [split, setSplit] = useState<Record<string, string[]>>({}), [note, setNote] = useState(""), [err, setErr] = useState("");
+  const [kind, setKind] = useState<ProposalKind>(start ? (start.kind === "support" ? "offer-support" : start.kind === "offer-support" ? "support" : start.kind) : target ? "support" : "peace"), [goal, setGoal] = useState(target ?? ""), [mover, setMover] = useState(""), [helpers, setHelpers] = useState<string[]>([]), [against, setAgainst] = useState<Power | "">(owner && !members.includes(owner) ? owner : ""), [places, setPlaces] = useState<string[]>(start?.provinces ?? []), [split, setSplit] = useState<Record<string, string[]>>((start?.split as Record<string, string[]>) ?? {}), [note, setNote] = useState(""), [err, setErr] = useState("");
   const war = kind === "support" || kind === "offer-support" || kind === "attack", U = (who: Power[]) => board.units.filter((u) => who.includes(u.power));
   const goers = kind === "support" ? [me] : kind === "offer-support" ? others : members, aiders = kind === "support" ? others : kind === "offer-support" ? [me] : members;
   const goals = PROVINCE_IDS.filter((p) => U(goers).some((u) => provOf(u.loc) === p || canEnter(u, p)) && U(aiders).some((u) => canEnter(u, p))).sort(byName);
@@ -32,7 +33,7 @@ export function Composer({ board, me, members, target, onClose, onSend }: { boar
   };
   const ready = build(), third = (Object.keys(POWER_INFO) as Power[]).filter((p) => !members.includes(p) && board.units.some((u) => u.power === p));
   const pickUnit = (u: (typeof board.units)[number]) => `${POWER_INFO[u.power].adj} ${u.type === "A" ? "army" : "fleet"}, ${PROVINCES[provOf(u.loc)].name}`;
-  return <Sheet title="Make a proposal" onClose={onClose}>
+  return <Sheet title={start ? "Make a counteroffer" : "Make a proposal"} onClose={onClose}>
     <label className="field">What do you propose?<select value={kind} onChange={(e) => { setKind(e.target.value as ProposalKind); setErr(""); setHelpers([]); setMover(""); }}>{PROPOSAL_KINDS.map((k) => <option key={k} value={k}>{KIND_NAMES[k]}</option>)}</select></label>
     {war && <><label className="field">Where?<select value={goal} onChange={(e) => { setGoal(e.target.value); setMover(""); setHelpers([]); }}><option value="">Pick a province</option>{goals.map((p) => <option key={p} value={p}>{PROVINCES[p].name}</option>)}</select></label>
       {goal && <><label className="field">Which unit goes in (or holds)?<select value={mid ?? ""} onChange={(e) => { setMover(e.target.value); setHelpers([]); }}>{movers.map((u) => <option key={u.loc} value={provOf(u.loc)}>{pickUnit(u)}{provOf(u.loc) === goal ? " (holding)" : ""}</option>)}</select></label>

@@ -11,12 +11,12 @@ export function orderArrow(o: AnyOrder, color: string, state: Arrow["state"], id
     case "support": return { id, kind: "support", from: at ?? o.unit, via: o.from, to: o.to, color, state };
     case "convoy": return { id, kind: "convoy", from: o.unit, via: o.from, to: o.to, color, state };
     case "retreat": return { id, kind: "retreat", from: at ?? o.unit, to: o.to, color, state };
-    case "build": return { id, kind: "build", from: o.loc, color, state };
+    case "build": return { id, kind: "build", from: o.loc, unit: o.unitType, color, state };
     case "remove": case "disband": return { id, kind: "remove", from: at ?? o.unit, color, state };
     default: return null;
   }
 }
-export const planArrows = (marks: PlanMark[], tag = "p"): Arrow[] => marks.map((m, i) => ({ id: `${tag}${i}`, kind: m.kind === "defend" ? "hold" : m.kind === "convoy" ? "move" : m.kind, from: m.from, to: m.to, via: m.kind === "support" ? m.to : undefined, color: m.power ? tint(m.power) : m.kind === "support" ? "#ffe9a8" : m.kind === "convoy" ? "#8fd3ff" : "#ffffff", state: "plan" })).map((a) => (a.kind === "support" ? { ...a, to: undefined } : a)) as Arrow[];
+export const planArrows = (marks: PlanMark[], tag = "p"): Arrow[] => marks.map((m, i) => ({ id: `${tag}${i}`, note: m.kind === "note" ? m.note : undefined, kind: m.kind === "note" ? "note" : m.kind === "defend" ? "hold" : m.kind === "convoy" ? "move" : m.kind, from: m.from, to: m.to, via: m.kind === "support" ? m.to : undefined, color: m.power ? tint(m.power) : m.kind === "support" ? "#ffe9a8" : m.kind === "convoy" ? "#8fd3ff" : "#ffffff", state: "plan" })).map((a) => (a.kind === "support" ? { ...a, to: undefined } : a)) as Arrow[];
 /** Bright enough to see on the dark countries. */
 export const tint = (p: Power) => ({ england: "#7f9fe8", france: "#8fc4f2", germany: "#b9bcc4", austria: "#f07b86", italy: "#7fcf8f", russia: "#fbf7ea", turkey: "#ffd25e" })[p];
 

@@ -44,7 +44,11 @@ export function Hand({ h, o, tight }: { h: GameHook; o: OrdersHook; tight?: bool
   if (o.robot) return <div className="hand"><p>A computer has been running your country because you missed turns.</p><Go run={() => h.act({ type: "reclaim" }).catch(() => {})}>Take back command</Go></div>;
   if (o.locked) return <div className="hand"><p><Icon n="lock" size={16} />Your orders are final. {waiting(h)}</p><Go className="btn ghost" run={() => o.send("reopen")}>Change them</Go></div>;
   if (!o.open) return null;
-  const go = async () => { if (left > 0 && h.game!.board!.phase === "movement" && o.todo.done === 0 && !confirm("You haven't ordered any units. They will all hold. End your turn anyway?")) return; await o.send("finalize"); };
+  const go = async () => {
+    const phase = h.game!.board!.phase, names = o.todo.missing.map((p) => PROVINCES[p].name).join(", "), end = solo ? "End the turn" : "Make it final";
+    const ask = left <= 0 ? "" : phase === "movement" ? (o.todo.done ? `${names} ${left > 1 ? "have" : "has"} no order and will hold. ${end} anyway?` : `You haven't ordered any units. They will all hold. ${end} anyway?`) : phase === "retreats" ? `${names} ${left > 1 ? "have" : "has"} nowhere to go yet and will be disbanded. ${end} anyway?` : `You have ${left} more to decide. Builds you skip are lost, and removals are picked for you. ${end} anyway?`;
+    if (ask && !confirm(ask)) return; await o.send("finalize");
+  };
   return <div className={`hand ${tight ? "tight" : ""}`}>
     {!tight && !solo && <p className="quiet">{o.submitted ? "Handed in. You can still change them until the turn ends." : untimed ? "The turn ends when everybody is final." : "Hand them in to be safe. Make them final if you don't need more time."}</p>}
     <div className="row">{!solo && !tight && <Go className="btn ghost" run={() => o.send("submit")}>{o.submitted ? "Hand in again" : "Hand in"}</Go>}<Go className="btn" run={go}>{solo ? "End turn" : "Make final"}</Go></div>

@@ -139,15 +139,22 @@ export function menace(b: Board, p: Power): number {
   return Math.max(0, n - 5) * 0.15 + Math.max(0, n - second - 1) * 0.05 + (n >= 12 ? 0.3 : 0) + (n >= 15 ? 0.6 : 0);
 }
 
+/**
+ * What experienced players know about the map: England and Turkey sit in corners and are hard to stop once they grow, so
+ * they are watched early. Austria and Germany are open on every side, and a neighbor is usually better off with them as a
+ * buffer. This is only how computers judge each other. The rules and the map treat every country the same.
+ */
+const CORNER: Partial<Record<Power, number>> = { england: 0.9, turkey: 1 }, MIDDLE: Partial<Record<Power, number>> = { austria: 1, germany: 0.75, italy: 0.2, russia: 0.2 };
+const lean = (b: Board, q: Power) => { const n = size(b, q); return (n <= 7 ? (MIDDLE[q] ?? 0) * 0.8 : 0) - (CORNER[q] ?? 0) * 0.28 * Math.min(4, Math.max(0, n - 3)); };
 /** Who feels how about whom, as this country sees it. */
 export function outlook(m: Memory, me: Power, b: Board, recent: Report[]): number[][] {
   const mood = publicMood(recent), i = POWERS.indexOf(me), t = TRAITS[m.personality], clamp = (x: number) => Math.max(-1, Math.min(0.95, x));
-  const rel = mood.map((row, a) => row.map((x, q) => clamp(-0.08 + x - menace(b, POWERS[q]) * (a === q ? 0 : 0.9))));
+  const rel = mood.map((row, a) => row.map((x, q) => clamp(-0.08 + x + (a === q ? 0 : lean(b, POWERS[q])) - menace(b, POWERS[q]) * (a === q ? 0 : 0.9))));
   for (const p of POWERS) {
     if (p === me) continue;
     const q = POWERS.indexOf(p), d = bond(m, p), threat = menace(b, p) * t.watch;
     const pact = active(m, p).filter((x) => x.sincere), ally = pact.some((x) => x.kind === "alliance"), peace = ally || pact.some((x) => x.kind === "peace" || x.kind === "ceasefire");
-    rel[i][q] = clamp((m.rival && m.rival !== p ? 0.45 : 0.02) + (d.trust - 0.5) * 0.9 + (ally ? 0.55 : peace ? 0.38 : 0) * (0.5 + t.honor * 0.5) - threat - (m.rival === p ? 0.45 : 0));
+    rel[i][q] = clamp(lean(b, p) + (m.rival && m.rival !== p ? 0.45 : 0.02) + (d.trust - 0.5) * 0.9 + (ally ? 0.55 : peace ? 0.38 : 0) * (0.5 + t.honor * 0.5) - threat - (m.rival === p ? 0.45 : 0));
     const said = active(m, p), friend = said.some((x) => x.kind === "alliance") ? 0.5 : said.some((x) => ["peace", "ceasefire"].includes(x.kind)) ? 0.35 : 0;
     rel[q][i] = clamp(rel[q][i] * 0.6 + (d.trust - 0.5) * 0.8 + friend * (0.3 + d.trust) - menace(b, me) * 0.8);
   }
