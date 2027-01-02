@@ -265,7 +265,7 @@ export class Thinker {
 
   /** Plays one full set of plans and returns how it turned out for country p. */
   play(plans: Plan[], p: number): number {
-    const t = this.turn, { n, P, W, Y } = this;
+    const t = this.turn, { n, P, Y } = this;
     t.n = n;
     for (let w = 0; w < 7; w++) { const U = this.mine[w], pl = plans[w]; for (let i = 0; i < U.length; i++) { const u = U[i]; t.P[u] = P[u]; t.W[u] = w; t.K[u] = pl.k[i]; t.T[u] = pl.t[i]; t.S[u] = pl.s[i]; t.V[u] = 0; this.newLoc[u] = pl.to[i]; } }
     for (let u = 0; u < n; u++) {

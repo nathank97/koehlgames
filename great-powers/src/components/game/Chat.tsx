@@ -16,7 +16,7 @@ export interface ChatProps { h: GameHook; conv: string | null; setConv: (c: stri
 export const convTitle = (c: Conversation, mine: Power[]) => (c.kind === "public" ? "General Assembly" : c.kind === "group" ? c.name || "Group" : POWER_INFO[c.members.find((m) => !mine.includes(m)) ?? c.members[0]].name);
 
 export function Chat({ h, conv, setConv, showPlan, copyIn, canCopy, draftPlan, compose, setCompose }: ChatProps) {
-  const { game, mine, convs, msgs, unread } = h, my = mine?.powers ?? [], [group, setGroup] = useState(false), [find, setFind] = useState("");
+  const { game, mine, convs, msgs, unread } = h, my = useMemo(() => mine?.powers ?? [], [mine]), [group, setGroup] = useState(false), [find, setFind] = useState("");
   const list = useMemo(() => { const last: Record<string, number> = {}; for (const m of msgs) last[m.conv] = m.id; const order = (c: Conversation) => (c.kind === "public" ? 0 : c.kind === "group" ? 1 : 2);
     return convs.filter((c) => !(c.kind === "private" && c.members.every((m) => my.includes(m)))).map((c) => ({ c, last: last[c.id] ?? 0 })).sort((a, b) => order(a.c) - order(b.c) || (unread[b.c.id] ? 1 : 0) - (unread[a.c.id] ? 1 : 0) || b.last - a.last).map((x) => x.c);
   }, [convs, msgs, my, unread]);
@@ -60,7 +60,6 @@ function Thread({ h, c, back, showPlan, copyIn, canCopy, draftPlan, compose, set
     try { await h.act({ type: "say", conv: c.id, as, text, replyTo: reply?.id, ...extra }); type(""); setReply(null); setTimeout(() => end.current?.scrollIntoView({ block: "end" }), 30); } catch (e) { setErr((e as ApiError).message); } finally { setBusy(false); area.current?.focus({ preventScroll: true }); }
   };
   const color = pub ? "#8a2f1d" : others.length === 1 ? POWER_INFO[others[0]].color : "#5c4a23", ink = pub || others.length > 1 ? "#fff" : POWER_INFO[others[0]].ink;
-  let season = "";
   return (
     <div className="thread">
       <header style={{ background: color, color: ink }}><button className="ic" onClick={back} aria-label="All conversations"><Icon n="back" /></button>{others.length === 1 ? <Flag p={others[0]} size={26} /> : <Icon n={pub ? "world" : "chat"} size={18} />}<b>{title}</b>
@@ -69,7 +68,7 @@ function Thread({ h, c, back, showPlan, copyIn, canCopy, draftPlan, compose, set
       <div className="log" ref={box} aria-live="polite">
         {msgs.length >= 40 && more && <button className="btn ghost small" onClick={async () => { const k = await h.older(c.id, msgs[0].id); if (k < 50) setMore(false); }}>Earlier messages</button>}
         {!msgs.length && <p className="empty">{pub ? "Speak to all of Europe. Everybody in this match can read what you write here." : `Nobody but ${others.map((o) => POWER_INFO[o].name).join(", ")} and you can read this. Not the host either.`}</p>}
-        {msgs.map((m) => { const own = !!m.from && my.includes(m.from), head = m.when !== season ? (season = m.when) : null, src = m.replyTo ? msgs.find((x) => x.id === m.replyTo) : null;
+        {msgs.map((m, mi) => { const own = !!m.from && my.includes(m.from), head = m.when !== msgs[mi - 1]?.when ? m.when : null, src = m.replyTo ? msgs.find((x) => x.id === m.replyTo) : null;
           return <div key={m.id}>{head && <p className="era"><span>{head}</span></p>}
             <article className={own ? "own" : ""} style={{ "--c": m.from ? POWER_INFO[m.from].color : "#777" } as React.CSSProperties}>
               {!own && m.from && (pub || c.kind === "group") && <h4><Flag p={m.from} size={16} />{POWER_INFO[m.from].name}</h4>}

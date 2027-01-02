@@ -1,7 +1,7 @@
 "use client";
 /** After the war: final standings, numbers, and, if every person agrees, all the secret conversations. */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { POWERS, POWER_INFO, provOf, type Power } from "@/lib/map/provinces";
+import { POWERS, POWER_INFO, PROVINCES, provOf, type Power } from "@/lib/map/provinces";
 import { centerCount, seasonName } from "@/lib/engine/game";
 import { describeProposal, KIND_NAMES, type Proposal } from "@/lib/diplomacy/proposals";
 import type { Order, Report } from "@/lib/engine/types";
@@ -29,10 +29,10 @@ export function stats(turns: Turn[]) {
 }
 
 export function Over({ h, prefs, home, open, campaign, seeMap }: { h: GameHook; prefs: Prefs; home: () => void; open: (id: string) => void; campaign: () => void; seeMap: () => void }) {
-  const g = h.game!, b = g.board!, e = g.ending!, { loadAll } = h, [err, setErr] = useState(""), [all, setAll] = useState<{ convs: Conversation[]; msgs: Message[] } | null>(null), told = useRef(false);
+  const g = h.game!, b = g.board!, e = g.ending!, { loadAll, turns } = h, [err, setErr] = useState(""), [all, setAll] = useState<{ convs: Conversation[]; msgs: Message[] } | null>(null), told = useRef(false);
   useEffect(() => { void loadAll().catch(() => {}); }, [loadAll]);
-  const s = useMemo(() => stats(h.turns), [h.turns]), rank = g.seats.filter((x) => x.human || x.level).map((x) => ({ x, n: centerCount(b, x.power) })).sort((p, q) => Number(e.winners.includes(q.x.power)) - Number(e.winners.includes(p.x.power)) || q.n - p.n || s[q.x.power].until - s[p.x.power].until);
-  const mine = h.mine?.powers ?? [], won = mine.some((p) => e.winners.includes(p)), vote = g.votes.find((v) => v.kind === "reveal"), people = g.members.length, done = vote && vote.yes.length >= people, days = g.ending && h.turns.length ? g.ending.at : 0;
+  const s = stats(turns), rank = g.seats.filter((x) => x.human || x.level).map((x) => ({ x, n: centerCount(b, x.power) })).sort((p, q) => Number(e.winners.includes(q.x.power)) - Number(e.winners.includes(p.x.power)) || q.n - p.n || s[q.x.power].until - s[p.x.power].until);
+  const mine = useMemo(() => h.mine?.powers ?? [], [h.mine]), won = mine.some((p) => e.winners.includes(p)), vote = g.votes.find((v) => v.kind === "reveal"), people = g.members.length, done = vote && vote.yes.length >= people, days = g.ending && h.turns.length ? g.ending.at : 0;
   // one line for the Koehl Games stats page, once per match and device
   useEffect(() => {
     if (told.current || !mine.length || location.hostname !== "koehlgames.vercel.app") return; told.current = true;
@@ -64,6 +64,7 @@ export function lies(msgs: Message[], turns: Turn[]): string[] {
   for (const m of msgs) {
     if (!m.proposal || !m.from || m.status !== "accepted") continue; const p: Proposal = m.proposal, others = Object.keys(m.answers ?? {}) as Power[], r = reps.find((x) => idx(x) === p.season); if (!r) continue;
     for (const o of p.orders ?? []) { const got = r.outcomes.find((x) => x.unit && provOf(x.unit.loc) === o.order.unit)?.order as Order | undefined; if (!same(o.order, got)) out.push(`${seasonName(r)}: ${POWER_INFO[o.power].name} agreed on an order for ${o.order.unit.toUpperCase()} and gave a different one.`); }
+    if (p.kind === "dmz") for (const a of [m.from, ...others]) for (const x of p.provinces ?? []) if (r.outcomes.some((o) => o.power === a && o.order.type === "move" && provOf(o.order.to) === x)) out.push(`${seasonName(r)}: ${POWER_INFO[a].name} agreed to stay out of ${PROVINCES[x].name}, and moved there.`);
     if (["peace", "alliance", "ceasefire"].includes(p.kind)) for (const q of others.length ? others : []) for (const [a, t] of [[m.from, q], [q, m.from]] as const) { const bad = reps.find((x) => idx(x) >= p.season && idx(x) < p.season + 4 && hit(x, a, t)); if (bad) { out.push(`${seasonName(r)}: ${POWER_INFO[a].name} agreed to peace with ${POWER_INFO[t].name}, and attacked in ${seasonName(bad)}.`); break; } }
   }
   return [...new Set(out)];

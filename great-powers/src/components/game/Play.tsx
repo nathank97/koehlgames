@@ -26,12 +26,13 @@ interface Show { turns: Turn[]; i: number; list: Frame[]; f: number; playing: bo
 export function Play({ id, home, open }: { id: string; home: () => void; open: (id: string) => void }) {
   const h = useGame(id), { game: g, mine } = h, o = useOrders(h), [prefs, setPrefs] = usePrefs(), map = useRef<MapHandle>(null), root = useRef<HTMLDivElement>(null), now = useNow(1000);
   const [tab, setTab] = useState<Tab | null>(null), [conv, setConv] = useState<string | null>(null), [info, setInfo] = useState<string | null>(null), [show, setShow] = useState<Show | null>(null), [overlay, setOverlay] = useState<{ title: string; marks?: PlanMark[]; orders?: { power: Power; order: Order }[] } | null>(null);
-  const [plan, setPlan] = useState<(Plan & { kind: PlanMark["kind"]; from: string | null }) | null>(null), [compose, setCompose] = useState<{ target?: string } | null>(null), [toast, setToast] = useState(""), [peek, setPeek] = useState(false), [err, setErr] = useState(""), seen = useRef<number | null>(null), startTab = useRef(false);
+  const [plan, setPlan] = useState<(Plan & { kind: PlanMark["kind"]; from: string | null }) | null>(null), [compose, setCompose] = useState<{ target?: string } | null>(null), [toast, setToast] = useState<{ text: string; go?: () => void } | null>(null), [peek, setPeek] = useState(false), [err, setErr] = useState(""), seen = useRef<number | null>(null), startTab = useRef(false);
   const b = g?.board ?? null, my = useMemo(() => mine?.powers ?? [], [mine]), wide = typeof window !== "undefined" && window.innerWidth > 900;
   const total = Object.entries(h.unread).reduce((n, [k, v]) => n + (h.convs.find((c) => c.id === k)?.muted ? 0 : v), 0);
 
   useEffect(() => { if (g && !startTab.current && g.status === "active") { startTab.current = true; if (window.innerWidth > 900) setTab("orders"); } }, [g]);
-  const say = useCallback((t: string) => { setToast(t); setTimeout(() => setToast((x) => (x === t ? "" : x)), 4200); }, []);
+  const say = useCallback((text: string, go?: () => void) => { const t = { text, go }; setToast(t); setTimeout(() => setToast((x) => (x === t ? null : x)), go ? 7000 : 4200); }, []);
+  useAlerts(h, o.todo, tab === "chat" ? conv : null, tab === "chat", say, useCallback((c: string) => { setConv(c); setTab("chat"); }, []), useCallback((t: "orders" | "world") => setTab(t), []));
 
   // ---- watching turns ----
   const start = useCallback((turns: Turn[], campaign = false) => { if (!turns.length) return; setPlan(null); setOverlay(null); setInfo(null); setShow({ turns, i: 0, list: frames(turns[0].report), f: 0, playing: true, campaign }); if (window.innerWidth <= 900) setTab(null); }, []);
@@ -101,7 +102,7 @@ export function Play({ id, home, open }: { id: string; home: () => void; open: (
         {!show && !plan && !overlay && (o.pick || o.ask || (o.note && tab !== "orders")) && <OrderCard h={h} o={o} map={map} />}
         {!show && !plan && !overlay && !o.pick && !o.ask && info && <Place p={info} h={h} close={() => setInfo(null)} talk={talk} propose={(q) => { talk(q); setCompose({ target: info }); }} canTalk={!!mine?.canTalk} my={my} />}
         {dead && g.config.solo && !show && <div className="card"><p>Your country is gone. You can watch the others fight it out.</p><Go run={() => h.act({ type: "next" }).catch((e: ApiError) => setErr(e.message))}>Play the next turn</Go>{err && <p className="bad">{err}</p>}</div>}
-        {toast && <p className="toast" role="status">{toast}</p>}
+        {toast && (toast.go ? <button className="toast" role="status" onClick={() => { toast.go!(); setToast(null); }}>{toast.text}</button> : <p className="toast" role="status">{toast.text}</p>)}
       </div>
       <nav className="tabs" aria-label="Panels">{TABS.map(([k, l, i]) => <button key={k} aria-pressed={tab === k} onClick={() => setTab(tab === k ? null : k)}><Icon n={i} /><span>{l}</span>{k === "chat" && total > 0 && <em className="count">{total > 99 ? "99+" : total}</em>}{k === "orders" && o.open && o.todo.done < o.todo.of && <em className="dot" />}</button>)}</nav>
       {tab && <aside className={`panel p-${tab}`}>
@@ -115,6 +116,25 @@ export function Play({ id, home, open }: { id: string; home: () => void; open: (
       <Campaign run={() => start(h.turns, true)} />
     </div>
   );
+}
+/** Short notes on the map for things that happen while you look elsewhere. */
+function useAlerts(h: ReturnType<typeof useGame>, todo: { done: number; of: number }, reading: string | null, listing: boolean, say: (t: string, go?: () => void) => void, openChat: (c: string) => void, openTab: (t: "orders" | "world") => void) {
+  const { game: g, mine, msgs, convs } = h, seen = useRef<number | null>(null), votes = useRef<string | null>(null), warned = useRef(""), phase = useRef<number | null>(null), now = useNow(5000);
+  const last = msgs[msgs.length - 1]?.id ?? 0;
+  useEffect(() => {
+    if (!mine) return; if (seen.current === null) { seen.current = last; return; }
+    const fresh = msgs.filter((m) => m.id > seen.current! && m.from && !mine.powers.includes(m.from) && m.conv !== reading && !convs.find((c) => c.id === m.conv)?.muted); seen.current = Math.max(seen.current, last);
+    if (!fresh.length || listing) return; const m = fresh[fresh.length - 1], who = POWER_INFO[m.from!].name, kind = convs.find((c) => c.id === m.conv)?.kind;
+    say(fresh.length > 1 ? `${fresh.length} new messages` : m.proposal ? `${who} sent you a proposal` : kind === "public" ? `${who} spoke to everybody` : kind === "group" ? `${who} wrote in a group` : `${who} wrote to you`, () => openChat(m.conv));
+  }, [last, msgs, mine, convs, reading, listing, say, openChat]);
+  const draw = g?.votes.find((v) => v.kind === "draw")?.yes.join(", ") ?? "";
+  useEffect(() => { if (!g) return; if (votes.current !== null && draw && draw !== votes.current && !mine?.votes.draw) say(`In favor of a draw: ${draw}`, () => openTab("world")); votes.current = draw; }, [draw, g, mine, say, openTab]);
+  const no = g?.phaseNo ?? 0, kind = g?.board?.phase, acts = !!g?.seats.some((s) => s.me && s.acting);
+  useEffect(() => { if (!no) return; if (phase.current !== null && phase.current !== no && acts && (kind === "retreats" || kind === "builds")) say(kind === "retreats" ? "One of your units must retreat" : "Winter: you have builds or removals", () => openTab("orders")); phase.current = no; }, [no, kind, acts, say, openTab]);
+  useEffect(() => {
+    if (!g?.deadline || !g.phaseStart || !acts || todo.done >= todo.of) return; const left = g.deadline - (now + h.skew), len = g.deadline - g.phaseStart, step = [3600000, 600000, 60000].find((x) => x < len * 0.6 && left > 0 && left <= x && left > x * 0.15); if (!step) return;
+    const k = `${g.phaseNo}:${g.stage}:${step}`; if (warned.current === k) return; warned.current = k; chime("turn"); say(`${countdown(left)} left, ${todo.of - todo.done} still without an order`, () => openTab("orders"));
+  }, [now, g, acts, todo, h.skew, say, openTab]);
 }
 /** Lets the after-game page start the full replay once the map is on screen. */
 function Campaign({ run }: { run: () => void }) { useEffect(() => { document.addEventListener("gp-campaign", run); return () => document.removeEventListener("gp-campaign", run); }, [run]); return null; }

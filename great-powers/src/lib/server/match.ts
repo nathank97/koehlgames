@@ -15,6 +15,7 @@ import { deadline, hasWriting, minutesFor, type Config, type Stage } from "../ga
 import { PERSONALITIES, newMemory, remember, type Memory } from "../ai/memory";
 import { decideBuilds, decideOrders, decideRetreats } from "../ai/decide";
 import { holdTalks } from "../ai/council";
+import { callsForDraw } from "../ai/talk";
 import type { View } from "../ai/talk";
 import { q, J, type Row } from "./db";
 import { wakeAt } from "./wake";
@@ -92,12 +93,14 @@ async function plan(id: string, phaseNo: number, start: number, due: number | nu
 }
 
 interface TalkRow { conv: string; sender: Power; body: string; proposal: unknown; status: string | null }
-function talks(g: Game, seats: Seat[], mem: Partial<Record<Power, Memory>>, recent: Report[]): { msgs: TalkRow[]; memory: Partial<Record<Power, Memory>> } {
+function talks(g: Game, seats: Seat[], mem: Partial<Record<Power, Memory>>, recent: Report[]): { msgs: TalkRow[]; memory: Partial<Record<Power, Memory>>; draw: Power[] } {
   const views: Partial<Record<Power, View>> = {}, b = g.board!, idle = idlePowers(b, g.config.variant);
   for (const p of POWERS) { const s = ownerOf(g, seats, p); if (s && !isHuman(s) && mem[p] && isAlive(b, p) && !idle.includes(p)) views[p] = viewFor(g, p, mem[p]!, recent, seats); }
   const humans = POWERS.filter((p) => { const s = ownerOf(g, seats, p); return s && isHuman(s) && isAlive(b, p) && !idle.includes(p); });
   const spoken = holdTalks(views, humans, humans.length > 2 ? 3 : 4);
-  return { msgs: spoken.map((m) => ({ conv: convId(g.id, m.from, m.to), sender: m.from, body: m.text, proposal: m.proposal ?? null, status: m.status ?? null })), memory: Object.fromEntries(Object.entries(views).map(([p, v]) => [p, v!.memory])) };
+  // the first country to call for a draw says so in front of everybody; others who want one just vote
+  const calls = humans.length ? POWERS.flatMap((p) => { const text = views[p] && callsForDraw(views[p]!); return text ? [{ p, text }] : []; }) : [];
+  return { draw: calls.map((c) => c.p), msgs: [...spoken.map((m) => ({ conv: convId(g.id, m.from, m.to), sender: m.from, body: m.text, proposal: m.proposal ?? null, status: m.status ?? null })), ...calls.slice(0, 1).map((c) => ({ conv: publicConv(g.id), sender: c.p, body: c.text, proposal: null, status: null }))], memory: Object.fromEntries(Object.entries(views).map(([p, v]) => [p, v!.memory])) };
 }
 
 // ---- moving on ----
@@ -182,8 +185,8 @@ async function resolve(g: Game, seats: Seat[], late: boolean): Promise<boolean> 
   for (const p of POWERS) if (memory[p]) memory[p] = remember(memory[p]!, p, r.report);
   const next: Game = { ...g, board: r.board, phaseNo: g.phaseNo + 1, stage: r.board.phase === "movement" ? "talk" : (r.board.phase as Stage) };
   const nextSeats = seats.map((s) => ({ ...s, ...(seatUpdates.find((u) => u.power === s.power) ?? {}) }));
-  let msgs: TalkRow[] = [];
-  if (!end && r.board.phase === "movement") { const t = talks(next, nextSeats, memory, [...recent.slice(-7), r.report]); msgs = t.msgs; Object.assign(memory, t.memory); }
+  let msgs: TalkRow[] = [], draw: Power[] = [];
+  if (!end && r.board.phase === "movement") { const t = talks(next, nextSeats, memory, [...recent.slice(-7), r.report]); msgs = t.msgs; draw = t.draw; Object.assign(memory, t.memory); }
   const now = Date.now(), due = end ? null : deadline(now, minutesFor(g.config, next.stage!, false), g.config);
   const done = await q(`with g as (update $S.games set board = $3::json, version = version + 1, phase_no = $4, stage = $5, phase_start = now(), deadline = $6, status = $7, ending = $8::json, updated_at = now() where id = $1 and version = $2 and status = 'active' returning id),
     h as (insert into $S.history (game_id, phase_no, report) select id, $9, $10::json from g),
@@ -195,6 +198,8 @@ async function resolve(g: Game, seats: Seat[], late: boolean): Promise<boolean> 
     select id from g`,
     [g.id, g.version, J(r.board), next.phaseNo, end ? null : next.stage, iso(due), end ? "over" : "active", end ? J({ ...end, at: now }) : null, g.phaseNo, J(r.report), J(Object.entries(memory).map(([power, data]) => ({ power, data }))), J(seatUpdates), seasonName(r.board), J(msgs), b.phase === "movement"]);
   if (!done.length) return false;
+  // after the turn, because the turn itself clears the old votes
+  if (draw.length) await q(`with v as (insert into $S.votes (game_id, kind, voter, value) select $1, 'draw', x, true from unnest($2::text[]) x on conflict (game_id, kind, voter) do nothing) update $S.games set version = version + 1 where id = $1`, [g.id, draw]);
   await plan(g.id, next.phaseNo, now, due);
   const people = (ps: Power[]) => ps.flatMap((p) => { const s = ownerOf(next, nextSeats, p); return s && isHuman(s) ? [s.player!] : []; });
   if (end) await notify(nextSeats.flatMap((s) => (s.player ? [s.player] : [])), "turns", g.id, g.name, endText(end));

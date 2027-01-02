@@ -128,6 +128,8 @@ export function GameMap(props: MapProps) {
     clampCam(); const s = svg.current; if (!s) return; const c = cam.current, d = drawn.current, f = fit(), r = c.z / d.z;
     s.style.transform = `translate(${(d.x - c.x) * f * c.z}px, ${(d.y - c.y) * f * c.z}px) scale(${r})`;
     clearTimeout(timer.current); timer.current = setTimeout(commit, r > 1.7 || r < 0.6 ? 60 : 140);
+    // clampCam only reads refs, so it never goes stale
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commit]);
   const flyTo = useCallback((to: { x: number; y: number; z: number }) => {
     cancelAnimationFrame(glide.current); const a = { ...cam.current }, t0 = performance.now(), ms = matchMedia("(prefers-reduced-motion: reduce)").matches ? 1 : 420;
@@ -149,6 +151,7 @@ export function GameMap(props: MapProps) {
       clampCam(); commit();
     });
     ro.observe(el); return () => ro.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [commit, remember]);
 
   // ---- hands ----

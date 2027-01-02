@@ -70,6 +70,7 @@ const LINES: Record<string, string[]> = {
   "accept-attack": ["I like it. I will give my orders as you wrote them.", "Agreed. We go together.", "Then we strike this season. Don't be late."],
   "accept-convoy": ["My fleet will carry you.", "Agreed. I will convoy your army to {t}."],
   "accept-split": ["That is a fair split. Agreed.", "I can live with that. You have a deal."],
+  "open-draw": ["This war has no winner left in it. I vote for a draw.", "The borders have not moved in years. Let us all share it.", "I would rather share this than see one of us take it all. Who votes with me?"],
   "accept-draw": ["I would accept a draw.", "We have fought enough. I will vote for a draw.", "Yes. Let's share it before somebody takes it all."],
   "decline-trust": ["After what happened? No.", "You will have to earn that first, {q}.", "I don't trust you enough for that.", "Ask me again when you have kept a promise."],
   "decline-peace": ["I can't promise that right now.", "Not this year, {q}.", "I would be lying if I said yes.", "My plans don't allow for it. Sorry."],

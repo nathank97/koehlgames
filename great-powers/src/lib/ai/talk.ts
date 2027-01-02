@@ -127,6 +127,13 @@ export function voteDraw(v: View): boolean {
   return score > 1.05;
 }
 
+/** A computer calls for a draw by itself: once a year, when somebody is about to win it all or nothing has moved for two years. */
+export function callsForDraw(v: View): string | null {
+  if (v.board.season !== "spring" || !voteDraw(v)) return null;
+  const sizes = POWERS.map((p) => ({ p, n: centerCount(v.board, p) })).sort((a, b) => b.n - a.n), top = sizes[0], falls = v.recent.filter((r) => r.phase === "movement" && r.season === "fall").slice(-2), still = falls.length === 2 && v.recent.filter((r) => r.year >= falls[0].year).every((r) => r.captured.length <= 1);
+  return (top.p !== v.me && top.n >= 15) || still ? say(v.memory, "open-draw", {}) : null;
+}
+
 /** Picks who to work against this year. */
 function chooseRival(v: View): Power | undefined {
   const m = v.memory, r = rng(hash(`${m.seed}${v.me}${v.board.year}rival`)), mood = publicMood(v.recent); let best: Power | undefined, top = 0.55;
