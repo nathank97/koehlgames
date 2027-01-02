@@ -157,6 +157,8 @@ export default function setup(X) {
     if (c.st === 'on') { c.ux -= nx * dc; c.uz -= nz * dc; const l = Math.abs((nx * -gz + nz * gx) * dc); const own = -(p.vx * nx + p.vz * nz) > (c.vx * nx + c.vz * nz) * .8; if (own && (l > 2.55 || dc > 7)) { c.vx = gx * c.v - nx * dc; c.vz = gz * c.v - nz * dc; spin(c, Math.sign((nx * -gz + nz * gx) * b || 1) * -(1.6 + dc * .35)); hurt(c, .18, b, 0); if (c.dmg < 1) say('Patrol car spun out', 1, 1.3); crash(9); } }
     else { c.vx -= nx * dc * .9; c.vz -= nz * dc * .9; if (dc > 1.5 || c.out) spin(c, (c.r || 0) + (nx * -gz + nz * gx) * -arm * dc * -.22); if (c.st === 'park') c.st = 'park'; }
   }
+  /* a wreck that can still roll over the line gets to: crossing it counts, busted car or not. Judged a little kindly, as a dead car slows by 3 to 6 m/s each second */
+  const rolling = () => P.v > .3 && M.finish - P.q < P.v * P.v / 6;
   function tick() {
     if (!/drive|end|bust/.test(S.mode)) return; const dt = DT, live = S.mode === 'drive'; at(me.s, tmp2); P.q = prog(me.s); P.s = me.s; P.d = me.d; P.turf = me.s >= S2; P.dirt = me.s >= S1 && !P.turf; P.v = Math.max(0, me.vx * tmp2.tx + me.vz * tmp2.tz); busy = 0; for (const c of cops) if (c.st === 'on' && /pull|shove/.test(c.mode) && c.gap < 42) busy = 1;
     const on = cops.filter(c => c.st === 'on').sort((a, b) => Math.abs(a.gap ?? 1e3) - Math.abs(b.gap ?? 1e3) || a.id - b.id); on.forEach((c, k) => { c.rank = k; });
@@ -168,7 +170,7 @@ export default function setup(X) {
     if (!live) return;
     for (const p of PLAN.spikes) if (me.s >= p.s && me.s < p.s + 3 && P.last < p.s && P.last > p.s - 4 && !me.flat) { if (me.d > p.from - .9 && me.d < p.to + .9) { me.flat = 1; me.bent = clamp(me.bent, -1, 1); popped = 1; burst(900, .3, .9); tone(120, .3, .4, 'square', 0, 50); say('Tire gone', 0, 1.1); } } P.last = me.s;
     if (P.turf && !found && me.s > S2 + 95 && me.s < S2 + 400) { found = 1; say('You found the old road', 1, 2.2); }
-    if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
+    if (!me.wreck) { if (me.vx * Math.cos(me.h) + me.vz * Math.sin(me.h) < BUST.slow && me.speed < 20 && close < BUST.near) B += dt / BUST.time; else B = Math.max(0, B - dt * .9); if (B >= 1) { B = 1; bust('They boxed you in.'); } } else if (me.wreck > 1.1 && rolling()) me.wreck = 1.1; else if (me.wreck > 1.1) bust('Your ' + (me.v.name || 'car').toLowerCase() + ' is wrecked.');
     if (FORK && !warn && P.q > FORK[0] - 330) { warn = 1; say('Gravel road on the left goes around town', 1, 2.6); }
     if (TK.snow && !stormy && P.q > TK.stormSay) { stormy = 1; say('Storm closing in. The road is slick', 1, 2.4); }
   }
