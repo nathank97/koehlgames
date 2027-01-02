@@ -1,4 +1,5 @@
 "use client";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { POWER_INFO, PROVINCES, provOf } from "@/lib/map/provinces";
 import { adjustment, seasonName } from "@/lib/engine/game";
 import type { AnyOrder, Order } from "@/lib/engine/types";
@@ -7,6 +8,7 @@ import { notation, sentence } from "@/lib/engine/text";
 import type { GameHook } from "@/lib/client/useGame";
 import type { OrdersHook } from "@/lib/client/useOrders";
 import { Flag } from "../map/Flag";
+import type { MapHandle } from "../map/GameMap";
 import { Go, Icon } from "../ui/bits";
 
 const SAVE = { "": "", saving: "Saving", saved: "Saved", failed: "Not saved" };
@@ -55,14 +57,20 @@ function Slip({ x, o, k, focus }: { x: AnyOrder; o: OrdersHook; k: string; focus
 }
 
 /** The strip at the bottom of the map: what the picked unit can do. */
-export function OrderCard({ h, o }: { h: GameHook; o: OrdersHook }) {
-  const b = h.game?.board; if (!b) return null;
-  if (o.ask) return <div className="card"><div className="cardhead"><b>{o.ask.title}</b><button className="ic" onClick={() => o.setAsk(null)} aria-label="Cancel"><Icon n="close" size={17} /></button></div><div className="acts">{o.ask.options.map((x) => <button key={x.label} onClick={() => o.put(x.order)}>{x.label}</button>)}</div></div>;
+export function OrderCard({ h, o, map }: { h: GameHook; o: OrdersHook; map: RefObject<MapHandle | null> }) {
+  const b = h.game?.board, [top, setTop] = useState(false), card = useRef<HTMLDivElement>(null), need = o.pick ? [o.pick.unit, ...o.choice.targets].join() : "";
+  // the card never sits on the provinces that are waiting to be tapped, if there is a corner where it doesn't
+  useLayoutEffect(() => {
+    const look = () => { const el = card.current, m = map.current, st = el?.parentElement?.getBoundingClientRect(); if (!el || !m || !st || !need) return; const r = el.getBoundingClientRect(), spots = need.split(",").map((p) => m.where(p)), hit = (y: number) => spots.filter(([a, c]) => a > r.left - 14 && a < r.right + 14 && c > y - 14 && c < y + r.height + 14).length, low = hit(st.bottom - r.height - 12), high = hit(st.top + 10); setTop(low > 0 && high < low); };
+    look(); const t = setTimeout(look, 460); return () => clearTimeout(t);
+  }, [need, map]);
+  if (!b) return null; const cls = `card ${top ? "top" : ""}`;
+  if (o.ask) return <div className={cls}><div className="cardhead"><b>{o.ask.title}</b><button className="ic" onClick={() => o.setAsk(null)} aria-label="Cancel"><Icon n="close" size={17} /></button></div><div className="acts">{o.ask.options.map((x) => <button key={x.label} onClick={() => o.put(x.order)}>{x.label}</button>)}</div></div>;
   if (!o.pick) return o.note ? <div className="card"><p className="bad">{o.note}</p></div> : null;
   const p = o.pick.unit, lost = b.phase === "retreats", u = lost ? b.dislodged.find((d) => provOf(d.unit.loc) === p)?.unit : o.map[p]; if (!u) return null;
   const x = o.book[p] as Order | undefined, sea = u.type === "F" && PROVINCES[p].type === "sea", can = sea && convoyChoices(o.map, u).length > 0;
   const byLand = x?.type === "move" && u.type === "A" && moveChoices(o.map, u).moves.includes(x.to) && convoyReach(o.map, p).includes(x.to);
-  return <div className="card">
+  return <div ref={card} className={cls}>
     <div className="cardhead"><Flag p={u.power} /><b>{u.type === "A" ? "Army" : "Fleet"} {PROVINCES[p].name}</b><button className="ic" onClick={() => o.setPick(null)} aria-label="Done"><Icon n="close" size={17} /></button></div>
     {lost ? <div className="acts"><button onClick={() => o.put({ type: "disband", unit: p })}>Disband</button></div>
       : <div className="acts"><button aria-pressed={o.pick.mode === "move"} onClick={() => o.setPick({ unit: p, mode: "move" })}>Move</button><button onClick={() => o.put({ type: "hold", unit: p })}>Hold</button><button aria-pressed={o.pick.mode === "support"} onClick={() => o.setPick({ unit: p, mode: "support" })}>Support</button>{sea && <button aria-pressed={o.pick.mode === "convoy"} disabled={!can} onClick={() => o.setPick({ unit: p, mode: "convoy" })}>Convoy</button>}</div>}

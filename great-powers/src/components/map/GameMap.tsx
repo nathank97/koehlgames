@@ -17,12 +17,12 @@ export const spot = (loc: string): XY => { const a = AT[provOf(loc)], c = coastO
 export interface Arrow { id: string; kind: "move" | "hold" | "support" | "convoy" | "retreat" | "build" | "remove"; from: string; to?: string; /** for support and convoy: the unit being helped */ via?: string; color: string; state?: "plan" | "draft" | "ok" | "fail" | "cut"; dim?: boolean }
 export interface View { terrain: boolean; political: boolean; stars: boolean; units: boolean; labels: "abbr" | "name" | "none"; colorblind: boolean }
 export const VIEW: View = { terrain: true, political: true, stars: true, units: true, labels: "abbr", colorblind: false };
-export interface MapHandle { reset(): void; focus(provs: string[], zoom?: number): void; zoom(by: number): void }
+export interface MapHandle { reset(): void; focus(provs: string[], zoom?: number): void; zoom(by: number): void; /** Where a province is on the screen right now. */ where(loc: string): XY }
 export interface MapProps {
   ref?: Ref<MapHandle>;
   units: Unit[]; centers: Record<string, Power>; view?: View;
   dislodged?: Unit[]; selected?: string | null; targets?: Set<string>; soft?: Set<string>; clash?: string[]; build?: string[]; threatened?: Set<string>;
-  arrows?: Arrow[]; onPick?: (prov: string, loc?: string) => void; remember?: string; moving?: number; still?: boolean; label?: string;
+  arrows?: Arrow[]; onPick?: (prov: string, loc?: string) => void; remember?: string; /** Where a phone looks first. */ start?: string[]; moving?: number; still?: boolean; label?: string;
 }
 
 /** A second set of colors, told apart by lightness too, with patterns on top. */
@@ -107,7 +107,7 @@ const OVER = 0.3; // how far the picture reaches past the window on each side, s
 const MINZ = 0.9, MAXZ = 7;
 
 export function GameMap(props: MapProps) {
-  const { units, centers, view = VIEW, dislodged = [], selected, targets, soft, clash = [], build = [], threatened, arrows = [], onPick, remember, moving = 0, still, label = "Map of Europe", ref } = props;
+  const { units, centers, view = VIEW, dislodged = [], selected, targets, soft, clash = [], build = [], threatened, arrows = [], onPick, remember, start: startAt, moving = 0, still, label = "Map of Europe", ref } = props;
   const box = useRef<HTMLDivElement>(null), svg = useRef<SVGSVGElement>(null), size = useRef({ w: 1, h: 1 });
   /** Center of the window in map units, and zoom relative to "the whole map fits". */
   const cam = useRef({ x: geo.w / 2, y: geo.h / 2, z: 1 }), drawn = useRef({ x: 0, y: 0, z: 1 }), timer = useRef<ReturnType<typeof setTimeout>>(undefined), glide = useRef(0);
@@ -115,6 +115,7 @@ export function GameMap(props: MapProps) {
 
   const fit = () => Math.min(size.current.w / geo.w, size.current.h / geo.h);
   /** On a phone held upright, start by filling the height, not by showing a tiny strip. */
+  const from = useRef(startAt);
   const homeZoom = () => { const { w, h } = size.current, f = fit(); return Math.min(2.4, Math.max(1, Math.min((h * 0.92) / (geo.h * f), 2.4) * (w < h ? 0.96 : 0) || 1)); };
   const clampCam = () => { const c = cam.current, s = fit() * c.z, hw = size.current.w / s / 2, hh = size.current.h / s / 2, m = 60; c.z = Math.min(MAXZ, Math.max(MINZ, c.z)); c.x = hw * 2 >= geo.w + m * 2 ? geo.w / 2 : Math.min(geo.w + m - hw, Math.max(hw - m, c.x)); c.y = hh * 2 >= geo.h + m * 2 ? geo.h / 2 : Math.min(geo.h + m - hh, Math.max(hh - m, c.y)); };
   const commit = useCallback(() => {
@@ -137,13 +138,14 @@ export function GameMap(props: MapProps) {
     reset: () => flyTo({ x: geo.w / 2, y: geo.h / 2, z: 1 }),
     zoom: (by) => flyTo({ ...cam.current, z: Math.min(MAXZ, Math.max(MINZ, cam.current.z * by)) }),
     focus: (provs, zoom) => { const p = provs.map(spot); if (!p.length) return; const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]), w = Math.max(...xs) - Math.min(...xs) + 260, h = Math.max(...ys) - Math.min(...ys) + 240, f = fit(); flyTo({ x: (Math.max(...xs) + Math.min(...xs)) / 2, y: (Math.max(...ys) + Math.min(...ys)) / 2, z: zoom ?? Math.min(4, Math.max(1, Math.min(size.current.w / (w * f), size.current.h / (h * f)))) }); },
+    where: (loc) => { const r = box.current!.getBoundingClientRect(), [x, y] = spot(loc), s = fit() * cam.current.z; return [r.left + r.width / 2 + (x - cam.current.x) * s, r.top + r.height / 2 + (y - cam.current.y) * s]; },
   }), [flyTo]);
 
   useLayoutEffect(() => {
     const el = box.current!; let first = true;
     const ro = new ResizeObserver(() => {
       const r = el.getBoundingClientRect(); if (!r.width || !r.height) return; size.current = { w: r.width, h: r.height };
-      if (first) { first = false; let c: typeof cam.current | null = null; if (remember) try { c = JSON.parse(localStorage.getItem("gp-cam:" + remember) || "null"); } catch { /* fresh start */ } cam.current = c && Number.isFinite(c.x + c.y + c.z) ? c : { x: geo.w * (r.width < r.height ? 0.47 : 0.5), y: geo.h / 2, z: homeZoom() }; setReady(true); }
+      if (first) { first = false; let c: typeof cam.current | null = null; if (remember) try { c = JSON.parse(localStorage.getItem("gp-cam:" + remember) || "null"); } catch { /* fresh start */ } cam.current = c && Number.isFinite(c.x + c.y + c.z) ? c : { x: r.width < r.height ? (from.current?.length ? from.current.reduce((n, l) => n + spot(l)[0], 0) / from.current.length : geo.w * 0.47) : geo.w * 0.5, y: geo.h / 2, z: homeZoom() }; setReady(true); }
       clampCam(); commit();
     });
     ro.observe(el); return () => ro.disconnect();
@@ -214,7 +216,7 @@ export function GameMap(props: MapProps) {
         <g pointerEvents="none">{arrows.filter((a) => a.kind === "convoy" || a.kind === "support" || a.kind === "hold").map((a) => <ArrowMark key={a.id} a={a} k={k} />)}</g>
         <g pointerEvents="none">{arrows.filter((a) => !(a.kind === "convoy" || a.kind === "support" || a.kind === "hold")).map((a) => <ArrowMark key={a.id} a={a} k={k} />)}</g>
         {clash.map((p) => { const [x, y] = AT[p].u; return <g key={p} pointerEvents="none" className="burst" transform={`translate(${x} ${y})`}><path d="M0-40L9-16 32-27 20-6 42 4 18 9 26 33 4 19-10 40-13 17-36 24-21 4-42-9-17-12-24-34-5-19z" transform={`scale(${k})`} /></g>; })}
-        <g fill="transparent">{PROVINCE_IDS.map((p) => <path key={p} data-p={p} d={LAND[p] ?? SEA[p]} className="hit"><title>{PROVINCES[p].name}</title></path>)}</g>
+        <g fill="transparent">{HIT.map((p) => <path key={p} data-p={p} d={LAND[p] ?? SEA[p]} className="hit"><title>{PROVINCES[p].name}</title></path>)}</g>
         {view.units && <g>{units.map((u) => { const [x, y] = spot(u.loc), p = provOf(u.loc), shove = out.has(p) ? -16 : 0; return <g key={unitKey(u)} data-p={p} className={`unit ${selected === p ? "on" : ""}`} style={{ transform: `translate(${x}px, ${y + shove * 0.4}px) scale(${k})`, color: colorOf(u.power, view.colorblind), transitionDuration: `${moving}ms` }}><title>{unitTitle(u)}</title><rect x="-30" y="-24" width="60" height="44" fill="transparent" /><Piece type={u.type} /></g>; })}
           {dislodged.map((u) => { const [x, y] = spot(u.loc), p = provOf(u.loc); return <g key={"d" + unitKey(u)} data-p={p} className="unit beaten" style={{ transform: `translate(${x + 24 * k}px, ${y + 24 * k}px) scale(${k * 0.9}) rotate(-9deg)`, color: colorOf(u.power, view.colorblind), transitionDuration: `${moving}ms` }}><title>{unitTitle(u)}, driven out</title><circle r="31" className="ring" /><Piece type={u.type} /></g>; })}</g>}
       </svg>
@@ -222,6 +224,8 @@ export function GameMap(props: MapProps) {
     </div>
   );
 }
+/** Seas first: their drawn shapes run on underneath the land, and the land must win the tap. */
+const HIT = [...PROVINCE_IDS].sort((a, b) => Number(PROVINCES[b].type === "sea") - Number(PROVINCES[a].type === "sea"));
 /** Provinces easily missed with a finger when the whole map is showing. */
 const SMALL = new Set("cly edi lvp yor wal lon bel hol den ruh tyr pie tus rom nap apu alb ser gre con ska hel iri eng vie boh pic bul par".split(" "));
 let keyCount = 0; const keyed = new WeakMap<Unit, string>();
