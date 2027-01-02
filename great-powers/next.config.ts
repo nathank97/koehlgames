@@ -4,6 +4,8 @@ const nextConfig: NextConfig = {
   // The game is served at koehlgames.vercel.app/great-powers. Every fetch() in the pages carries the same prefix.
   basePath: "/great-powers",
   poweredByHeader: false,
+  turbopack: { root: __dirname },
+  outputFileTracingRoot: __dirname,
   serverExternalPackages: ["web-push", "pg"],
   async headers() {
     return [

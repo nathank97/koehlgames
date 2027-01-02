@@ -1,5 +1,5 @@
 /** Turns a set of written orders into a result: who moved, who was driven out, and why. */
-import { PROVINCES, PROVINCE_IDS, provOf, type Power } from "../map/provinces";
+import { PROVINCES, PROVINCE_IDS, provOf } from "../map/provinces";
 import { CONVOY, HOLD, INDEX, MOVE, POWER_INDEX, SUPPORT_HOLD, SUPPORT_MOVE, Turn } from "./core";
 import { checkOrder, steps, unitMap } from "./legal";
 import type { Dislodged, Order, Outcome, Unit } from "./types";

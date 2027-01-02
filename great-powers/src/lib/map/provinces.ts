@@ -207,13 +207,13 @@ export const provOf = (loc: string) => (loc.length > 3 ? loc.slice(0, 3) : loc);
 export const coastOf = (loc: string) => (loc.length > 3 ? (loc.slice(4) as Coast) : undefined);
 
 export const POWER_INFO: Record<Power, { name: string; adj: string; ruler: string; color: string; ink: string; flag: string }> = {
-  england: { name: "England", adj: "English", ruler: "London", color: "#2f4b8f", ink: "#ffffff", flag: "E" },
-  france: { name: "France", adj: "French", ruler: "Paris", color: "#5b9bd5", ink: "#0d1a2b", flag: "F" },
+  england: { name: "England", adj: "English", ruler: "London", color: "#2f4a84", ink: "#ffffff", flag: "E" },
+  france: { name: "France", adj: "French", ruler: "Paris", color: "#6a9cc9", ink: "#0d1a2b", flag: "F" },
   germany: { name: "Germany", adj: "German", ruler: "Berlin", color: "#4b4d52", ink: "#ffffff", flag: "G" },
-  austria: { name: "Austria-Hungary", adj: "Austrian", ruler: "Vienna", color: "#a5283a", ink: "#ffffff", flag: "A" },
-  italy: { name: "Italy", adj: "Italian", ruler: "Rome", color: "#3f7d4b", ink: "#ffffff", flag: "I" },
+  austria: { name: "Austria-Hungary", adj: "Austrian", ruler: "Vienna", color: "#932b3a", ink: "#ffffff", flag: "A" },
+  italy: { name: "Italy", adj: "Italian", ruler: "Rome", color: "#43744c", ink: "#ffffff", flag: "I" },
   russia: { name: "Russia", adj: "Russian", ruler: "St. Petersburg", color: "#e6e2d6", ink: "#22242a", flag: "R" },
-  turkey: { name: "Turkey", adj: "Turkish", ruler: "Constantinople", color: "#d9a92e", ink: "#2a1e05", flag: "T" },
+  turkey: { name: "Turkey", adj: "Turkish", ruler: "Constantinople", color: "#cf9f38", ink: "#2a1e05", flag: "T" },
 };
 
 /** Distance in provinces, ignoring who can move where. Used by the civil disorder removal rule. */
