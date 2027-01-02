@@ -20,7 +20,7 @@ Results as of 2027-01-02.
 | Average centers in mixed games | 2.2 | 6.0 | 6.3 |
 | Wins outright in mixed games | 0 | 7 | 6 |
 
-Average centers per country over the 121 games: England 8.7, France 4.1, Germany 3.3, Austria 4.1, Italy 4.5, Russia 2.8, Turkey 6.6. Most games ran to 1919 or 1921, much longer than people usually play.
+Average centers per country over the 121 games: England 8.7, France 4.1, Germany 3.3, Austria 4.0, Italy 4.5, Russia 2.8, Turkey 6.6. Most games ran to 1919 or 1921, much longer than people usually play.
 
 ## Differences with the other rules library
 - It counts a country's help against its own unit in some convoys. The rulebook doesn't allow that.
