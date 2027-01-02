@@ -87,5 +87,15 @@
     "joinHash": "#room-",
     "by": "Nathan",
     "added": "2026-12-30"
+  },
+  {
+    "id": "great-powers",
+    "name": "The Great Powers",
+    "description": "Europe, 1901. Seven countries talk in private, write secret orders, and find out who kept their word. Play the computer, or up to seven friends over one evening or several weeks.",
+    "players": "1–7",
+    "online": false,
+    "joinHash": "#room-",
+    "by": "Nathan",
+    "added": "2027-01-02"
   }
 ]

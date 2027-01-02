@@ -10,6 +10,7 @@ Live site: https://koehlgames.vercel.app — every push to `main` goes live in a
 | `games.json` | The list of games. Add one entry per game. |
 | `<game-id>/index.html` | One folder per game. The folder name is the game's id and its web address. |
 | `2050/` | The 2050 board game. Built differently from the rest (Next.js), so it has its own Vercel project, `koehlgames-2050`, shown at `/2050`. |
+| `great-powers/` | The Great Powers, a diplomacy and war board game. Built like 2050 (Next.js), with its own Vercel project, `koehlgames-great-powers`, shown at `/great-powers`. |
 | `shared/koehl-room.js` | Online play for every game (host a room, join by code or invite link). |
 | `shared/koehl-relay.js`, `api/relay.js` | The relay that connects players when their Wi-Fi keeps devices apart. |
 | `shared/koehl-live.js` | Shows who is playing right now and lets you join them, even if they are playing the computer. |
