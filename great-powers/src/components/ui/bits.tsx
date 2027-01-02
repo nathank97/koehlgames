@@ -1,0 +1,23 @@
+"use client";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+
+const P: Record<string, string> = {
+  orders: "M5 3h11l3 3v15H5zM8 9h8M8 13h8M8 17h5", chat: "M4 5h16v11H10l-5 4v-4H4z", world: "M12 3a9 9 0 100 18 9 9 0 000-18zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18", history: "M4 12a8 8 0 108-8 8 8 0 00-6 2.7M4 4v4h4M12 8v5l3 2",
+  gear: "M12 9a3 3 0 100 6 3 3 0 000-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M5.6 18.4l2.2-2.2M16.2 7.8l2.2-2.2", back: "M14 5l-7 7 7 7", close: "M6 6l12 12M18 6L6 18", plus: "M12 5v14M5 12h14", minus: "M5 12h14", home: "M4 11l8-7 8 7v9h-5v-6H9v6H4z", full: "M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5",
+  pen: "M4 20l4-1L20 7l-3-3L5 16zM14 7l3 3", play: "M7 5l12 7-12 7z", pause: "M8 5v14M16 5v14", next: "M6 5l9 7-9 7zM18 5v14", again: "M4 12a8 8 0 108-8 8 8 0 00-6 2.7M4 4v4h4", send: "M4 12l16-8-6 16-3-7z", reply: "M10 7L4 12l6 5M4 12h9a7 7 0 017 6", undo: "M9 6L4 11l5 5M4 11h10a5 5 0 010 10h-3", redo: "M15 6l5 5-5 5M20 11H10a5 5 0 000 10h3", trash: "M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13", check: "M5 13l4 4L19 7", bell: "M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4", mute: "M6 16V11a6 6 0 019-5M18 12v4l2 2H8M10 21h4M4 4l16 16", eye: "M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z", layers: "M12 3l9 5-9 5-9-5zM3 13l9 5 9-5", deal: "M3 9l4-4 5 3 5-3 4 4-9 10zM8 12l3 3M12 8l-3 3", search: "M11 5a6 6 0 100 12 6 6 0 000-12zM16 16l4 4", copy: "M8 8h11v12H8zM5 16V4h11", lock: "M6 11h12v9H6zM8 11V8a4 4 0 018 0v3", link: "M10 14a4 4 0 010-5l3-3a4 4 0 016 6l-2 2M14 10a4 4 0 010 5l-3 3a4 4 0 01-6-6l2-2", flag: "M5 21V4h12l-2 4 2 4H5",
+};
+export function Icon({ n, size = 20 }: { n: keyof typeof P | string; size?: number }) { return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={P[n]} /></svg>; }
+
+export function Sheet({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => { const before = document.activeElement as HTMLElement | null; ref.current?.focus(); const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; addEventListener("keydown", k); return () => { removeEventListener("keydown", k); before?.focus?.(); }; }, [onClose]);
+  return <div className="veil" onPointerDown={(e) => { if (e.target === e.currentTarget) onClose(); }}><div ref={ref} tabIndex={-1} className={`sheet ${wide ? "wide" : ""}`} role="dialog" aria-modal="true" aria-label={title}><header><h2>{title}</h2><button className="ic" onClick={onClose} aria-label="Close"><Icon n="close" /></button></header><div className="sheetbody">{children}</div></div></div>;
+}
+export function Toggle({ on, set, children, hint }: { on: boolean; set: (v: boolean) => void; children: ReactNode; hint?: string }) { return <label className="toggle"><input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} /><span className="sw" aria-hidden="true" /><span>{children}{hint && <small>{hint}</small>}</span></label>; }
+export function Seg<T extends string | number>({ value, set, options, label }: { value: T; set: (v: T) => void; options: [T, string][]; label: string }) { return <div className="seg" role="group" aria-label={label}>{options.map(([v, l]) => <button key={String(v)} type="button" aria-pressed={v === value} onClick={() => set(v)}>{l}</button>)}</div>; }
+/** A button that shows it is working and can't be pressed twice. */
+export function Go({ run, children, className = "btn", disabled, title }: { run: () => unknown; children: ReactNode; className?: string; disabled?: boolean; title?: string }) {
+  const [busy, set] = useState(false), live = useRef(true); useEffect(() => { live.current = true; return () => { live.current = false; }; }, []);
+  return <button type="button" title={title} className={className} disabled={disabled || busy} aria-busy={busy} onClick={async () => { set(true); try { await run(); } finally { if (live.current) set(false); } }}>{children}</button>;
+}
+export function Copy({ text, children }: { text: string; children: ReactNode }) { const [ok, set] = useState(false); return <button type="button" className="btn ghost" onClick={async () => { try { await navigator.clipboard.writeText(text); } catch { const t = document.createElement("textarea"); t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove(); } set(true); setTimeout(() => set(false), 1600); }}><Icon n={ok ? "check" : "copy"} size={16} />{ok ? "Copied" : children}</button>; }
