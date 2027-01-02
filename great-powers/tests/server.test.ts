@@ -4,13 +4,16 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { useConnection, withTables, q, type Query } from "@/lib/server/db";
-import { createPlayer, devices, makeLink, makeRecovery, playerByToken, redeem, revoke, type Player } from "@/lib/server/auth";
+import { createPlayer, devices, makeLink, makeRecovery, playerByToken, redeem, revoke } from "@/lib/server/auth";
 import { act, createMatch, joinMatch } from "@/lib/server/actions";
 import { history, myGames, older, revealed, sweep, sync } from "@/lib/server/sync";
 import { convId, loadGame, loadSeats, publicConv, reconcile } from "@/lib/server/match";
 import { POWERS, type Power } from "@/lib/map/provinces";
 import { mustAct } from "@/lib/engine/game";
 import type { Sync } from "@/lib/game/types";
+import { createECDH, randomBytes } from "node:crypto";
+import { generateRequestDetails } from "web-push";
+import { pushKeys } from "@/lib/server/push";
 
 const ZERO = { version: 0, rev: 0, mine: "" };
 let close = async () => {}, raw: Query;
@@ -273,5 +276,14 @@ describe("official games for fewer players", () => {
     const s = await sync(ps[0], id, ZERO); expect(s.mine!.powers).toEqual(["england", "germany", "austria"]);
     await act(ps[0], id, { type: "submit", phaseNo: 1, orders: { england: [{ type: "move", unit: "lon", to: "nth" }], germany: [{ type: "move", unit: "kie", to: "den" }], austria: [{ type: "move", unit: "vie", to: "gal" }], france: [{ type: "hold", unit: "par" }] } });
     expect(Object.keys((await sync(ps[0], id, ZERO)).mine!.orders).sort()).toEqual(["austria", "england", "germany"]);
+  });
+});
+
+describe("notifications", () => {
+  it("makes its signing keys once, keeps them, and can sign and encrypt a note with them", async () => {
+    const k = await pushKeys(), again = await pushKeys(); expect(again).toEqual(k); expect(await q(`select 1 from $S.settings where key = 'push'`)).toHaveLength(1);
+    const phone = createECDH("prime256v1"); phone.generateKeys();
+    const d = generateRequestDetails({ endpoint: "https://push.example.com/x", keys: { p256dh: phone.getPublicKey().toString("base64url"), auth: randomBytes(16).toString("base64url") } }, "Your orders are needed", { vapidDetails: { subject: "https://koehlgames.vercel.app/great-powers", ...k } });
+    expect(String((d.headers as Record<string, string>).Authorization)).toMatch(/^vapid t=/); expect(d.body!.toString()).not.toContain("orders");
   });
 });
